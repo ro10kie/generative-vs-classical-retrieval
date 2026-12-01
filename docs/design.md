@@ -152,11 +152,11 @@ Each entry: options, trade-offs, recommendation, decision.
 - **Features that grow with the amount of data** (item counts, co-visitation weights) are shares of all events of that type or ratios to the session's strongest candidate, because the ranker is trained on three-week statistics and applied to four-week ones.
 - **Strict-setting check (4.3-a):** the frozen GBDT configuration is run once more with statistics from the training weeks only (this week's popularity from the last 7 training days; each session still sees its own visible events). Result on validation: 0.5728 strict versus 0.5770 competition; the gap is mostly in clicks (0.5255 versus 0.5366).
 
-### 6.1 Two-tower retriever: session tower and objective (options; decision pending)
+### 6.1 Two-tower retriever: session tower and objective (decided 2026-12-01)
 
 OTTO has no item or user features, so the item tower is an item-id embedding table (1.86M items) and the session tower encodes the session's clicks. Training data and evaluation follow the organizers' click-only protocol (section 4.4): sessions reduced to clicks, last 51 clicks, every position after the first predicts the next click. Validation uses the cut training weeks for training and the validation week for scoring; the test week is scored once per final configuration (section 4.5).
 
-**6.1-a Session tower.** It must also run in the C++ online path (checkpoint 4), so its cost there matters.
+**6.1-a Session tower: one-layer GRU (decided).** It must also run in the C++ online path (checkpoint 4), so its cost there matters. Rejected: the mean-pooling tower (weakest; loses order) and the two-layer Transformer (best chance at 0.47, but checkpoint 4 would need an inference runtime or hand-written attention).
 
 | Option | Fit for the 0.44 / 0.47 targets | C++ serving (checkpoint 4) |
 |---|---|---|
@@ -169,18 +169,18 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 1. in-batch sampled softmax: the other positives in the batch are the negatives;
 2. + logQ correction: subtract log of each candidate's sampling probability (its share of training clicks) from its logit, removing the popularity bias of in-batch negatives;
 3. + mixed negatives: add uniformly sampled catalogue items as extra negatives, so rarely clicked items also appear as negatives;
-4. both 2 and 3 (recommended final configuration if the ablation agrees).
+4. both 2 and 3: the final configuration if the ablation agrees (decided).
 
-### 6.2 Negative sampling (options; decision pending)
+### 6.2 Negative sampling (decided 2026-12-01)
 
-- **Recommended:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch; a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
-- Alternatives: per-position uniform negatives (more variety, much more memory); hard negatives from the co-visitation matrices (stronger signal, but couples the retriever to the baseline it should be compared with).
+- **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch; a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
+- Rejected: per-position uniform negatives (more variety, much more memory); hard negatives from the co-visitation matrices (stronger signal, but couples the retriever to the baseline it should be compared with).
 
-### 6.3 ANN index (options; decision pending)
+### 6.3 ANN index (decided 2026-12-01)
 
 - Offline metrics use **exact** top-20 over the full catalogue on the GPU, so the reported recall does not depend on the index.
-- **hnswlib (recommended)**: header-only C++, the same index file is built in Python and loaded by the C++ service; HNSW only. Its recall against exact search is reported.
-- Faiss: many index types (IVF, PQ, HNSW) and GPU search, but a heavier C++ build (BLAS, CMake) for the service.
+- **hnswlib (decided)**: header-only C++, the same index file is built in Python and loaded by the C++ service; HNSW only. Its recall against exact search is reported.
+- Rejected: Faiss: many index types (IVF, PQ, HNSW) and GPU search, but a heavier C++ build (BLAS, CMake) for the service.
 
 ### 6.3b Two-tower as a candidate source and the feature-delay study (plan)
 
