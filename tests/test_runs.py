@@ -153,3 +153,21 @@ def test_strict_setting_uses_training_events_only(cfg):
     assert allowed_c.join(visible.lazy(), on="session").select(pl.len()).collect().item() > 0
     assert covisit_cache_dir(strict_cfg, "valid") != covisit_cache_dir(cfg, "valid")
     assert run_candidate_recall(strict_cfg)["total"] > 0
+
+
+def test_strict_week_and_padding_use_training_events_only(cfg):
+    from gvcr.covisit import to_seconds
+    from gvcr.rules import popular
+    from gvcr.runs import _inputs, _week_events, covisit_ladder_predictions
+
+    strict_cfg = {**cfg, "eval": {**cfg["eval"], "setting": "strict"}}
+    allowed, history_path = _inputs(strict_cfg, "valid")
+    visible = to_seconds(pl.read_parquet(history_path))
+    week = _week_events(strict_cfg, allowed, visible)
+    assert week.join(visible.select("session").unique(), on="session").height == 0
+    end = allowed.select(pl.col("ts").max()).collect().item()
+    assert week["ts"].min() > end - 7 * 24 * 3600
+    preds = covisit_ladder_predictions(strict_cfg, "valid")
+    assert preds["popularity"]["clicks"][0].to_list() == popular(week, 0)
+    top_k = int(cfg["gbdt"]["candidate_top_k"])
+    assert covisit_cache_dir(strict_cfg, "valid", top_k) != covisit_cache_dir(cfg, "valid", top_k)

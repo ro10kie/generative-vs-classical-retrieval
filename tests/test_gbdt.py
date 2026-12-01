@@ -140,3 +140,58 @@ def test_cross_validation_scores_every_session_out_of_fold(setup):
     reachable = candidate_recall(cands, labels)
     got = recall_at_k(labels, pred)
     assert all(got[t] <= reachable[t] + 1e-12 for t in ("clicks", "carts", "orders"))
+
+
+def test_folds_keep_sessions_whole_and_training_keeps_every_positive(setup):
+    from gvcr.ranker import assign_folds, training_rows
+
+    cands, labels, _, _ = setup
+    y = attach_targets(cands, labels)["buys"]
+    folds = assign_folds(y, folds=3, seed=1)
+    assert folds.group_by("session").agg(pl.col("fold").n_unique())["fold"].max() == 1
+    rows = training_rows(y, "orders", neg_rate=0.1, seed=1)
+    positives = y.filter(pl.col("y_orders") == 1).select("session", "aid")
+    assert positives.join(rows, on=["session", "aid"], how="anti").height == 0
+    assert rows.height < y.filter(pl.col("y_orders").max().over("session") == 1).height
+
+
+def test_out_of_fold_models_never_score_their_own_training_sessions(setup, monkeypatch):
+    """Replaces LightGBM with a recording stub, so this runs without lightgbm."""
+    import numpy as np
+
+    from gvcr import ranker
+
+    trained_on = []
+
+    class Stub:
+        def __init__(self, sessions):
+            self.sessions = sessions
+
+        def predict(self, x):
+            return np.random.default_rng(0).random(len(x))
+
+        def feature_importance(self, kind):
+            return np.zeros(len(self.features))
+
+    def fake_train(rows, target, p, features):
+        model = Stub(set(rows["session"].to_list()))
+        model.features = features
+        trained_on.append(model)
+        return model
+
+    scored_with = []
+    real_score = ranker.score
+
+    def recording_score(model, frame, features):
+        scored_with.append((model, set(frame["session"].to_list())))
+        return real_score(model, frame, features)
+
+    monkeypatch.setattr(ranker, "train_model", fake_train)
+    monkeypatch.setattr(ranker, "score", recording_score)
+    cands, labels, _, _ = setup
+    p = ranker.RankerParams(folds=3, neg_rate=0.5, seed=1, num_boost_round=1, lgbm={})
+    pred, _ = ranker.cross_validated_predictions(attach_targets(cands, labels), p)
+    assert len(scored_with) == 3 * 3  # three targets, three folds
+    for model, scored in scored_with:
+        assert scored and not (model.sessions & scored)
+    assert pred.height == cands["clicks"]["session"].n_unique()

@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any
 
 SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
+# Override paths that may be absent from the configuration file.
+OPTIONAL_KEYS = {("eval", "setting")}
+FREE_SECTIONS = {"_git", "paths"}
 
 
 def _merge(base: dict, overlay: dict) -> dict:
@@ -38,6 +41,7 @@ def load_config(path: str | Path, smoke: bool = False, overrides: dict | None = 
         cfg = _merge(cfg, tomllib.loads(overlay.read_text()))
         sources.append(overlay.as_posix())
     if overrides:
+        _check_keys(cfg, overrides)
         cfg = _merge(cfg, overrides)
         sources.append("overrides")
     cfg["_source"] = sources
@@ -51,12 +55,29 @@ def config_hash(*sections: Any) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:10]
 
 
+def _check_keys(base: dict, overrides: dict, prefix: tuple = ()) -> None:
+    """Every overridden key must exist in the configuration, so a misspelt key fails instead of
+    silently creating a setting nothing reads."""
+    for key, value in overrides.items():
+        path = (*prefix, key)
+        if not prefix and key in FREE_SECTIONS:
+            continue
+        if path in OPTIONAL_KEYS:
+            continue
+        if not isinstance(base, dict) or key not in base:
+            raise KeyError(f"unknown configuration key {'.'.join(path)}")
+        if isinstance(value, dict):
+            _check_keys(base[key], value, path)
+
+
 def parse_overrides(items: list[str]) -> dict:
     """`section.key=value` strings -> a nested overrides dict. Values are parsed as TOML values
     (numbers, booleans, quoted strings, arrays); anything else is kept as a string."""
     out: dict = {}
     for item in items:
-        key, _, raw = item.partition("=")
+        key, sep, raw = item.partition("=")
+        if not sep or not key.strip():
+            raise ValueError(f"override {item!r} is not SECTION.KEY=VALUE")
         try:
             value = tomllib.loads(f"v = {raw}")["v"]
         except tomllib.TOMLDecodeError:

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from gvcr.config import _merge, config_hash, load_config, parse_overrides
 from gvcr.paths import Paths
-from gvcr.provenance import file_digest, git_state, provenance, write_result
+from gvcr.provenance import git_state, write_result
 from gvcr.runs import GBDT_SECTIONS, make_gbdt_submission, run_candidate_recall, run_gbdt_valid
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -36,6 +36,8 @@ parser.add_argument(
     help="override a configuration value, e.g. --set gbdt.num_boost_round=600",
 )
 args = parser.parse_args()
+if args.smoke and args.modal:
+    parser.error("--smoke runs locally on data/smoke; it cannot be combined with --modal")
 
 overrides = _merge(
     {"eval": {"setting": "strict"}} if args.strict else {}, parse_overrides(args.set)
@@ -52,15 +54,16 @@ else:
     from gvcr.modal_app import app, remote
 
     task = {"recall": "candidate_recall", "valid": "gbdt_valid", "kaggle": "gbdt_kaggle"}[args.task]
+    state = git_state()  # recorded once, before the run
     with app.run():
-        out = remote.remote(task, args.config, {**overrides, "_git": git_state()}, dev=args.dev)
+        out = remote.remote(task, args.config, {**overrides, "_git": state}, dev=args.dev)
     if args.task == "valid" and not args.dev:
         out["config_source"] = cfg["_source"]
         key = config_hash("gbdt", {s: cfg[s] for s in GBDT_SECTIONS})
         print(
             f"wrote {write_result(Paths.from_config(cfg).results / 'valid' / f'gbdt-{key}.json', out)}"
         )
-    print(json.dumps(out.get("metrics", out), indent=2))
+    print(json.dumps(out.get("metrics", {k: v for k, v in out.items() if k != "record"}), indent=2))
     if args.task == "kaggle":
         # Bring the file back and record how it was made, as for a local run.
         remote_path = Path(out["path"]).relative_to("/data")
@@ -80,13 +83,6 @@ else:
             ],
             check=True,
         )
-        sections = {s: cfg[s] for s in GBDT_SECTIONS}
-        sidecar = {
-            "rung": "gbdt",
-            "config_hash": config_hash("gbdt", sections),
-            "config": sections,
-            "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
-            "built_on": "modal",
-            **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
-        }
+        # The record was made in the container at the start of the run.
+        sidecar = {**out["record"], "built_on": "modal"}
         print(f"wrote {local} and {write_result(local.with_suffix('.json'), sidecar)}")

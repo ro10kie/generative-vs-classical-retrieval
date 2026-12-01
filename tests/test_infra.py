@@ -117,3 +117,16 @@ def test_parse_overrides():
         "eval": {"setting": "strict"},
         "rules": {"pad": False},
     }
+
+
+def test_overrides_reject_malformed_and_unknown_keys():
+    from gvcr.config import parse_overrides
+
+    with pytest.raises(ValueError):
+        parse_overrides(["gbdt.num_boost_round"])
+    with pytest.raises(KeyError, match="gbdt.num_boost_rounds"):
+        load_config("configs/m1.toml", overrides=parse_overrides(["gbdt.num_boost_rounds=600"]))
+    cfg = load_config(
+        "configs/m1.toml", overrides={"eval": {"setting": "strict"}, "_git": {"commit": "x"}}
+    )
+    assert cfg["eval"]["setting"] == "strict"

@@ -101,16 +101,18 @@ def covisit_matrices(cfg: dict, mode: str, top_k: int | None = None) -> dict[str
 
 def covisit_ladder_predictions(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.DataFrame]:
     """Predictions of the popularity and co-visitation + rules rungs."""
-    _, history_path = _inputs(cfg, mode)
+    allowed, history_path = _inputs(cfg, mode)
     history = to_seconds(pl.read_parquet(history_path))
     matrices = covisit_matrices(cfg, mode)
     rp = RuleParams.from_config(cfg["rules"])
     pad = bool(cfg["rules"]["pad"])
-    # Padding and popularity come from all visible events, also in a dev run.
-    pad_clicks = popular(history, 0, rp.n) if pad else []
-    pad_orders = popular(history, 2, rp.n) if pad else []
+    # Padding and popularity come from this week's events (all visible events, or in the strict
+    # setting the last training week), also in a dev run.
+    week = _week_events(cfg, allowed, history)
+    pad_clicks = popular(week, 0, rp.n) if pad else []
+    pad_orders = popular(week, 2, rp.n) if pad else []
     sessions = history.select("session").unique().sort("session")
-    full_history = history
+    full_history = week
     if dev:
         sessions = dev_subsample(sessions, cfg["eval"]["dev_buckets"])
         history = history.join(sessions, on="session")
@@ -254,7 +256,9 @@ def run_gbdt_valid(cfg: dict, dev: bool = False, write: bool = True) -> dict:
         "config_hash": key,
         "config": sections,
         "data_stats_digest": file_digest(p.stats),
-        "covisit_cache": covisit_cache_dir(cfg, "valid").name,
+        "covisit_cache": covisit_cache_dir(
+            cfg, "valid", top_k=int(cfg["gbdt"]["candidate_top_k"])
+        ).name,
         "code_digest": code_digest(
             "data", "split", "labels", "metrics", "covisit", "rules", "candidates", "ranker"
         ),
@@ -295,13 +299,23 @@ def make_gbdt_submission(cfg: dict, write_sidecar: bool = True) -> Path:
     path = p.submissions / f"gbdt-{current_git(cfg)['commit']}-{key}.csv"
     write_submission(pred, path, n_sessions)
     if write_sidecar:
-        sidecar = {
-            "rung": "gbdt",
-            "config_hash": key,
-            "config": sections,
-            "data_stats_digest": file_digest(p.stats),
-            **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
-        }
-        write_result(path.with_suffix(".json"), sidecar)
+        write_result(path.with_suffix(".json"), gbdt_submission_record(cfg))
     print(f"wrote {path}")
     return path
+
+
+def gbdt_submission_record(cfg: dict) -> dict:
+    """How a GBDT submission file was made: configuration, data, caches and provenance."""
+    p = Paths.from_config(cfg)
+    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    top_k = int(cfg["gbdt"]["candidate_top_k"])
+    return {
+        "rung": "gbdt",
+        "config_hash": config_hash("gbdt", sections),
+        "config": sections,
+        "data_stats_digest": file_digest(p.stats),
+        "covisit_cache": {
+            mode: covisit_cache_dir(cfg, mode, top_k=top_k).name for mode in ("valid", "kaggle")
+        },
+        **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
+    }

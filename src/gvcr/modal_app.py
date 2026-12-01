@@ -53,7 +53,11 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
         if task == "gbdt_valid":
             return runs.run_gbdt_valid(cfg, dev=dev, write=False)
         if task == "gbdt_kaggle":
-            return {"path": str(runs.make_gbdt_submission(cfg, write_sidecar=False))}
+            # The record is made at the start, in the container (environment, start time), with
+            # the git state the caller passed in.
+            record = runs.gbdt_submission_record(cfg)
+            path = runs.make_gbdt_submission(cfg, write_sidecar=False)
+            return {"path": str(path), "record": record}
         raise ValueError(f"unknown task {task}")
     finally:
         volume.commit()  # keep caches built in this run
