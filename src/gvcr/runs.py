@@ -88,9 +88,14 @@ def run_covisit_valid(cfg: dict, dev: bool = False) -> dict[str, dict]:
     preds = covisit_ladder_predictions(cfg, "valid", dev)
     labels = pl.read_parquet(p.valid / "valid_labels.parquet")
     k = int(cfg["eval"]["k"])
-    sections = {s: cfg[s] for s in ("split", "eval", "covisit", "rules")}
+    # The configuration sections each rung depends on; popularity ignores co-visitation and rules.
+    rung_sections = {
+        "popularity": ("split", "eval"),
+        "covisit_rules": ("split", "eval", "covisit", "rules"),
+    }
     out = {}
     for rung, pred in preds.items():
+        sections = {s: cfg[s] for s in rung_sections[rung]}
         lab = labels.join(pred.select("session"), on="session") if dev else labels
         metrics = {"recall@20": recall_at_k(lab, pred, k), "ndcg@20": ndcg_at_k(lab, pred, k)}
         key = config_hash(rung, sections)

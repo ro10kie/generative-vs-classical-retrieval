@@ -30,7 +30,7 @@ def results_table(
         rows.append(
             {
                 "rung": r["rung"],
-                "pad": r["config"]["rules"]["pad"],
+                "pad": r["config"].get("rules", {}).get("pad"),  # None: the rung does not pad
                 "score": rec["total"],
                 "recall_clicks": rec["clicks"],
                 "recall_carts": rec["carts"],
