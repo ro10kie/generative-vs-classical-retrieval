@@ -17,15 +17,20 @@ Recall@20 with the competition weights 0.10 clicks + 0.30 carts + 0.60 orders. G
 records its configuration, seed, commit and environment.
 
 <!-- results:m1:start -->
-| rung | pad | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
-|---|---|---|---|---|---|---|---|---|---|
-| popularity | None | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
-| covisit_rules | True | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
-| covisit_rules | False | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
+| rung | pad | setting | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
+|---|---|---|---|---|---|---|---|---|---|---|
+| popularity | None | competition | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
+| covisit_rules | True | competition | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
+| covisit_rules | False | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
+| gbdt | True | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
+| gbdt | True | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
 <!-- results:m1:end -->
 
 `pad`: short candidate lists filled with the most popular items of the evaluation week, as the
-reproduced notebook intends (`pad = false` reproduces what it actually ran).
+reproduced notebook intends (`pad = false` reproduces what it actually ran). `setting`:
+`competition` statistics may use the visible events of all evaluation sessions, as the published
+methods do; `strict` uses training events only (`docs/design.md`, section 4.3). `gbdt` is scored
+out of fold over 5 folds of validation sessions.
 
 ## How results are verified
 
@@ -45,6 +50,8 @@ bash scripts/download_data.sh                       # Kaggle credentials and acc
 uv run python scripts/prepare_data.py               # Parquet tables and the validation split
 uv run python scripts/run_covisit.py valid          # popularity and co-visitation + rules
 uv run python scripts/run_covisit.py valid --no-pad
+uv run python scripts/run_gbdt.py valid --modal     # GBDT re-ranker on a Modal CPU container
+uv run python scripts/run_gbdt.py valid --modal --strict
 uv run python scripts/make_results_table.py         # this README's table
 ```
 

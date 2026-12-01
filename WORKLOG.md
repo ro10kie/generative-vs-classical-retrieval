@@ -2,6 +2,28 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-01 (GBDT re-ranker)
+
+**Tried.** A LightGBM `lambdarank` re-ranker over co-visitation candidates (`docs/design.md`, section 6.0): one model per event type, scored out of fold over 5 folds of validation sessions; full runs on a Modal CPU container (16 cores, 128 GB). Then hyperparameter variants, a feature batch, the strict-setting check, and a Kaggle late submission.
+
+**Found.**
+- Candidate recall caps what re-ranking can reach. Development subsample (not reported): 0.588 with 50 candidates from the rules' matrices, 0.602 with 40-item matrices, 0.619 with 80 candidates. Full validation with 80 candidates: 0.6244 (clicks 0.6129, carts 0.4829, orders 0.6970).
+- Validation (full split, 1,783,737 sessions, out of fold; commit c96daa1, config 478ccf9a6b): Recall@20 score **0.5770** (clicks 0.5366, carts 0.4222, orders 0.6612), against 0.5647 for co-visitation + rules.
+- Strongest features by gain: for clicks the rules' rank and the candidate rank; for carts and orders the item's recency rank in the session and the time since the last interaction with it.
+- Strict setting (statistics from training events only; commit fab4040, config eec33c892e): 0.5728 (clicks 0.5255, carts 0.4170, orders 0.6586). Using other sessions' visible events is worth about 0.004, mostly in clicks.
+- Kaggle late submission 2 (2026-12-01, file from commit db08164, config 478ccf9a6b, refit on all validation sessions, test features on four weeks): public 0.58804, private 0.58804, against 0.57539 private for co-visitation + rules. As a post-competition late submission this is above that year's top-5% threshold (0.583) and below the score at rank 50 (0.590).
+
+**Failed.**
+- Hyperparameter variants on the development subsample (not reported) did not beat the base configuration (0.5674): 600 boosting rounds 0.5659, 50% of negatives kept 0.5672, 127 leaves 0.5660.
+- A feature batch (type of the last interaction with the item, events since it, time since the first one, a one-hour-decay interaction count, the session's last event type, this week's popularity relative to the whole period) gave 0.5670 against 0.5674 on the development subsample. Reverted (fab4040).
+
+**Technical decisions.**
+- 80 candidates per session and kind, from co-visitation matrices kept wide (40 items per source item). Their first 15/20 rows equal the rules' matrices (tested), so the rules' lists inside the candidates are unchanged.
+- Item counts and co-visitation weights enter the ranker as shares or within-session ratios, because the ranker is trained on three-week statistics and applied to four-week ones.
+- The configuration frozen for submission is the base one (config 478ccf9a6b).
+
+**Next.** Two-tower retrieval with ablations, its ANN index, and its gain as an extra candidate source (checkpoint 3).
+
 ## 2026-12-01
 
 **Tried.** Wrote the evaluation protocol and harness, converted the data, built the validation split, reproduced the published co-visitation + rules notebook ("Candidate ReRank Model - [LB 0.575]", version 5), and made the first Kaggle late submission. Moved all run logic into the package behind a configuration file (`configs/m1.toml`) and added experiment notebooks that call it.
