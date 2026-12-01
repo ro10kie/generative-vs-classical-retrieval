@@ -181,5 +181,8 @@ def build_matrix_chunked(
             f.unlink()
     result = pl.concat(tops)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    result.write_parquet(out_path)
+    # Write then rename, so an interrupted run never leaves a partial matrix in the cache.
+    tmp_path = out_path.with_suffix(".parquet.tmp")
+    result.write_parquet(tmp_path)
+    tmp_path.replace(out_path)
     return result.height

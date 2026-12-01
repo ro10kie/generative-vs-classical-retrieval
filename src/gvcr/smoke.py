@@ -13,8 +13,9 @@ from gvcr.paths import Paths
 
 
 def _bucket(buckets: int) -> pl.Expr:
-    # The same fixed multiplicative hash as gvcr.split.dev_subsample.
-    return ((pl.col("session").cast(pl.UInt64) * 2654435761) % (2**32)) % buckets
+    # A different multiplier from gvcr.split.dev_subsample's, so the smoke sample is not a subset
+    # of the development subsample and smoke runs exercise dev filtering too.
+    return ((pl.col("session").cast(pl.UInt64) * 2246822519) % (2**32)) % buckets
 
 
 def make_smoke_data(smoke_cfg: dict, force: bool = False) -> dict[str, int]:

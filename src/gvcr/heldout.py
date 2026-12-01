@@ -43,4 +43,6 @@ def log_use(cfg: dict, kind: str, record: dict) -> dict:
 def read_test_full(cfg: dict, allow_heldout: bool = False) -> pl.DataFrame:
     """The full test week (organizers' click-only protocol, section 4.4)."""
     require(allow_heldout, "read_test_full")
-    return read_events(Paths.from_config(cfg).test_full).collect()
+    events = read_events(Paths.from_config(cfg).test_full).collect()
+    log_use(cfg, "test_full_read", {"events": events.height})
+    return events

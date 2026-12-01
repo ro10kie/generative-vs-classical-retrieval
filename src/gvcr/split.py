@@ -122,18 +122,19 @@ def split_parquet(
         del train, valid
 
     train_files = sorted(tmp.glob("train-*.parquet"))
-    pl.scan_parquet(train_files).sink_parquet(out_dir / "train.parquet")
-    train_items = (
-        pl.scan_parquet(out_dir / "train.parquet").select(pl.col("aid").unique()).collect()
-    )
+    pl.scan_parquet(train_files).sink_parquet(tmp / "train.parquet")
+    train_items = pl.scan_parquet(tmp / "train.parquet").select(pl.col("aid").unique()).collect()
     valid = pl.read_parquet(sorted(tmp.glob("valid-*.parquet")))
     valid = filter_valid(valid, train_items)
     cuts = draw_cuts(valid.group_by("session").agg(n=pl.len()), seed)
     visible, labels = truncate(valid, cuts)
 
-    valid.write_parquet(out_dir / "valid_full.parquet")
-    visible.write_parquet(out_dir / "valid_visible.parquet")
-    labels.write_parquet(out_dir / "valid_labels.parquet")
+    valid.write_parquet(tmp / "valid_full.parquet")
+    visible.write_parquet(tmp / "valid_visible.parquet")
+    labels.write_parquet(tmp / "valid_labels.parquet")
+    # Move the finished outputs into place last, so an interrupted run leaves no partial split.
+    for name in ("train", "valid_full", "valid_visible", "valid_labels"):
+        (tmp / f"{name}.parquet").replace(out_dir / f"{name}.parquet")
     for f in tmp.iterdir():
         f.unlink()
     tmp.rmdir()

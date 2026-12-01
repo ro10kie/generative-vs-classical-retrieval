@@ -1,0 +1,142 @@
+"""End-to-end run functions on a small synthetic dataset, and the held-out guard's reach."""
+
+import json
+import re
+from pathlib import Path
+
+import polars as pl
+import pytest
+from conftest import random_sessions
+
+from gvcr.config import load_config
+from gvcr.data import sessions_to_events
+from gvcr.heldout import read_test_full
+from gvcr.prepare import prepare_data
+from gvcr.runs import covisit_cache_dir, make_covisit_submission, run_covisit_valid
+from gvcr.split import MS_PER_DAY
+from gvcr.submission import submit_to_kaggle
+
+START_TS = 1_659_304_800_000
+SCHEMA = {
+    "session": pl.Int64,
+    "events": pl.List(pl.Struct({"aid": pl.Int64, "ts": pl.Int64, "type": pl.String})),
+}
+REPO = Path(__file__).parent.parent
+
+
+def write_events(sessions, path, offset=0):
+    for s in sessions:
+        s["session"] += offset
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sessions_to_events(pl.DataFrame(sessions, schema=SCHEMA)).write_parquet(path)
+
+
+@pytest.fixture
+def cfg(rng, tmp_path):
+    gaps = (0, 1_000, 60_000, 3_600_000)
+    data = tmp_path / "data"
+    train = [
+        s
+        for s in random_sessions(rng, 1500, 120, START_TS, 27 * MS_PER_DAY, gaps=gaps)
+        if s["events"]
+    ]
+    test = [
+        s
+        for s in random_sessions(
+            rng, 200, 120, START_TS + 28 * MS_PER_DAY, 6 * MS_PER_DAY, gaps=gaps
+        )
+        if s["events"]
+    ]
+    write_events(train, data / "processed" / "train.parquet")
+    write_events(test, data / "processed" / "kaggle_test.parquet", offset=10_000)
+    write_events(test, data / "heldout" / "test_full.parquet")
+    overrides = {
+        "paths": {"data_dir": str(data), "results_dir": str(tmp_path / "results")},
+        "covisit": {"n_session_chunks": 3, "n_aid_parts": 2},
+    }
+    cfg = load_config(REPO / "configs" / "m1.toml", overrides=overrides)
+    prepare_data(cfg)
+    return cfg
+
+
+def test_valid_run_writes_traceable_results_and_reuses_cache(cfg, tmp_path):
+    out = run_covisit_valid(cfg)
+    files = sorted((tmp_path / "results" / "valid").glob("*.json"))
+    assert {f.name.split("-")[0] for f in files} == {"popularity", "covisit_rules"}
+    r = json.loads(
+        (
+            tmp_path
+            / "results"
+            / "valid"
+            / f"covisit_rules-{out['covisit_rules']['config_hash']}.json"
+        ).read_text()
+    )
+    for key in (
+        "commit",
+        "dirty",
+        "seed",
+        "config",
+        "config_hash",
+        "code_digest",
+        "covisit_cache",
+        "environment",
+    ):
+        assert key in r
+    assert (
+        "rules"
+        not in json.loads(next(f for f in files if f.name.startswith("popularity")).read_text())[
+            "config"
+        ]
+    )
+    cache = covisit_cache_dir(cfg, "valid")
+    assert sorted(p.name for p in cache.glob("*.parquet")) == [
+        "buy2buy.parquet",
+        "carts_orders.parquet",
+        "clicks.parquet",
+    ]
+    stamp = (cache / "clicks.parquet").stat().st_mtime_ns
+    again = run_covisit_valid(cfg)
+    assert (cache / "clicks.parquet").stat().st_mtime_ns == stamp  # read from the cache
+    assert again["covisit_rules"]["metrics"] == out["covisit_rules"]["metrics"]
+
+
+def test_dev_run_scores_a_subsample_and_writes_nothing(cfg, tmp_path):
+    full = run_covisit_valid(cfg)
+    for f in (tmp_path / "results" / "valid").glob("*.json"):
+        f.unlink()
+    dev = run_covisit_valid(cfg, dev=True)
+    assert 0 < dev["covisit_rules"]["sessions"] < full["covisit_rules"]["sessions"]
+    assert not list((tmp_path / "results" / "valid").glob("*.json"))
+
+
+def test_submission_sidecar_reaches_the_heldout_log(cfg, tmp_path):
+    path = make_covisit_submission(cfg)
+    assert path.with_suffix(".json").exists()
+    entry = submit_to_kaggle({**cfg, "smoke": True}, path, "test", allow_heldout=True)
+    assert entry["dry_run"] and entry["file_provenance"]["config_hash"] in path.name
+
+
+def test_test_week_reads_are_logged(cfg, tmp_path):
+    events = read_test_full(cfg, allow_heldout=True)
+    log = (tmp_path / "results" / "heldout_log.jsonl").read_text().splitlines()
+    entry = json.loads(log[-1])
+    assert entry["kind"] == "test_full_read" and entry["events"] == events.height
+
+
+def test_test_week_is_read_only_through_the_guard():
+    """Only heldout.py reads the full test week; prepare.py takes its counts; paths.py names it."""
+    allowed = {
+        "src/gvcr/heldout.py",
+        "src/gvcr/prepare.py",
+        "src/gvcr/paths.py",
+        "src/gvcr/smoke.py",
+    }
+    files = [*REPO.glob("src/**/*.py"), *REPO.glob("scripts/*"), *REPO.glob("notebooks/*.ipynb")]
+    offenders = [
+        str(f.relative_to(REPO))
+        for f in files
+        if f.is_file()
+        and str(f.relative_to(REPO)) not in allowed
+        and re.search(r"test_full|otto-recsys-test|heldout/", f.read_text())
+    ]
+    assert offenders == ["scripts/download_data.sh"]  # it only downloads into data/heldout/

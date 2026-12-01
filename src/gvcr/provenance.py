@@ -21,7 +21,8 @@ def git_state() -> dict[str, Any]:
         ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
     dirty = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=no", "--", "src", "scripts", "configs"],
+        # Untracked files count too: a new module that is not committed yet changes results.
+        ["git", "status", "--porcelain", "--", "src", "scripts", "configs"],
         capture_output=True,
         text=True,
         check=True,
@@ -41,6 +42,15 @@ def environment() -> dict[str, str]:
 
 def file_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def code_digest(*modules: str) -> str:
+    """Digest of gvcr source modules, for cache keys: a code change invalidates the cache."""
+    package = Path(__file__).parent
+    h = hashlib.sha256()
+    for name in modules:
+        h.update((package / f"{name}.py").read_bytes())
+    return h.hexdigest()[:16]
 
 
 def provenance(cfg: dict, seed: int | None) -> dict[str, Any]:

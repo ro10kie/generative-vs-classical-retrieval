@@ -19,7 +19,7 @@ from gvcr.config import load_config
 from gvcr.smoke import make_smoke_data
 
 print("smoke data:", make_smoke_data(load_config("configs/m1.toml", smoke=True)))
-params = {"SMOKE": True, "SUBMIT_TO_KAGGLE": True, "RUN_HELDOUT": True}
+params = {"SMOKE": True, "SUBMIT_TO_KAGGLE": True}
 failed = []
 with tempfile.TemporaryDirectory() as out:
     for nb in sorted(Path("notebooks").glob("m1_*.ipynb")):

@@ -12,6 +12,7 @@ import polars as pl
 
 from gvcr.data import convert_jsonl, read_events
 from gvcr.paths import Paths
+from gvcr.provenance import code_digest
 from gvcr.split import MS_PER_DAY, split_parquet
 
 VALID_FILES = ("train", "valid_full", "valid_visible", "valid_labels")
@@ -87,19 +88,22 @@ def prepare_data(cfg: dict) -> dict:
     for name, summary in stats.items():
         check_milliseconds(name, summary)
 
-    previous = json.loads(p.stats.read_text()) if p.stats.exists() else {}
-    same_split = (
-        previous.get("validation", {}).get("days") == days
-        and previous.get("validation", {}).get("seed") == seed
+    # The split is rebuilt when its parameters or the code that makes it change.
+    split_code = code_digest("data", "split", "labels")
+    prev = (json.loads(p.stats.read_text()) if p.stats.exists() else {}).get("validation", {})
+    same_split = (prev.get("days"), prev.get("seed"), prev.get("code_digest")) == (
+        days,
+        seed,
+        split_code,
     )
     if same_split and all((p.valid / f"{f}.parquet").exists() for f in VALID_FILES):
-        stats["validation"] = previous["validation"]
-        print(f"exists: {p.valid} (days={days}, seed={seed})")
+        stats["validation"] = prev
+        print(f"exists: {p.valid} (days={days}, seed={seed}, code {split_code})")
     else:
         stats["validation"] = split_parquet(
             p.train, p.valid, days=days, seed=seed, day_length=MS_PER_DAY
         )
-        stats["validation"].update(days=days, seed=seed)
+        stats["validation"].update(days=days, seed=seed, code_digest=split_code)
         stats["validation"]["item_zero_next_clicks"] = item_zero_next_clicks(p.valid)
     p.stats.parent.mkdir(parents=True, exist_ok=True)
     p.stats.write_text(json.dumps(stats, indent=2) + "\n")

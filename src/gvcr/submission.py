@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -52,7 +53,14 @@ def submit_to_kaggle(cfg: dict, path: Path, message: str, allow_heldout: bool = 
     """
     require(allow_heldout, "submit_to_kaggle")
     competition = cfg["kaggle"]["competition"]
-    record = {"file": Path(path).name, "message": message, "competition": competition}
+    sidecar = Path(path).with_suffix(".json")
+    record = {
+        "file": Path(path).name,
+        "message": message,
+        "competition": competition,
+        # How the file was made (commit, dirty, config), as opposed to when it was sent.
+        "file_provenance": json.loads(sidecar.read_text()) if sidecar.exists() else None,
+    }
     if cfg.get("smoke"):
         print(f"dry run: kaggle competitions submit -c {competition} -f {path} -m {message!r}")
         return log_use(cfg, "kaggle_submission", {**record, "dry_run": True})

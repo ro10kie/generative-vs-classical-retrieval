@@ -12,7 +12,7 @@ from gvcr.config import config_hash
 from gvcr.covisit import build_matrix_chunked, specs_from_config, to_seconds
 from gvcr.metrics import ndcg_at_k, recall_at_k
 from gvcr.paths import Paths
-from gvcr.provenance import file_digest, git_state, provenance, write_result
+from gvcr.provenance import code_digest, file_digest, git_state, provenance, write_result
 from gvcr.rules import RuleParams, covisit_predictions, popular, popularity_predictions
 from gvcr.split import dev_subsample
 from gvcr.submission import write_submission
@@ -36,12 +36,18 @@ def _inputs(cfg: dict, mode: str) -> tuple[pl.LazyFrame, Path]:
     return to_seconds(allowed), history
 
 
-def covisit_matrices(cfg: dict, mode: str) -> dict[str, pl.DataFrame]:
-    """Build the three co-visitation matrices, or read them from a cache keyed by the
-    configuration, the mode and the data."""
+def covisit_cache_dir(cfg: dict, mode: str) -> Path:
+    """Cache folder keyed by the configuration, the mode, the data and the matrix code."""
     p = Paths.from_config(cfg)
-    key = config_hash(mode, cfg["split"], cfg["covisit"], file_digest(p.stats))
-    out_dir = p.cache / f"covisit-{mode}-{key}"
+    key = config_hash(
+        mode, cfg["split"], cfg["covisit"], file_digest(p.stats), code_digest("data", "covisit")
+    )
+    return p.cache / f"covisit-{mode}-{key}"
+
+
+def covisit_matrices(cfg: dict, mode: str) -> dict[str, pl.DataFrame]:
+    """Build the three co-visitation matrices, or read them from the cache."""
+    out_dir = covisit_cache_dir(cfg, mode)
     allowed, _ = _inputs(cfg, mode)
     c = cfg["covisit"]
     matrices = {}
@@ -106,6 +112,8 @@ def run_covisit_valid(cfg: dict, dev: bool = False) -> dict[str, dict]:
             "config_hash": key,
             "config": sections,
             "data_stats_digest": file_digest(p.stats),
+            "covisit_cache": covisit_cache_dir(cfg, "valid").name,
+            "code_digest": code_digest("data", "split", "labels", "metrics", "covisit", "rules"),
             "sessions": lab.height,
             "subsample": f"dev 1/{cfg['eval']['dev_buckets']}" if dev else "full",
             **provenance(cfg, seed=int(cfg["split"]["seed"])),
@@ -126,8 +134,21 @@ def make_covisit_submission(cfg: dict, rung: str = "covisit_rules") -> Path:
     n_sessions = (
         pl.scan_parquet(p.kaggle_test).select(pl.col("session").n_unique()).collect().item()
     )
-    key = config_hash(rung, {s: cfg[s] for s in ("covisit", "rules")})
+    sections = {s: cfg[s] for s in ("covisit", "rules")}
+    key = config_hash(rung, sections)
     path = p.submissions / f"{rung}-{git_state()['commit']}-{key}.csv"
     write_submission(pred, path, n_sessions)
+    # Sidecar with how the file was made; submit_to_kaggle copies it into the held-out log.
+    write_result(
+        path.with_suffix(".json"),
+        {
+            "rung": rung,
+            "config_hash": key,
+            "config": sections,
+            "data_stats_digest": file_digest(p.stats),
+            "covisit_cache": covisit_cache_dir(cfg, "kaggle").name,
+            **provenance(cfg, seed=None),
+        },
+    )
     print(f"wrote {path}")
     return path

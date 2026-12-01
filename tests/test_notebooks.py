@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 NOTEBOOKS = sorted(Path(__file__).parent.parent.glob("notebooks/*.ipynb"))
-LOCAL_PATH = re.compile(r"/(Users|home)/|[A-Z]:\\\\")
+LOCAL_PATH = re.compile(r"/(Users|home|private|tmp|var/folders|Volumes)/|~/|[A-Z]:\\\\")
 
 
 def test_there_are_notebooks():
