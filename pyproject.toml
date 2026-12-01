@@ -17,8 +17,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "beartype>=0.23.1",
+    "pandas>=3.1.2",
     "pytest>=8.0",
     "ruff>=0.6",
+    "tqdm>=4.70.1",
 ]
 
 [build-system]
@@ -34,3 +37,5 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Unmodified third-party reference code, kept byte-for-byte.
+extend-exclude = ["tests/reference"]
