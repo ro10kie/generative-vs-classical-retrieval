@@ -37,7 +37,7 @@ Figures from the dataset README (read 2026-11-30); they are re-counted by the da
 
 ## 4. Evaluation protocol
 
-*Pending: written and confirmed line by line before any number is reported.*
+*Decisions in this section were made on 2026-11-30. No number is reported before the code that implements this section is confirmed line by line.*
 
 Rules that apply throughout:
 
@@ -45,14 +45,59 @@ Rules that apply throughout:
 2. Full-catalog Recall@K and NDCG@K; no sampled negatives.
 3. One fixed baseline ladder in one results table.
 4. At least 3 random seeds for neural models; mean and spread reported.
-5. The OTTO test labels are public. They are never used for tuning.
+5. The OTTO test labels are public. They are never used for tuning (section 4.5).
 
-To be specified here:
+References read for this section: `src/testset.py`, `src/labels.py` and `src/evaluate.py` of otto-de/recsys-dataset (commit `f404284`, MIT), and `src/preprocessing.py`, `src/shared/evaluate.py`, `src/sasrec/dataset.py` and `configs/` of otto-de/TRON (commit `8fb625f`).
 
-- 4.1 Local validation split (the organizers' `src/testset.py` protocol applied to the last part of train).
-- 4.2 Labels and the competition metric: Recall@20 per event type, weighted 0.10 clicks + 0.30 carts + 0.60 orders.
-- 4.3 Point-in-time feature construction.
-- 4.4 Reproduction of the organizers' click-only protocol (click events only, minimum item support 5, minimum session length 2, last week as test) for comparison with their published Recall@20 baselines.
+### 4.1 Local validation split
+
+The organizers' `testset.py` procedure, applied to the training file:
+
+1. `split_ts = max_ts - D days`, where `max_ts` is the largest event timestamp in train.
+2. A session whose **first** event is after `split_ts` goes to validation. Every other session is cut to its events before `split_ts` and kept for training if at least 2 events remain.
+3. Validation events whose item never appears in the cut training sessions are removed; validation sessions with fewer than 2 events left are dropped.
+4. Each validation session is truncated at a random index drawn uniformly from `[1, n-1]` (`n` = its event count, fixed seed). The events before the cut are visible; the events after it produce the labels (4.2).
+
+**Decision 4.1-a: window length `D` = 7 days.** The Kaggle test set is one week following four weeks of train, so validation mirrors it with one week after three. Rejected: the script's default of 2 days (smaller and faster, but a different shape from the test week).
+
+**Decision 4.1-b: implementation = a vectorised polars implementation**, tested for exact agreement with the organizers' unmodified `labels.py`, `evaluate.py` and split functions on synthetic and sampled sessions. Rejected: running their scripts as they are (a pandas loop that takes hours on 217M events and would run again on every change).
+
+### 4.2 Labels and metric
+
+For a session truncated after its first `k` events, with later events `e_k ... e_{n-1}`:
+
+- clicks label: the item of the first click among the later events (none if there is no later click);
+- carts label: the set of all items carted among the later events;
+- orders label: the set of all items ordered among the later events.
+
+Metric (identical to `evaluate.py`): for each event type, Recall@20 = sum over sessions of |top-20 predictions ∩ label| / sum over sessions of min(20, |label|), over the sessions that have that label. Score = 0.10 R_clicks + 0.30 R_carts + 0.60 R_orders. Secondary: NDCG@20 per event type, binary relevance, ideal DCG over min(20, |label|) items. Every item in the catalog can be predicted, including items already in the session.
+
+**Decision 4.2-a: the item-0 quirk is reproduced.** In `labels.py` and `evaluate.py`, a click label is tested for truth, so a session whose next click is item `0` counts as having no click label. Reproducing it lets the implementation be tested for exact agreement with the reference, and local scores mean what the organizers' tool reports. The number of affected sessions is counted and reported once. Rejected: treating item 0 like any other item.
+
+**Decision 4.2-b: development subsample.** Every reported number uses the full validation set. A fixed 10% subsample, selected by a hash of the session id, may be used for quick development runs; its numbers are never reported. Rejected: the full set for every run (slower iteration, no gain in what is reported).
+
+### 4.3 What data a prediction may use
+
+Nothing after the truncation point of the session being predicted is ever used. Item and co-occurrence statistics are computed from the cut training sessions plus visible events of evaluation sessions, never from label events.
+
+**Decision 4.3-a: visible events of other evaluation sessions = option (a).** Published co-visitation and GBDT solutions count the visible part of every test session in their statistics. That is allowed by the competition, but a statistic built this way can include events that happened after another session's truncation time.
+
+- (a, chosen) **Competition setting** for the Kaggle ladder (popularity, co-visitation, GBDT): statistics may use the visible events of all evaluation sessions, identically in validation and in the Kaggle submission, so validation mirrors what is submitted. The final GBDT configuration is evaluated once more in the strict setting (b), and the gap is reported. The two-tower, the C++ service and the streaming path always use the strict setting, because an online system cannot see the future.
+- (b, rejected) **Strict setting everywhere**: only the cut training sessions and the session's own visible events. Cleaner, but the Kaggle scores are then not comparable with the published methods they reproduce.
+
+**Decision 4.3-b: refit before held-out evaluation.** For Kaggle submissions and test-week evaluations, the configuration frozen on validation is refit on the full four training weeks with no further tuning. Rejected: using the validation-period model as it is (it would ignore the most recent week of data).
+
+### 4.4 The organizers' click-only Recall@20 protocol
+
+From the TRON code (the published numbers come from it), not only from the paper's text:
+
+- Train: every training session reduced to its click events. Test: every session of the full test week (`otto-recsys-test.jsonl`) reduced to its click events.
+- The paper's text mentions minimum item support 5 and minimum session length 2, but the OTTO path of `preprocessing.py` applies neither filter, and it does not remove test items that are unseen in train. The earlier note in this repository that said otherwise came from the paper's text alone.
+- Every position of a test session is evaluated: for the first `t` clicks, the target is click `t+1`. A session contributes one prediction per click after the first.
+- Only the last `max_session_length + 1` clicks of a session are used: 51 for TRON and SASRec, 201 for GRU4Rec+ (`configs/`).
+- Recall@20 is the fraction of evaluated positions whose target is in the top 20 over the full catalog; MRR@20 likewise. Items already in the session may be predicted.
+
+**Decision 4.4-a: session window = the last 51 clicks**, as for TRON (0.472) and SASRec; the stretch target is TRON. Rejected: the last 201 clicks as for GRU4Rec+, and reporting both.
 
 ### 4.5 Use of held-out data with public labels
 
