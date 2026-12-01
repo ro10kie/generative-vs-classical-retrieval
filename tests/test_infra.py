@@ -100,3 +100,20 @@ def test_results_table_skips_dirty_and_smoke_runs(tmp_path):
     update_readme(readme, table)
     text = readme.read_text()
     assert "old" not in text and to_markdown(table) in text and text.endswith("y\n")
+
+
+def test_parse_overrides():
+    from gvcr.config import parse_overrides
+
+    assert parse_overrides(
+        [
+            "gbdt.num_boost_round=600",
+            "gbdt.lgbm.learning_rate=0.1",
+            "eval.setting=strict",
+            "rules.pad=false",
+        ]
+    ) == {
+        "gbdt": {"num_boost_round": 600, "lgbm": {"learning_rate": 0.1}},
+        "eval": {"setting": "strict"},
+        "rules": {"pad": False},
+    }

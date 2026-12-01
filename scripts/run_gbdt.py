@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gvcr.config import config_hash, load_config
+from gvcr.config import _merge, config_hash, load_config, parse_overrides
 from gvcr.paths import Paths
 from gvcr.provenance import file_digest, git_state, provenance, write_result
 from gvcr.runs import GBDT_SECTIONS, make_gbdt_submission, run_candidate_recall, run_gbdt_valid
@@ -28,9 +28,18 @@ parser.add_argument("--dev", action="store_true", help="10%% development subsamp
 parser.add_argument("--modal", action="store_true", help="run on a Modal CPU container")
 parser.add_argument("--strict", action="store_true", help="strict statistics setting (4.3-a)")
 parser.add_argument("--smoke", action="store_true")
+parser.add_argument(
+    "--set",
+    action="append",
+    default=[],
+    metavar="SECTION.KEY=VALUE",
+    help="override a configuration value, e.g. --set gbdt.num_boost_round=600",
+)
 args = parser.parse_args()
 
-overrides = {"eval": {"setting": "strict"}} if args.strict else {}
+overrides = _merge(
+    {"eval": {"setting": "strict"}} if args.strict else {}, parse_overrides(args.set)
+)
 cfg = load_config(args.config, smoke=args.smoke, overrides=overrides or None)
 if not args.modal:
     if args.task == "recall":

@@ -49,3 +49,21 @@ def config_hash(*sections: Any) -> str:
     """Short stable hash of configuration values (dict key order does not matter)."""
     blob = json.dumps(sections, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:10]
+
+
+def parse_overrides(items: list[str]) -> dict:
+    """`section.key=value` strings -> a nested overrides dict. Values are parsed as TOML values
+    (numbers, booleans, quoted strings, arrays); anything else is kept as a string."""
+    out: dict = {}
+    for item in items:
+        key, _, raw = item.partition("=")
+        try:
+            value = tomllib.loads(f"v = {raw}")["v"]
+        except tomllib.TOMLDecodeError:
+            value = raw
+        node = out
+        *parents, last = key.strip().split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[last] = value
+    return out
