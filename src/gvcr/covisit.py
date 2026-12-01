@@ -44,14 +44,35 @@ class MatrixSpec:
     name: str
     window_s: int
     top_k: int
+    weight: str  # "type" (by type of y), "one", or "time" (by ts_x)
     buys_only: bool = False
+    tail: int = TAIL
+    type_weight: tuple[float, float, float] = (1.0, 6.0, 3.0)  # click, cart, order
 
 
+# The notebook's values; configs/m1.toml repeats them so they can be changed per run.
 SPECS = {
-    "carts_orders": MatrixSpec("carts_orders", DAY_S, 15),
-    "buy2buy": MatrixSpec("buy2buy", 14 * DAY_S, 15, buys_only=True),
-    "clicks": MatrixSpec("clicks", DAY_S, 20),
+    "carts_orders": MatrixSpec("carts_orders", DAY_S, 15, "type"),
+    "buy2buy": MatrixSpec("buy2buy", 14 * DAY_S, 15, "one", buys_only=True),
+    "clicks": MatrixSpec("clicks", DAY_S, 20, "time"),
 }
+
+
+def specs_from_config(section: dict) -> dict[str, MatrixSpec]:
+    """MatrixSpecs from the [covisit] section of a configuration."""
+    tw = tuple(float(x) for x in section["type_weight"])
+    return {
+        name: MatrixSpec(
+            name=name,
+            window_s=int(m["window_hours"] * 3600),
+            top_k=int(m["top_k"]),
+            weight=m["weight"],
+            buys_only=bool(m["buys_only"]),
+            tail=int(section["tail"]),
+            type_weight=tw,
+        )
+        for name, m in section["matrices"].items()
+    }
 
 
 def to_seconds(events: pl.LazyFrame | pl.DataFrame):
@@ -60,21 +81,21 @@ def to_seconds(events: pl.LazyFrame | pl.DataFrame):
     return events.with_columns((pl.col("ts") // 1000).cast(pl.Int32).alias("ts"))
 
 
-def session_tails(events: pl.DataFrame, buys_only: bool) -> pl.DataFrame:
-    """Step 2: the TAIL most recent events of each session, with recency rank r (0 = latest)."""
+def session_tails(events: pl.DataFrame, buys_only: bool, tail: int = TAIL) -> pl.DataFrame:
+    """Step 2: the `tail` most recent events of each session, with recency rank r (0 = latest)."""
     if buys_only:
         events = events.filter(pl.col("type").is_in([1, 2]))
     return (
         events.sort(["session", "ts", "pos"], descending=[False, True, True])
         .with_columns(r=pl.int_range(pl.len(), dtype=pl.Int16).over("session"))
-        .filter(pl.col("r") < TAIL)
+        .filter(pl.col("r") < tail)
         .select("session", "aid", "ts", "type", "r")
     )
 
 
 def pair_weights(events: pl.DataFrame, spec: MatrixSpec, t0: int, t1: int) -> pl.DataFrame:
     """Steps 2-5 for one chunk of whole sessions: summed weight per (aid_x, aid_y)."""
-    tails = session_tails(events, spec.buys_only)
+    tails = session_tails(events, spec.buys_only, spec.tail)
     pairs = (
         tails.join(tails, on="session", suffix="_y")
         .rename({"aid": "aid_x", "ts": "ts_x", "type": "type_x", "r": "r_x"})
@@ -85,14 +106,15 @@ def pair_weights(events: pl.DataFrame, spec: MatrixSpec, t0: int, t1: int) -> pl
         .sort(["session", "aid_x", "aid_y", "r_x", "r_y"])
         .unique(subset=["session", "aid_x", "aid_y"], keep="first", maintain_order=True)
     )
-    if spec.name == "carts_orders":
-        weight = pl.col("type_y").replace_strict(TYPE_WEIGHT, return_dtype=pl.Float64)
-    elif spec.name == "buy2buy":
+    if spec.weight == "type":
+        type_weight = dict(enumerate(spec.type_weight))
+        weight = pl.col("type_y").replace_strict(type_weight, return_dtype=pl.Float64)
+    elif spec.weight == "one":
         weight = pl.lit(1.0, dtype=pl.Float64)
-    elif spec.name == "clicks":
+    elif spec.weight == "time":
         weight = (1 + 3 * (pl.col("ts_x") - t0) / (t1 - t0)).cast(pl.Float64)
     else:
-        raise ValueError(spec.name)
+        raise ValueError(f"unknown weight {spec.weight!r} for matrix {spec.name}")
     # The weight is materialised per pair first: a literal inside agg() would not broadcast
     # to the group's length.
     return pairs.with_columns(w=weight).group_by("aid_x", "aid_y").agg(wgt=pl.col("w").sum())

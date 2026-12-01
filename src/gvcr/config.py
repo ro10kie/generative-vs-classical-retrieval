@@ -1,0 +1,51 @@
+"""Configuration files: one TOML file per milestone, plus an optional smoke overlay.
+
+Scripts and notebooks both call `load_config`, so a run started from either uses the same values.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import tomllib
+from pathlib import Path
+from typing import Any
+
+SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
+
+
+def _merge(base: dict, overlay: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def load_config(path: str | Path, smoke: bool = False, overrides: dict | None = None) -> dict:
+    """Read a configuration; with `smoke`, merge its smoke overlay on top; then `overrides`.
+
+    The returned dict records where it came from under the key `_source`.
+    """
+    path = Path(path)
+    cfg = tomllib.loads(path.read_text())
+    sources = [path.as_posix()]
+    if smoke:
+        overlay = Path(SMOKE_OVERLAY[path.as_posix()])
+        cfg = _merge(cfg, tomllib.loads(overlay.read_text()))
+        sources.append(overlay.as_posix())
+    if overrides:
+        cfg = _merge(cfg, overrides)
+        sources.append("overrides")
+    cfg["_source"] = sources
+    cfg["smoke"] = bool(smoke)
+    return cfg
+
+
+def config_hash(*sections: Any) -> str:
+    """Short stable hash of configuration values (dict key order does not matter)."""
+    blob = json.dumps(sections, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:10]

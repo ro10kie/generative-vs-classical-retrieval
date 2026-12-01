@@ -32,11 +32,35 @@ items already in the list skipped, and can be switched off to reproduce the note
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import polars as pl
 
-from gvcr.covisit import TYPE_WEIGHT
-
 N = 20
+
+
+@dataclass(frozen=True)
+class RuleParams:
+    """The notebook's values; configs/m1.toml repeats them so they can be changed per run."""
+
+    n: int = N
+    clicks_log_start: float = 0.1
+    buys_log_start: float = 0.5
+    buy2buy_bonus: float = 0.1
+    type_weight: tuple[float, float, float] = (1.0, 6.0, 3.0)  # click, cart, order
+
+    @classmethod
+    def from_config(cls, section: dict) -> RuleParams:
+        return cls(
+            n=int(section["n"]),
+            clicks_log_start=float(section["clicks_log_start"]),
+            buys_log_start=float(section["buys_log_start"]),
+            buy2buy_bonus=float(section["buy2buy_bonus"]),
+            type_weight=tuple(float(x) for x in section["type_weight"]),
+        )
+
+
+DEFAULT = RuleParams()
 
 
 def popular(events: pl.DataFrame, type_code: int, n: int = N) -> list[int]:
@@ -82,12 +106,12 @@ def _unique_recent(events: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _history_scores(h: pl.DataFrame, start: float) -> pl.DataFrame:
+def _history_scores(h: pl.DataFrame, start: float, p: RuleParams) -> pl.DataFrame:
     """Sum of (2^(start + (1 - start) * i / (n - 1)) - 1) * type_weight per (session, aid),
     i.e. np.logspace(start, 1, n, base=2) - 1, with the first event index as tie-breaker."""
     frac = pl.when(pl.col("n") > 1).then(pl.col("i") / (pl.col("n") - 1)).otherwise(0.0)
     w = pl.lit(2.0).pow(start + (1.0 - start) * frac) - 1.0
-    tw = pl.col("type").replace_strict(TYPE_WEIGHT, return_dtype=pl.Float64)
+    tw = pl.col("type").replace_strict(dict(enumerate(p.type_weight)), return_dtype=pl.Float64)
     return h.group_by("session", "aid").agg(score=(w * tw).sum(), first=pl.col("i").min())
 
 
@@ -114,27 +138,27 @@ def _covisit_candidates(
 
 
 def _most_common_minus_history(
-    cands: pl.DataFrame, unique: pl.DataFrame, n_unique: pl.DataFrame
+    cands: pl.DataFrame, unique: pl.DataFrame, n_unique: pl.DataFrame, n: int
 ) -> pl.DataFrame:
-    """Counter(cands).most_common(20), then drop history items, then keep 20 - n_unique."""
+    """Counter(cands).most_common(n), then drop history items, then keep n - n_unique."""
     counted = cands.group_by("session", "aid").agg(
         score=pl.len().cast(pl.Float64), first=pl.col("seq").min()
     )
-    top = _top_n(counted)
+    top = _top_n(counted, n)
     top = top.join(unique.select("session", "aid"), on=["session", "aid"], how="anti")
     return (
         top.sort("session", "slot")
         .with_columns(k=pl.int_range(pl.len(), dtype=pl.Int32).over("session"))
         .join(n_unique, on="session")
-        .filter(pl.col("k") < N - pl.col("nu"))
+        .filter(pl.col("k") < n - pl.col("nu"))
         .select("session", "aid", slot=pl.col("nu") + pl.col("k"))
     )
 
 
 def _assemble(
-    sessions: pl.DataFrame, ranked: pl.DataFrame, pad: list[int], name: str
+    sessions: pl.DataFrame, ranked: pl.DataFrame, pad: list[int], name: str, n: int
 ) -> pl.DataFrame:
-    """Lists in slot order, then `pad` items not already in the list, up to N in total."""
+    """Lists in slot order, then `pad` items not already in the list, up to n in total."""
     if pad:
         have = ranked.group_by("session").agg(nh=pl.len().cast(pl.Int32))
         pad_rows = (
@@ -152,7 +176,7 @@ def _assemble(
             .with_columns(
                 slot=pl.col("nh") + pl.int_range(pl.len(), dtype=pl.Int32).over("session")
             )
-            .filter(pl.col("slot") < N)
+            .filter(pl.col("slot") < n)
             .select("session", "aid", "slot")
         )
         ranked = pl.concat([ranked.select("session", "aid", "slot"), pad_rows])
@@ -169,26 +193,28 @@ def _assemble(
 
 
 def suggest_clicks(
-    history: pl.DataFrame, clicks_matrix: pl.DataFrame, pad: list[int]
+    history: pl.DataFrame, clicks_matrix: pl.DataFrame, pad: list[int], p: RuleParams = DEFAULT
 ) -> pl.DataFrame:
     """Click predictions for every session in `history` (ts in seconds)."""
     h = _ordered_history(history)
     unique = _unique_recent(h)
     n_unique = unique.group_by("session").agg(nu=pl.len().cast(pl.Int32))
-    long_ids = n_unique.filter(pl.col("nu") >= N).select("session")
-    short = n_unique.filter(pl.col("nu") < N)
+    long_ids = n_unique.filter(pl.col("nu") >= p.n).select("session")
+    short = n_unique.filter(pl.col("nu") < p.n)
 
-    long_ranked = _top_n(_history_scores(h.join(long_ids, on="session"), start=0.1))
+    long_ranked = _top_n(
+        _history_scores(h.join(long_ids, on="session"), p.clicks_log_start, p), p.n
+    )
     short_unique = unique.join(short.select("session"), on="session")
     cands = _covisit_candidates(short_unique, clicks_matrix, "urank")
     short_ranked = pl.concat(
         [
             short_unique.select("session", "aid", slot=pl.col("urank")),
-            _most_common_minus_history(cands, short_unique, short),
+            _most_common_minus_history(cands, short_unique, short, p.n),
         ]
     )
     sessions = n_unique.select("session").sort("session")
-    return _assemble(sessions, pl.concat([long_ranked, short_ranked]), pad, "clicks")
+    return _assemble(sessions, pl.concat([long_ranked, short_ranked]), pad, "clicks", p.n)
 
 
 def suggest_buys(
@@ -196,22 +222,23 @@ def suggest_buys(
     carts_orders_matrix: pl.DataFrame,
     buy2buy_matrix: pl.DataFrame,
     pad: list[int],
+    p: RuleParams = DEFAULT,
 ) -> pl.DataFrame:
     """Cart and order predictions (the same list) for every session in `history`."""
     h = _ordered_history(history)
     unique = _unique_recent(h)
     unique_buys = _unique_recent(h.filter(pl.col("type").is_in([1, 2]))).rename({"urank": "brank"})
     n_unique = unique.group_by("session").agg(nu=pl.len().cast(pl.Int32))
-    long_ids = n_unique.filter(pl.col("nu") >= N).select("session")
-    short = n_unique.filter(pl.col("nu") < N)
+    long_ids = n_unique.filter(pl.col("nu") >= p.n).select("session")
+    short = n_unique.filter(pl.col("nu") < p.n)
 
-    # Sessions with >= 20 unique items: history score plus 0.1 per buy2buy occurrence.
-    hist = _history_scores(h.join(long_ids, on="session"), start=0.5)
+    # Sessions with >= n unique items: history score plus a bonus per buy2buy occurrence.
+    hist = _history_scores(h.join(long_ids, on="session"), p.buys_log_start, p)
     n_events = h.group_by("session").agg(n=pl.len().cast(pl.Int64))
     b2b = (
         _covisit_candidates(unique_buys.join(long_ids, on="session"), buy2buy_matrix, "brank")
         .group_by("session", "aid")
-        .agg(extra=(pl.len() * 0.1).cast(pl.Float64), seq=pl.col("seq").min())
+        .agg(extra=(pl.len() * p.buy2buy_bonus).cast(pl.Float64), seq=pl.col("seq").min())
         .join(n_events, on="session")
     )
     long_scored = (
@@ -223,7 +250,7 @@ def suggest_buys(
         )
         .select("session", "aid", "score", "first")
     )
-    long_ranked = _top_n(long_scored)
+    long_ranked = _top_n(long_scored, p.n)
 
     # Sessions with < 20 unique items: carts_orders lists of unique_aids, then buy2buy lists.
     short_unique = unique.join(short.select("session"), on="session")
@@ -237,11 +264,11 @@ def suggest_buys(
     short_ranked = pl.concat(
         [
             short_unique.select("session", "aid", slot=pl.col("urank")),
-            _most_common_minus_history(pl.concat([c2, c3]), short_unique, short),
+            _most_common_minus_history(pl.concat([c2, c3]), short_unique, short, p.n),
         ]
     )
     sessions = n_unique.select("session").sort("session")
-    return _assemble(sessions, pl.concat([long_ranked, short_ranked]), pad, "buys")
+    return _assemble(sessions, pl.concat([long_ranked, short_ranked]), pad, "buys", p.n)
 
 
 def covisit_predictions(
@@ -249,10 +276,11 @@ def covisit_predictions(
     matrices: dict[str, pl.DataFrame],
     pad_clicks: list[int],
     pad_orders: list[int],
+    p: RuleParams = DEFAULT,
 ) -> pl.DataFrame:
     """Prediction frame for gvcr.metrics: clicks, and the buys list as both carts and orders."""
-    clicks = suggest_clicks(history, matrices["clicks"], pad_clicks)
-    buys = suggest_buys(history, matrices["carts_orders"], matrices["buy2buy"], pad_orders)
+    clicks = suggest_clicks(history, matrices["clicks"], pad_clicks, p)
+    buys = suggest_buys(history, matrices["carts_orders"], matrices["buy2buy"], pad_orders, p)
     return clicks.join(buys, on="session", how="full", coalesce=True).select(
         "session", "clicks", carts=pl.col("buys"), orders=pl.col("buys")
     )

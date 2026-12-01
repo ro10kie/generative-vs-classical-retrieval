@@ -1,0 +1,16 @@
+# Smoke overlay for configs/m1.toml: the same code on a 1% sample of sessions, to check that
+# scripts and notebooks run end to end. Numbers from smoke runs are never reported.
+# The smoke "held-out" files are built from training sessions (gvcr.smoke), so smoke runs never
+# read the real test week.
+
+[paths]
+data_dir = "data/smoke"
+results_dir = "results/smoke"
+
+[smoke_data]
+source_data_dir = "data"
+session_buckets = 100             # keep sessions whose id hashes to bucket 0 (1%)
+
+[covisit]
+n_session_chunks = 4
+n_aid_parts = 2

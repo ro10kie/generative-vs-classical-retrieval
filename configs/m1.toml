@@ -1,0 +1,49 @@
+# Milestone 1: classical pipeline on OTTO. Read by scripts/ and notebooks/ through
+# gvcr.config.load_config. configs/m1_smoke.toml overlays this file for smoke runs.
+
+[paths]
+data_dir = "data"                 # raw/, processed/, heldout/, submissions/
+results_dir = "results/m1"
+
+[split]                           # docs/design.md, section 4.1
+days = 7
+seed = 42
+
+[eval]
+k = 20
+dev_buckets = 10                  # dev subsample = 1 / dev_buckets of sessions (decision 4.2-b)
+
+[covisit]                         # gvcr.covisit; values of the LB 0.575 notebook
+tail = 30
+type_weight = [1.0, 6.0, 3.0]     # click, cart, order
+n_session_chunks = 64
+n_aid_parts = 4
+
+[covisit.matrices.carts_orders]
+window_hours = 24
+top_k = 15
+weight = "type"
+buys_only = false
+
+[covisit.matrices.buy2buy]
+window_hours = 336
+top_k = 15
+weight = "one"
+buys_only = true
+
+[covisit.matrices.clicks]
+window_hours = 24
+top_k = 20
+weight = "time"
+buys_only = false
+
+[rules]                           # gvcr.rules; values of the LB 0.575 notebook
+n = 20
+clicks_log_start = 0.1
+buys_log_start = 0.5
+buy2buy_bonus = 0.1
+type_weight = [1.0, 6.0, 3.0]
+pad = true                        # pad with popular items (the notebook's padding lists are empty)
+
+[kaggle]
+competition = "otto-recommender-system"

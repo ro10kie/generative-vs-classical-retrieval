@@ -7,3 +7,6 @@ __pycache__/
 .ruff_cache/
 # Raw and derived datasets are downloaded, never committed
 data/
+
+# Smoke-run outputs
+results/smoke/

@@ -1,0 +1,102 @@
+"""Configuration, held-out guards, submission files and result tables."""
+
+import json
+
+import polars as pl
+import pytest
+
+from gvcr.config import config_hash, load_config
+from gvcr.covisit import SPECS, specs_from_config
+from gvcr.heldout import HeldoutAccessError, read_test_full
+from gvcr.report import results_table, to_markdown, update_readme
+from gvcr.rules import RuleParams
+from gvcr.submission import submit_to_kaggle, write_submission
+
+
+def test_config_values_equal_the_reproduced_notebook_defaults():
+    cfg = load_config("configs/m1.toml")
+    assert specs_from_config(cfg["covisit"]) == SPECS
+    assert RuleParams.from_config(cfg["rules"]) == RuleParams()
+
+
+def test_smoke_overlay_and_overrides():
+    cfg = load_config("configs/m1.toml", smoke=True, overrides={"rules": {"pad": False}})
+    assert cfg["smoke"] is True and cfg["paths"]["data_dir"] == "data/smoke"
+    assert cfg["split"]["days"] == 7 and cfg["rules"]["pad"] is False
+    assert cfg["_source"] == ["configs/m1.toml", "configs/m1_smoke.toml", "overrides"]
+
+
+def test_config_hash_ignores_key_order():
+    assert config_hash({"a": 1, "b": 2}) == config_hash({"b": 2, "a": 1})
+    assert config_hash({"a": 1}) != config_hash({"a": 2})
+
+
+def test_heldout_needs_explicit_permission(tmp_path):
+    cfg = {
+        "paths": {"data_dir": str(tmp_path), "results_dir": str(tmp_path / "r")},
+        "kaggle": {"competition": "x"},
+        "smoke": True,
+    }
+    with pytest.raises(HeldoutAccessError):
+        read_test_full(cfg)
+    with pytest.raises(HeldoutAccessError):
+        submit_to_kaggle(cfg, tmp_path / "s.csv", "m")
+
+
+def test_smoke_submission_is_a_logged_dry_run(tmp_path):
+    cfg = {
+        "paths": {"data_dir": str(tmp_path), "results_dir": str(tmp_path / "r")},
+        "kaggle": {"competition": "x"},
+        "smoke": True,
+        "_source": ["t"],
+    }
+    entry = submit_to_kaggle(cfg, tmp_path / "s.csv", "m", allow_heldout=True)
+    assert entry["dry_run"] is True
+    logged = [
+        json.loads(line) for line in (tmp_path / "r" / "heldout_log.jsonl").read_text().splitlines()
+    ]
+    assert logged[0]["kind"] == "kaggle_submission" and logged[0]["dry_run"] is True
+
+
+def test_write_submission_checks_coverage(tmp_path):
+    pred = pl.DataFrame(
+        {"session": [1, 2], "clicks": [[5, 6], [7]], "carts": [[5], []], "orders": [[5], [8]]},
+        schema={
+            "session": pl.Int32,
+            **{t: pl.List(pl.Int32) for t in ("clicks", "carts", "orders")},
+        },
+    )
+    path = write_submission(pred, tmp_path / "s.csv", expected_sessions=2)
+    rows = pl.read_csv(path)
+    assert rows.columns == ["session_type", "labels"] and rows.height == 6
+    assert rows.filter(pl.col("session_type") == "1_clicks")["labels"].item() == "5 6"
+    with pytest.raises(ValueError):
+        write_submission(pred, tmp_path / "t.csv", expected_sessions=3)
+
+
+def test_results_table_skips_dirty_and_smoke_runs(tmp_path):
+    base = {
+        "config": {"rules": {"pad": True}},
+        "sessions": 10,
+        "commit": "abc",
+        "config_hash": "h",
+        "metrics": {
+            "recall@20": {"clicks": 0.5, "carts": 0.4, "orders": 0.6, "total": 0.55},
+            "ndcg@20": {"clicks": 0.3, "carts": 0.4, "orders": 0.5},
+        },
+    }
+    (tmp_path / "valid").mkdir()
+    for name, extra in {
+        "a": {"rung": "covisit_rules"},
+        "b": {"rung": "popularity"},
+        "c": {"rung": "covisit_rules", "dirty": True},
+        "d": {"rung": "covisit_rules", "smoke": True},
+    }.items():
+        (tmp_path / "valid" / f"{name}.json").write_text(json.dumps({**base, **extra}))
+    table = results_table(tmp_path)
+    assert table["rung"].to_list() == ["popularity", "covisit_rules"]
+    readme = tmp_path / "README.md"
+    readme.write_text("x\n<!-- results:m1:start -->\nold\n<!-- results:m1:end -->\ny\n")
+    update_readme(readme, table)
+    text = readme.read_text()
+    assert "old" not in text and to_markdown(table) in text and text.endswith("y\n")

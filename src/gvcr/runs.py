@@ -1,0 +1,128 @@
+"""Experiment run functions. Scripts and notebooks call these; each writes a result file that
+records its configuration, seed, commit and environment (gvcr.provenance)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import polars as pl
+
+from gvcr.config import config_hash
+from gvcr.covisit import build_matrix_chunked, specs_from_config, to_seconds
+from gvcr.metrics import ndcg_at_k, recall_at_k
+from gvcr.paths import Paths
+from gvcr.provenance import file_digest, git_state, provenance, write_result
+from gvcr.rules import RuleParams, covisit_predictions, popular, popularity_predictions
+from gvcr.split import dev_subsample
+from gvcr.submission import write_submission
+
+
+def _inputs(cfg: dict, mode: str) -> tuple[pl.LazyFrame, Path]:
+    """(events a run may use for statistics, path of the sessions to predict) per mode.
+
+    valid:  cut training sessions + visible validation events (decision 4.3-a);
+    kaggle: all training events + visible Kaggle test events, refit on four weeks (4.3-b).
+    """
+    p = Paths.from_config(cfg)
+    if mode == "valid":
+        history = p.valid / "valid_visible.parquet"
+        allowed = pl.concat([pl.scan_parquet(p.valid / "train.parquet"), pl.scan_parquet(history)])
+    elif mode == "kaggle":
+        history = p.kaggle_test
+        allowed = pl.concat([pl.scan_parquet(p.train), pl.scan_parquet(history)])
+    else:
+        raise ValueError(mode)
+    return to_seconds(allowed), history
+
+
+def covisit_matrices(cfg: dict, mode: str) -> dict[str, pl.DataFrame]:
+    """Build the three co-visitation matrices, or read them from a cache keyed by the
+    configuration, the mode and the data."""
+    p = Paths.from_config(cfg)
+    key = config_hash(mode, cfg["split"], cfg["covisit"], file_digest(p.stats))
+    out_dir = p.cache / f"covisit-{mode}-{key}"
+    allowed, _ = _inputs(cfg, mode)
+    c = cfg["covisit"]
+    matrices = {}
+    for name, spec in specs_from_config(c).items():
+        path = out_dir / f"{name}.parquet"
+        if not path.exists():
+            t = time.time()
+            rows = build_matrix_chunked(
+                allowed, spec, path, out_dir / "_work", c["n_session_chunks"], c["n_aid_parts"]
+            )
+            print(f"{name}: {rows:,} rows in {time.time() - t:.0f}s -> {path}")
+        matrices[name] = pl.read_parquet(path)
+    return matrices
+
+
+def covisit_ladder_predictions(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.DataFrame]:
+    """Predictions of the popularity and co-visitation + rules rungs."""
+    _, history_path = _inputs(cfg, mode)
+    history = to_seconds(pl.read_parquet(history_path))
+    matrices = covisit_matrices(cfg, mode)
+    rp = RuleParams.from_config(cfg["rules"])
+    pad = bool(cfg["rules"]["pad"])
+    # Padding and popularity come from all visible events, also in a dev run.
+    pad_clicks = popular(history, 0, rp.n) if pad else []
+    pad_orders = popular(history, 2, rp.n) if pad else []
+    sessions = history.select("session").unique().sort("session")
+    full_history = history
+    if dev:
+        sessions = dev_subsample(sessions, cfg["eval"]["dev_buckets"])
+        history = history.join(sessions, on="session")
+    return {
+        "popularity": popularity_predictions(sessions, full_history),
+        "covisit_rules": covisit_predictions(history, matrices, pad_clicks, pad_orders, rp),
+    }
+
+
+def run_covisit_valid(cfg: dict, dev: bool = False) -> dict[str, dict]:
+    """Score popularity and co-visitation + rules on the validation split.
+
+    Writes <results_dir>/valid/<rung>-<config hash>.json unless `dev` (dev numbers are never
+    reported, decision 4.2-b).
+    """
+    p = Paths.from_config(cfg)
+    preds = covisit_ladder_predictions(cfg, "valid", dev)
+    labels = pl.read_parquet(p.valid / "valid_labels.parquet")
+    k = int(cfg["eval"]["k"])
+    sections = {s: cfg[s] for s in ("split", "eval", "covisit", "rules")}
+    out = {}
+    for rung, pred in preds.items():
+        lab = labels.join(pred.select("session"), on="session") if dev else labels
+        metrics = {"recall@20": recall_at_k(lab, pred, k), "ndcg@20": ndcg_at_k(lab, pred, k)}
+        key = config_hash(rung, sections)
+        result = {
+            "experiment": "covisit",
+            "rung": rung,
+            "split": "valid",
+            "config_hash": key,
+            "config": sections,
+            "data_stats_digest": file_digest(p.stats),
+            "sessions": lab.height,
+            "subsample": f"dev 1/{cfg['eval']['dev_buckets']}" if dev else "full",
+            **provenance(cfg, seed=int(cfg["split"]["seed"])),
+            "metrics": metrics,
+        }
+        if not dev:
+            path = write_result(p.results / "valid" / f"{rung}-{key}.json", result)
+            print(f"wrote {path}")
+        out[rung] = result
+    return out
+
+
+def make_covisit_submission(cfg: dict, rung: str = "covisit_rules") -> Path:
+    """Write a Kaggle submission file for one rung, refit on the full four training weeks.
+    Writing the file reads no labels; sending it is gvcr.submission.submit_to_kaggle."""
+    p = Paths.from_config(cfg)
+    pred = covisit_ladder_predictions(cfg, "kaggle")[rung]
+    n_sessions = (
+        pl.scan_parquet(p.kaggle_test).select(pl.col("session").n_unique()).collect().item()
+    )
+    key = config_hash(rung, {s: cfg[s] for s in ("covisit", "rules")})
+    path = p.submissions / f"{rung}-{git_state()['commit']}-{key}.csv"
+    write_submission(pred, path, n_sessions)
+    print(f"wrote {path}")
+    return path
