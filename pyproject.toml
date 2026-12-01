@@ -14,6 +14,8 @@ dependencies = [
     # kaggle 2.2.5 imports six but does not declare it as a dependency.
     "six>=1.16",
     "lightgbm>=4.7.0",
+    "torch>=2.15.0",
+    "hnswlib>=0.8.0",
 ]
 
 [dependency-groups]
