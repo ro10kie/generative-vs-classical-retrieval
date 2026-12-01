@@ -172,3 +172,17 @@ def test_rules_match_transcription(with_pad):
         assert row["carts"] == buys == row["orders"], row["session"]
         long_sessions += len(set(history.filter(pl.col("session") == row["session"])["aid"])) >= 20
     assert long_sessions > 20  # both branches are exercised
+
+
+@pytest.mark.parametrize("name", list(SPECS))
+def test_first_rows_of_a_wide_matrix_are_the_normal_matrix(name, tmp_path):
+    from dataclasses import replace
+
+    events = synthetic_events(seed=9, n_sessions=500, n_items=60, max_len=40)
+    spec = SPECS[name]
+    normal = tmp_path / "n.parquet"
+    wide = tmp_path / "w.parquet"
+    build_matrix_chunked(events.lazy(), spec, normal, tmp_path / "wn", 4, 2)
+    build_matrix_chunked(events.lazy(), replace(spec, top_k=40), wide, tmp_path / "ww", 4, 2)
+    cut = pl.read_parquet(wide).filter(pl.col("rank") < spec.top_k).sort("aid_x", "rank")
+    assert cut.equals(pl.read_parquet(normal).sort("aid_x", "rank"))

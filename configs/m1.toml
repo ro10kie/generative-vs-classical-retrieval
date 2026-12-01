@@ -48,6 +48,7 @@ pad = true                        # pad with popular items (the notebook's paddi
 [gbdt]                            # gvcr.candidates, gvcr.ranker; docs/design.md, section 6.0
 n_candidates = 50
 n_covisit = 40
+candidate_top_k = 40              # items kept per source item in the matrices used for candidates
 folds = 5
 neg_rate = 0.2                    # fraction of negative candidates kept for training
 seed = 42

@@ -4,6 +4,7 @@ records its configuration, seed, commit and environment (gvcr.provenance)."""
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import polars as pl
@@ -38,22 +39,34 @@ def _inputs(cfg: dict, mode: str) -> tuple[pl.LazyFrame, Path]:
     return to_seconds(allowed), history
 
 
-def covisit_cache_dir(cfg: dict, mode: str) -> Path:
-    """Cache folder keyed by the configuration, the mode, the data and the matrix code."""
+def covisit_cache_dir(cfg: dict, mode: str, top_k: int | None = None) -> Path:
+    """Cache folder keyed by the configuration, the mode, the data, the matrix code and, for
+    wide matrices, their top_k."""
     p = Paths.from_config(cfg)
     key = config_hash(
-        mode, cfg["split"], cfg["covisit"], file_digest(p.stats), code_digest("data", "covisit")
+        mode,
+        cfg["split"],
+        cfg["covisit"],
+        file_digest(p.stats),
+        code_digest("data", "covisit"),
+        *([top_k] if top_k else []),
     )
     return p.cache / f"covisit-{mode}-{key}"
 
 
-def covisit_matrices(cfg: dict, mode: str) -> dict[str, pl.DataFrame]:
-    """Build the three co-visitation matrices, or read them from the cache."""
-    out_dir = covisit_cache_dir(cfg, mode)
+def covisit_matrices(cfg: dict, mode: str, top_k: int | None = None) -> dict[str, pl.DataFrame]:
+    """Build the three co-visitation matrices, or read them from the cache.
+
+    With `top_k`, each matrix keeps max(its own top_k, top_k) items per source item ("wide").
+    The first top_k rows of a wide matrix equal the normal matrix: both come from the same sums,
+    sorted the same way."""
+    out_dir = covisit_cache_dir(cfg, mode, top_k)
     allowed, _ = _inputs(cfg, mode)
     c = cfg["covisit"]
     matrices = {}
     for name, spec in specs_from_config(c).items():
+        if top_k:
+            spec = replace(spec, top_k=max(spec.top_k, top_k))
         path = out_dir / f"{name}.parquet"
         if not path.exists():
             t = time.time()
@@ -160,7 +173,11 @@ def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.Dat
     """Candidate tables with features for the GBDT re-ranker (gvcr.candidates)."""
     allowed, history_path = _inputs(cfg, mode)
     week = to_seconds(pl.read_parquet(history_path))
-    matrices = covisit_matrices(cfg, mode)
+    # Wide matrices feed candidates and co-visitation features; their first top_k rows are the
+    # rules' matrices, which give the rules' ranks.
+    wide = covisit_matrices(cfg, mode, top_k=int(cfg["gbdt"]["candidate_top_k"]))
+    specs = specs_from_config(cfg["covisit"])
+    matrices = {n: m.filter(pl.col("rank") < specs[n].top_k) for n, m in wide.items()}
     rp = RuleParams.from_config(cfg["rules"])
     pad = bool(cfg["rules"]["pad"])
     pad_clicks = popular(week, 0, rp.n) if pad else []
@@ -178,6 +195,7 @@ def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.Dat
         pad_orders,
         rp,
         CandidateParams.from_config(cfg["gbdt"]),
+        candidate_matrices=wide,
     )
 
 

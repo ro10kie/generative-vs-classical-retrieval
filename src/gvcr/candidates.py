@@ -161,10 +161,14 @@ def build_candidates(
     pad_orders: list[int],
     rp: RuleParams,
     cp: CandidateParams,
+    candidate_matrices: dict[str, pl.DataFrame] | None = None,
 ) -> dict[str, pl.DataFrame]:
     """Candidate tables with features, one per kind ("clicks", "buys").
 
     history:      visible events of the sessions to rank (ts in seconds)
+    matrices:     the rules' co-visitation matrices (for the rules' lists)
+    candidate_matrices: matrices for co-visited candidates and features; by default `matrices`,
+                  or wider ones that keep more items per source item
     stats_events: the run's statistics data (section 4.3), for item counts
     week_events:  visible events of all evaluation sessions, for this week's item counts
     """
@@ -172,8 +176,9 @@ def build_candidates(
     sess = session_table(history)
     items = item_table(stats_events, week_events)
     ranks = _rules_ranks(history, matrices, pad_clicks, pad_orders, rp)
+    cand_m = candidate_matrices or matrices
     cv = {
-        name: covisit_table(history, matrices[name], source, name)
+        name: covisit_table(history, cand_m[name], source, name)
         for name, source in ALL_MATRIX_FEATURES
     }
     popular = {"clicks": pad_clicks, "buys": pad_orders}
