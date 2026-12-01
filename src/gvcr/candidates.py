@@ -66,17 +66,11 @@ def history_table(history: pl.DataFrame, rp: RuleParams) -> pl.DataFrame:
         since_last_s=(pl.col("end_ts") - pl.col("ts")).min().cast(pl.Int32),
         hist_score_clicks=((2.0 ** (c0 + (1 - c0) * frac) - 1.0) * tw).sum(),
         hist_score_buys=((2.0 ** (b0 + (1 - b0) * frac) - 1.0) * tw).sum(),
-        hist_last_type=pl.col("type").sort_by("i").last().cast(pl.Int8),
-        since_first_s=(pl.col("end_ts") - pl.col("ts")).max().cast(pl.Int32),
-        # Interactions with a one-hour half-life before the session's last event.
-        hist_decay_1h=(0.5 ** ((pl.col("end_ts") - pl.col("ts")) / 3600.0)).sum().cast(pl.Float32),
-        n=pl.col("n").first(),
     )
     return per_item.with_columns(
         hist_urank=pl.col("last_i").rank("ordinal", descending=True).over("session").cast(pl.Int16)
-        - 1,
-        events_since_last=(pl.col("n") - 1 - pl.col("last_i")).cast(pl.Int16),
-    ).drop("last_i", "n")
+        - 1
+    ).drop("last_i")
 
 
 def session_table(history: pl.DataFrame) -> pl.DataFrame:
@@ -87,7 +81,6 @@ def session_table(history: pl.DataFrame) -> pl.DataFrame:
         s_carts=(pl.col("type") == 1).sum().cast(pl.Int32),
         s_orders=(pl.col("type") == 2).sum().cast(pl.Int32),
         s_duration_s=(pl.col("ts").max() - pl.col("ts").min()).cast(pl.Int32),
-        s_last_type=pl.col("type").sort_by(["ts", "pos"]).last().cast(pl.Int8),
     )
 
 
@@ -136,15 +129,6 @@ def item_table(stats_events: pl.LazyFrame, week_events: pl.DataFrame) -> pl.Data
             [
                 (pl.col(c) / pl.col(c).sum()).cast(pl.Float32).alias(f"{c}_share")
                 for c in counts_cols
-            ]
-        )
-        .with_columns(
-            # This week's popularity relative to the whole statistics period.
-            [
-                ((pl.col(f"week_{t}_share") + 1e-7) / (pl.col(f"pop_{t}_share") + 1e-7))
-                .cast(pl.Float32)
-                .alias(f"trend_{t}")
-                for t in ("clicks", "carts", "orders")
             ]
         )
         .drop(counts_cols)
