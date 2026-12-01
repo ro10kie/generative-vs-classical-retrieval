@@ -152,9 +152,41 @@ Each entry: options, trade-offs, recommendation, decision.
 - **Features that grow with the amount of data** (item counts, co-visitation weights) are shares of all events of that type or ratios to the session's strongest candidate, because the ranker is trained on three-week statistics and applied to four-week ones.
 - **Strict-setting check (4.3-a):** the frozen GBDT configuration is run once more with statistics from the training weeks only (this week's popularity from the last 7 training days; each session still sees its own visible events). Result on validation: 0.5728 strict versus 0.5770 competition; the gap is mostly in clicks (0.5255 versus 0.5366).
 
-- 6.1 Two-tower objective variants (in-batch sampled softmax, logQ popularity correction, mixed negatives). *Pending, before checkpoint 3.*
-- 6.2 Negative sampling. *Pending, before checkpoint 3.*
-- 6.3 ANN index type and library (hnswlib or Faiss). *Pending, before checkpoint 3.*
+### 6.1 Two-tower retriever: session tower and objective (options; decision pending)
+
+OTTO has no item or user features, so the item tower is an item-id embedding table (1.86M items) and the session tower encodes the session's clicks. Training data and evaluation follow the organizers' click-only protocol (section 4.4): sessions reduced to clicks, last 51 clicks, every position after the first predicts the next click. Validation uses the cut training weeks for training and the validation week for scoring; the test week is scored once per final configuration (section 4.5).
+
+**6.1-a Session tower.** It must also run in the C++ online path (checkpoint 4), so its cost there matters.
+
+| Option | Fit for the 0.44 / 0.47 targets | C++ serving (checkpoint 4) |
+|---|---|---|
+| Recency-weighted mean of item embeddings + small MLP | Weakest; order inside the session is lost beyond the weights | Trivial: lookups, a weighted sum, two small matrix products |
+| **GRU, one layer (recommended)** | GRU4Rec+ reaches 0.443 with a weaker objective; with sampled softmax, logQ and mixed negatives it should clear 0.44 | One GRU cell per event, about 100 lines with a small matrix library; the state can be updated incrementally per event, which also suits the streaming path |
+| Two-layer Transformer (SASRec / TRON style) | Most likely to reach 0.47 (TRON 0.472) | Self-attention over the whole window per request; needs an inference runtime (for example ONNX Runtime) or a hand-written attention kernel |
+
+**6.1-b Objective variants (the ablation).** Softmax over the next item with three switches, each ablated at 3 seeds on validation:
+
+1. in-batch sampled softmax: the other positives in the batch are the negatives;
+2. + logQ correction: subtract log of each candidate's sampling probability (its share of training clicks) from its logit, removing the popularity bias of in-batch negatives;
+3. + mixed negatives: add uniformly sampled catalogue items as extra negatives, so rarely clicked items also appear as negatives;
+4. both 2 and 3 (recommended final configuration if the ablation agrees).
+
+### 6.2 Negative sampling (options; decision pending)
+
+- **Recommended:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch; a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
+- Alternatives: per-position uniform negatives (more variety, much more memory); hard negatives from the co-visitation matrices (stronger signal, but couples the retriever to the baseline it should be compared with).
+
+### 6.3 ANN index (options; decision pending)
+
+- Offline metrics use **exact** top-20 over the full catalogue on the GPU, so the reported recall does not depend on the index.
+- **hnswlib (recommended)**: header-only C++, the same index file is built in Python and loaded by the C++ service; HNSW only. Its recall against exact search is reported.
+- Faiss: many index types (IVF, PQ, HNSW) and GPU search, but a heavier C++ build (BLAS, CMake) for the service.
+
+### 6.3b Two-tower as a candidate source and the feature-delay study (plan)
+
+- The two-tower's top items for each validation session are added as a candidate source to the GBDT (section 6.0); reported: candidate recall and GBDT score with and without it.
+- Delay study: drop the last N seconds of each validation session's visible clicks (N = 0, 1, 5, 30, 60, 300, 1800) and re-score the two-tower on the click protocol, giving recall against feature delay. This is the case for the streaming path (checkpoint 5).
+
 - 6.4 Cloud CPU instance for load tests. *Pending, before checkpoint 4.*
 - 6.5 Online store for session features. *Pending, before checkpoint 5.*
 - 6.6 Flink SQL versus the Flink Python API. *Pending, before checkpoint 5.*
