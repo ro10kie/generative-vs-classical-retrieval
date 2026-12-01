@@ -26,10 +26,12 @@ parser.add_argument("task", choices=["recall", "valid", "kaggle"])
 parser.add_argument("--config", default="configs/m1.toml")
 parser.add_argument("--dev", action="store_true", help="10%% development subsample, not reported")
 parser.add_argument("--modal", action="store_true", help="run on a Modal CPU container")
+parser.add_argument("--strict", action="store_true", help="strict statistics setting (4.3-a)")
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
-cfg = load_config(args.config, smoke=args.smoke)
+overrides = {"eval": {"setting": "strict"}} if args.strict else {}
+cfg = load_config(args.config, smoke=args.smoke, overrides=overrides or None)
 if not args.modal:
     if args.task == "recall":
         print(json.dumps(run_candidate_recall(cfg, dev=args.dev), indent=2))
@@ -42,7 +44,7 @@ else:
 
     task = {"recall": "candidate_recall", "valid": "gbdt_valid", "kaggle": "gbdt_kaggle"}[args.task]
     with app.run():
-        out = remote.remote(task, args.config, {"_git": git_state()}, dev=args.dev)
+        out = remote.remote(task, args.config, {**overrides, "_git": git_state()}, dev=args.dev)
     if args.task == "valid" and not args.dev:
         out["config_source"] = cfg["_source"]
         key = config_hash("gbdt", {s: cfg[s] for s in GBDT_SECTIONS})
