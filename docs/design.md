@@ -142,6 +142,15 @@ Every run is configured by `configs/m1.toml` and recorded by `gvcr.provenance`. 
 
 Each entry: options, trade-offs, recommendation, decision.
 
+### 6.0 GBDT re-ranker (decided 2026-12-01)
+
+- **Training and validation scheme: 5-fold cross-validation over the validation-week sessions.** Features use the three cut training weeks and the visible part of the validation sessions (decision 4.3-a). Sessions are split into 5 folds; each fold is scored by the model trained on the other four, so every validation session gets an out-of-fold score and the result sits in the same table as the other rungs. For a Kaggle submission one model is trained on all validation sessions and applied to the test sessions with features recomputed on all four training weeks plus the visible test events (4.3-b). Rejected: a second time window (labels from week 3, features from weeks 1-2, validation on week 4); stricter in time, but twice the data preparation and a week's gap between training and validation data.
+- **Candidates: about 50 per session and event type** from session history, the three co-visitation matrices and the most popular items. Candidate recall (the best Recall@20 a perfect ranker could reach) is reported before any ranking. Rejected for now: 80 candidates (about 60% more rows for a coverage gain to be measured first).
+- **Features:** session (length, unique items, counts per event type, duration); session x item (in history, counts per type, recency, the rules' weighted score and rank); item (popularity per type in the last week and over the training period, conversion ratios); co-visitation (summed weights from the history items in each matrix). Only events a prediction may use (section 4.3).
+- **Model: LightGBM `lambdarank`, grouped by session, one model per event type.** Sessions without a positive candidate are dropped from training and negatives are subsampled. Rejected: a binary objective (simpler, usually slightly worse for ranking).
+- **Compute:** code developed on the development subsample on the laptop; full feature builds and training on Modal CPU containers (no GPU).
+- **Strict-setting check (4.3-a):** the frozen GBDT configuration is run once more with statistics from the training weeks and each session's own visible events only; the gap is reported on validation.
+
 - 6.1 Two-tower objective variants (in-batch sampled softmax, logQ popularity correction, mixed negatives). *Pending, before checkpoint 3.*
 - 6.2 Negative sampling. *Pending, before checkpoint 3.*
 - 6.3 ANN index type and library (hnswlib or Faiss). *Pending, before checkpoint 3.*
