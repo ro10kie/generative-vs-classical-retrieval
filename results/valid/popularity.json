@@ -1,0 +1,18 @@
+{
+  "commit": "494b0aa",
+  "hardware": "arm64 Darwin 27.2.0",
+  "data": "OTTO otto/recsys-dataset v1; validation split 7 days, seed 42",
+  "subsample": "full",
+  "sessions": 1783737,
+  "recall@20": {
+    "clicks": 0.013556326074522968,
+    "carts": 0.013504099553273028,
+    "orders": 0.009875970191588665,
+    "total": 0.011332444588387404
+  },
+  "ndcg@20": {
+    "clicks": 0.005746375579880647,
+    "carts": 0.009177144727283815,
+    "orders": 0.007740856013096507
+  }
+}
