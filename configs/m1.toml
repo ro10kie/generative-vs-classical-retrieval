@@ -80,6 +80,7 @@ grad_clip = 1.0
 checkpoint_every = 2000
 seeds = [0, 1, 2]
 delays_s = [0, 1, 5, 30, 60, 300, 1800]
+eval_query_chunk = 4096           # queries scored against the full catalogue at once (GPU memory)
 gpu = "L40S"
 max_train_sessions = 0            # 0: all; a positive number trains on that many (debugging only)
 

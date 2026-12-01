@@ -402,7 +402,12 @@ def run_two_tower_valid(
     metrics = {}
     for delay in tc["delays_s"]:
         sessions, ts, top = top_k_targets(
-            model, eval_seq, int(cfg["eval"]["k"]), int(delay), device
+            model,
+            eval_seq,
+            int(cfg["eval"]["k"]),
+            int(delay),
+            device,
+            query_chunk=int(tc["eval_query_chunk"]),
         )
         metrics[f"delay_{delay}s"] = score_click_predictions(
             targets, predictions_frame(sessions, ts, top), int(cfg["eval"]["k"])
