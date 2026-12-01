@@ -7,7 +7,7 @@ from pathlib import Path
 
 import polars as pl
 
-LADDER = ["popularity", "covisit_rules"]  # extended at each checkpoint
+LADDER = ["popularity", "covisit_rules", "gbdt"]  # extended at each checkpoint
 README_START = "<!-- results:m1:start -->"
 README_END = "<!-- results:m1:end -->"
 

@@ -53,9 +53,14 @@ def code_digest(*modules: str) -> str:
     return h.hexdigest()[:16]
 
 
+def current_git(cfg: dict) -> dict[str, Any]:
+    """The caller's git state; a remote container (no git) receives it in cfg["_git"]."""
+    return cfg.get("_git") or git_state()
+
+
 def provenance(cfg: dict, seed: int | None) -> dict[str, Any]:
     return {
-        **git_state(),
+        **current_git(cfg),
         "started_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "seed": seed,
         "config_source": cfg.get("_source"),

@@ -8,11 +8,13 @@ from pathlib import Path
 
 import polars as pl
 
+from gvcr.candidates import CandidateParams, attach_targets, build_candidates, candidate_recall
 from gvcr.config import config_hash
 from gvcr.covisit import build_matrix_chunked, specs_from_config, to_seconds
 from gvcr.metrics import ndcg_at_k, recall_at_k
 from gvcr.paths import Paths
-from gvcr.provenance import code_digest, file_digest, git_state, provenance, write_result
+from gvcr.provenance import code_digest, current_git, file_digest, provenance, write_result
+from gvcr.ranker import RankerParams, cross_validated_predictions, fit_and_predict
 from gvcr.rules import RuleParams, covisit_predictions, popular, popularity_predictions
 from gvcr.split import dev_subsample
 from gvcr.submission import write_submission
@@ -136,7 +138,7 @@ def make_covisit_submission(cfg: dict, rung: str = "covisit_rules") -> Path:
     )
     sections = {s: cfg[s] for s in ("covisit", "rules")}
     key = config_hash(rung, sections)
-    path = p.submissions / f"{rung}-{git_state()['commit']}-{key}.csv"
+    path = p.submissions / f"{rung}-{current_git(cfg)['commit']}-{key}.csv"
     write_submission(pred, path, n_sessions)
     # Sidecar with how the file was made; submit_to_kaggle copies it into the held-out log.
     write_result(
@@ -150,5 +152,116 @@ def make_covisit_submission(cfg: dict, rung: str = "covisit_rules") -> Path:
             **provenance(cfg, seed=None),
         },
     )
+    print(f"wrote {path}")
+    return path
+
+
+def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.DataFrame]:
+    """Candidate tables with features for the GBDT re-ranker (gvcr.candidates)."""
+    allowed, history_path = _inputs(cfg, mode)
+    week = to_seconds(pl.read_parquet(history_path))
+    matrices = covisit_matrices(cfg, mode)
+    rp = RuleParams.from_config(cfg["rules"])
+    pad = bool(cfg["rules"]["pad"])
+    pad_clicks = popular(week, 0, rp.n) if pad else []
+    pad_orders = popular(week, 2, rp.n) if pad else []
+    history = week
+    if dev:
+        sessions = dev_subsample(week.select("session").unique(), cfg["eval"]["dev_buckets"])
+        history = week.join(sessions, on="session")
+    return build_candidates(
+        history,
+        matrices,
+        allowed,
+        week,
+        pad_clicks,
+        pad_orders,
+        rp,
+        CandidateParams.from_config(cfg["gbdt"]),
+    )
+
+
+def run_candidate_recall(cfg: dict, dev: bool = False) -> dict[str, float]:
+    """Best Recall@20 reachable by re-ranking the validation candidates."""
+    cands = gbdt_candidates(cfg, "valid", dev)
+    labels = pl.read_parquet(Paths.from_config(cfg).valid / "valid_labels.parquet")
+    labels = labels.join(cands["clicks"].select("session").unique(), on="session")
+    return candidate_recall(cands, labels, int(cfg["eval"]["k"]))
+
+
+GBDT_SECTIONS = ("split", "eval", "covisit", "rules", "gbdt")
+
+
+def run_gbdt_valid(cfg: dict, dev: bool = False, write: bool = True) -> dict:
+    """GBDT re-ranker on the validation split, scored out of fold (docs/design.md, section 6.0).
+    Returns the result dict; writes it unless `write` is False or `dev`."""
+    p = Paths.from_config(cfg)
+    t = time.time()
+    cands = gbdt_candidates(cfg, "valid", dev)
+    labels = pl.read_parquet(p.valid / "valid_labels.parquet")
+    labels = labels.join(cands["clicks"].select("session").unique(), on="session")
+    k = int(cfg["eval"]["k"])
+    reachable = candidate_recall(cands, labels, k)
+    pred, importance = cross_validated_predictions(
+        attach_targets(cands, labels), RankerParams.from_config(cfg["gbdt"]), k
+    )
+    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    key = config_hash("gbdt", sections)
+    result = {
+        "experiment": "gbdt",
+        "rung": "gbdt",
+        "split": "valid",
+        "config_hash": key,
+        "config": sections,
+        "data_stats_digest": file_digest(p.stats),
+        "covisit_cache": covisit_cache_dir(cfg, "valid").name,
+        "code_digest": code_digest(
+            "data", "split", "labels", "metrics", "covisit", "rules", "candidates", "ranker"
+        ),
+        "sessions": labels.height,
+        "subsample": f"dev 1/{cfg['eval']['dev_buckets']}" if dev else "full",
+        **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
+        "seconds": round(time.time() - t),
+        "metrics": {
+            "recall@20": recall_at_k(labels, pred, k),
+            "ndcg@20": ndcg_at_k(labels, pred, k),
+            "candidate_recall@20": reachable,
+        },
+        "feature_importance_gain": importance,
+    }
+    if write and not dev:
+        print(f"wrote {write_result(p.results / 'valid' / f'gbdt-{key}.json', result)}")
+    return result
+
+
+def make_gbdt_submission(cfg: dict, write_sidecar: bool = True) -> Path:
+    """Train on all validation candidates, score the Kaggle test candidates, write the file
+    (and, unless `write_sidecar` is False, its provenance sidecar)."""
+    p = Paths.from_config(cfg)
+    train = gbdt_candidates(cfg, "valid")
+    labels = pl.read_parquet(p.valid / "valid_labels.parquet")
+    test = gbdt_candidates(cfg, "kaggle")
+    pred = fit_and_predict(
+        attach_targets(train, labels),
+        test,
+        RankerParams.from_config(cfg["gbdt"]),
+        int(cfg["eval"]["k"]),
+    )
+    n_sessions = (
+        pl.scan_parquet(p.kaggle_test).select(pl.col("session").n_unique()).collect().item()
+    )
+    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    key = config_hash("gbdt", sections)
+    path = p.submissions / f"gbdt-{current_git(cfg)['commit']}-{key}.csv"
+    write_submission(pred, path, n_sessions)
+    if write_sidecar:
+        sidecar = {
+            "rung": "gbdt",
+            "config_hash": key,
+            "config": sections,
+            "data_stats_digest": file_digest(p.stats),
+            **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
+        }
+        write_result(path.with_suffix(".json"), sidecar)
     print(f"wrote {path}")
     return path
