@@ -61,7 +61,8 @@ def recall_at_k(labels: pl.DataFrame, predictions: pl.DataFrame, k: int = 20) ->
 def ndcg_at_k(labels: pl.DataFrame, predictions: pl.DataFrame, k: int = 20) -> dict[str, float]:
     """Mean NDCG@k per event type, binary relevance, over the sessions that have a label.
 
-    Repeated predictions count once, at their first position. The ideal DCG places
+    A repeated prediction counts once, at its first position; positions are not renumbered
+    after removing repeats, so a repeat wastes its slot. The ideal DCG places
     min(k, |label|) relevant items at the top.
     """
     discounts = [1.0 / math.log2(i + 2) for i in range(k)]
@@ -73,10 +74,12 @@ def ndcg_at_k(labels: pl.DataFrame, predictions: pl.DataFrame, k: int = 20) -> d
     for type_name in TYPE_NAMES:
         j = _joined(labels, predictions, type_name, k).with_row_index("row")
         gains = (
-            j.select("row", "label", pl.col("pred").list.unique(maintain_order=True))
+            j.select("row", "label", "pred")
             .with_columns(rank=pl.int_ranges(pl.col("pred").list.len()))
             .explode(["pred", "rank"])
             .filter(pl.col("pred").is_not_null())
+            # A repeated item keeps only its first position; the repeat's slot earns nothing.
+            .unique(subset=["row", "pred"], keep="first", maintain_order=True)
             .filter(pl.col("label").list.contains(pl.col("pred")))
             .group_by("row")
             .agg(dcg=(1.0 / (pl.col("rank") + 2).cast(pl.Float64).log(2)).sum())

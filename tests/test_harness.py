@@ -99,8 +99,9 @@ def test_ndcg_hand_computed():
     out = ndcg_at_k(labels, preds, k=20)
     # clicks: session 1 hit at rank 1, session 2 at rank 0.
     assert out["clicks"] == pytest.approx((d(1) / d(0) + 1.0) / 2)
-    # carts: session 1 deduped preds [2, 9, 1] hit at ranks 0 and 2; session 3 has no prediction row.
-    assert out["carts"] == pytest.approx(((d(0) + d(2)) / (d(0) + d(1)) + 0.0) / 2)
+    # carts: session 1 preds [2, 2, 9, 1] hit at ranks 0 and 3 (the repeat wastes rank 1);
+    # session 3 has no prediction row.
+    assert out["carts"] == pytest.approx(((d(0) + d(3)) / (d(0) + d(1)) + 0.0) / 2)
     # orders: only session 2 is labelled, and misses.
     assert out["orders"] == pytest.approx(0.0)
 
