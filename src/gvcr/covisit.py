@@ -102,7 +102,7 @@ def top_k(weights: pl.DataFrame, k: int) -> pl.DataFrame:
     """The k heaviest aid_y per aid_x; ties broken by smaller aid_y. Adds rank (0 = heaviest)."""
     return (
         weights.sort(["aid_x", "wgt", "aid_y"], descending=[False, True, False])
-        .with_columns(rank=pl.int_range(pl.len(), dtype=pl.Int16).over("aid_x"))
+        .with_columns(rank=pl.int_range(pl.len(), dtype=pl.Int32).over("aid_x"))
         .filter(pl.col("rank") < k)
     )
 
