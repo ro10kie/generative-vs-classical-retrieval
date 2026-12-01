@@ -37,6 +37,10 @@ def _label_sets(labels: pl.DataFrame, type_name: str) -> pl.DataFrame:
 
 
 def _joined(labels: pl.DataFrame, predictions: pl.DataFrame, type_name: str, k: int):
+    # One prediction row per session: a repeated row would repeat the label row in the join and
+    # count that session twice in hits and denominator.
+    if not predictions["session"].is_unique().all():
+        raise ValueError("predictions have more than one row for some session")
     lab = _label_sets(labels, type_name)
     pred = predictions.select("session", pl.col(type_name).list.head(k).alias("pred"))
     return lab.join(pred, on="session", how="left").with_columns(

@@ -197,3 +197,33 @@ def test_chunked_split_equals_in_memory_split(rng, tmp_path):
     assert pl.read_parquet(tmp_path / "out" / "valid_visible.parquet").equals(expected.visible)
     assert pl.read_parquet(tmp_path / "out" / "valid_labels.parquet").equals(expected.labels)
     assert expected.labels.height > 50
+
+
+def test_metrics_reject_repeated_prediction_rows():
+    from gvcr.metrics import recall_at_k
+
+    labels = pl.DataFrame(
+        {"session": [1, 2], "clicks": [5, 6], "carts": [[], []], "orders": [[], []]},
+        schema={
+            "session": pl.Int32,
+            "clicks": pl.Int32,
+            "carts": pl.List(pl.Int32),
+            "orders": pl.List(pl.Int32),
+        },
+    )
+    preds = pl.DataFrame(
+        {
+            "session": [1, 1, 2],
+            "clicks": [[5], [5], [9]],
+            "carts": [[], [], []],
+            "orders": [[], [], []],
+        },
+        schema={
+            "session": pl.Int32,
+            **{t: pl.List(pl.Int32) for t in ("clicks", "carts", "orders")},
+        },
+    )
+    with pytest.raises(ValueError, match="more than one row"):
+        recall_at_k(labels, preds)
+    with pytest.raises(ValueError, match="more than one row"):
+        ndcg_at_k(labels, preds)
