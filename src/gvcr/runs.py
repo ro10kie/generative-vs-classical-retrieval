@@ -21,22 +21,42 @@ from gvcr.split import dev_subsample
 from gvcr.submission import write_submission
 
 
+def strict(cfg: dict) -> bool:
+    """Decision 4.3-a: "competition" (default) or "strict" statistics."""
+    setting = cfg["eval"].get("setting", "competition")
+    if setting not in ("competition", "strict"):
+        raise ValueError(f"unknown eval.setting {setting!r}")
+    return setting == "strict"
+
+
 def _inputs(cfg: dict, mode: str) -> tuple[pl.LazyFrame, Path]:
     """(events a run may use for statistics, path of the sessions to predict) per mode.
 
     valid:  cut training sessions + visible validation events (decision 4.3-a);
     kaggle: all training events + visible Kaggle test events, refit on four weeks (4.3-b).
+    In the strict setting, statistics use the training events only; each session still sees
+    its own visible events, as features.
     """
     p = Paths.from_config(cfg)
     if mode == "valid":
         history = p.valid / "valid_visible.parquet"
-        allowed = pl.concat([pl.scan_parquet(p.valid / "train.parquet"), pl.scan_parquet(history)])
+        train = pl.scan_parquet(p.valid / "train.parquet")
     elif mode == "kaggle":
         history = p.kaggle_test
-        allowed = pl.concat([pl.scan_parquet(p.train), pl.scan_parquet(history)])
+        train = pl.scan_parquet(p.train)
     else:
         raise ValueError(mode)
+    allowed = train if strict(cfg) else pl.concat([train, pl.scan_parquet(history)])
     return to_seconds(allowed), history
+
+
+def _week_events(cfg: dict, allowed: pl.LazyFrame, visible: pl.DataFrame) -> pl.DataFrame:
+    """Events behind "this week's" popularity: the evaluation sessions' visible events, or in
+    the strict setting the last 7 days of the statistics data. ts in seconds."""
+    if not strict(cfg):
+        return visible
+    end = allowed.select(pl.col("ts").max()).collect().item()
+    return allowed.filter(pl.col("ts") > end - 7 * 24 * 3600).collect()
 
 
 def covisit_cache_dir(cfg: dict, mode: str, top_k: int | None = None) -> Path:
@@ -50,6 +70,7 @@ def covisit_cache_dir(cfg: dict, mode: str, top_k: int | None = None) -> Path:
         file_digest(p.stats),
         code_digest("data", "covisit"),
         *([top_k] if top_k else []),
+        *(["strict"] if strict(cfg) else []),
     )
     return p.cache / f"covisit-{mode}-{key}"
 
@@ -172,7 +193,8 @@ def make_covisit_submission(cfg: dict, rung: str = "covisit_rules") -> Path:
 def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.DataFrame]:
     """Candidate tables with features for the GBDT re-ranker (gvcr.candidates)."""
     allowed, history_path = _inputs(cfg, mode)
-    week = to_seconds(pl.read_parquet(history_path))
+    visible = to_seconds(pl.read_parquet(history_path))
+    week = _week_events(cfg, allowed, visible)
     # Wide matrices feed candidates and co-visitation features; their first top_k rows are the
     # rules' matrices, which give the rules' ranks.
     wide = covisit_matrices(cfg, mode, top_k=int(cfg["gbdt"]["candidate_top_k"]))
@@ -182,10 +204,10 @@ def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.Dat
     pad = bool(cfg["rules"]["pad"])
     pad_clicks = popular(week, 0, rp.n) if pad else []
     pad_orders = popular(week, 2, rp.n) if pad else []
-    history = week
+    history = visible
     if dev:
-        sessions = dev_subsample(week.select("session").unique(), cfg["eval"]["dev_buckets"])
-        history = week.join(sessions, on="session")
+        sessions = dev_subsample(visible.select("session").unique(), cfg["eval"]["dev_buckets"])
+        history = visible.join(sessions, on="session")
     return build_candidates(
         history,
         matrices,

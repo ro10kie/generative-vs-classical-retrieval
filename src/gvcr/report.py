@@ -31,6 +31,7 @@ def results_table(
             {
                 "rung": r["rung"],
                 "pad": r["config"].get("rules", {}).get("pad"),  # None: the rung does not pad
+                "setting": r["config"].get("eval", {}).get("setting", "competition"),
                 "score": rec["total"],
                 "recall_clicks": rec["clicks"],
                 "recall_carts": rec["carts"],

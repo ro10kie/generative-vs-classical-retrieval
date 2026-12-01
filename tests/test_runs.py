@@ -140,3 +140,16 @@ def test_test_week_is_read_only_through_the_guard():
         and re.search(r"test_full|otto-recsys-test|heldout/", f.read_text())
     ]
     assert offenders == ["scripts/download_data.sh"]  # it only downloads into data/heldout/
+
+
+def test_strict_setting_uses_training_events_only(cfg):
+    from gvcr.runs import _inputs, run_candidate_recall
+
+    strict_cfg = {**cfg, "eval": {**cfg["eval"], "setting": "strict"}}
+    allowed_c, history = _inputs(cfg, "valid")
+    allowed_s, _ = _inputs(strict_cfg, "valid")
+    visible = pl.read_parquet(history).select("session").unique()
+    assert allowed_s.join(visible.lazy(), on="session").select(pl.len()).collect().item() == 0
+    assert allowed_c.join(visible.lazy(), on="session").select(pl.len()).collect().item() > 0
+    assert covisit_cache_dir(strict_cfg, "valid") != covisit_cache_dir(cfg, "valid")
+    assert run_candidate_recall(strict_cfg)["total"] > 0

@@ -12,6 +12,8 @@ seed = 42
 [eval]
 k = 20
 dev_buckets = 10                  # dev subsample = 1 / dev_buckets of sessions (decision 4.2-b)
+# setting = "strict"              # statistics from training events only (decision 4.3-a);
+                                  # absent means "competition"
 
 [covisit]                         # gvcr.covisit; values of the LB 0.575 notebook
 tail = 30
