@@ -1,6 +1,17 @@
+import os
+import platform
 import random
 import sys
 from pathlib import Path
+
+# macOS only: PyTorch wheels bundle their own OpenMP runtime and LightGBM loads Homebrew's.
+# OpenMP aborts when a second runtime initialises in the same process, and with both allowed,
+# multi-threaded regions of the two can deadlock. Tests that use both therefore run with both
+# runtimes allowed and one OpenMP thread. Linux (CI, Modal) has a single libgomp, so none of
+# this is set there.
+if platform.system() == "Darwin":
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import pytest
 

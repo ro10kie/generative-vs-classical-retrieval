@@ -319,3 +319,112 @@ def gbdt_submission_record(cfg: dict) -> dict:
         },
         **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
     }
+
+
+# ---- Two-tower retriever (docs/design.md, sections 6.1-6.3b) ----
+
+TOWER_SECTIONS = ("split", "eval", "two_tower")
+
+
+def _sequence_events(cfg: dict, which: str) -> pl.LazyFrame:
+    p = Paths.from_config(cfg)
+    return {
+        "valid_train": lambda: pl.scan_parquet(p.valid / "train.parquet"),
+        "valid_eval": lambda: pl.scan_parquet(p.valid / "valid_full.parquet"),
+        "full_train": lambda: pl.scan_parquet(p.train),
+    }[which]()
+
+
+def tower_sequences(cfg: dict, which: str):
+    """Click sequences, cached: valid_train (cut training weeks), valid_eval (validation-week
+    sessions, untruncated) or full_train (all four weeks). The test week goes through
+    gvcr.heldout instead."""
+    from gvcr.sequences import Sequences, click_sequences
+
+    p = Paths.from_config(cfg)
+    window = int(cfg["two_tower"]["window"])
+    key = config_hash(
+        which, window, file_digest(p.stats), code_digest("data", "click_protocol", "sequences")
+    )
+    path = p.cache / f"sequences-{which}-{key}.npz"
+    if not path.exists():
+        t = time.time()
+        click_sequences(_sequence_events(cfg, which), window).save(path)
+        print(f"sequences {which}: {path} in {time.time() - t:.0f}s")
+    return Sequences.load(path)
+
+
+def n_item_slots(cfg: dict) -> int:
+    """Item indices are aid + 1 with 0 for padding; aids are 0 .. max contiguously."""
+    p = Paths.from_config(cfg)
+    max_aid = pl.scan_parquet(p.train).select(pl.col("aid").max()).collect().item()
+    return int(max_aid) + 2
+
+
+def run_two_tower_valid(
+    cfg: dict,
+    seed: int,
+    device: str,
+    checkpoint_dir: Path | None = None,
+    after_checkpoint=None,
+) -> dict:
+    """Train on the cut training weeks and score the validation week on the click protocol, at
+    every configured feature delay. Returns the result dict (the caller writes it)."""
+    from gvcr.click_protocol import click_targets, score_click_predictions
+    from gvcr.sequences import Sequences, item_click_counts, predictions_frame
+    from gvcr.tower_eval import top_k_targets
+    from gvcr.two_tower import TowerParams, train
+
+    t0 = time.time()
+    tc = cfg["two_tower"]
+    params = TowerParams.from_config(tc, seed)
+    sections = {s: cfg[s] for s in TOWER_SECTIONS}
+    key = config_hash("two_tower", sections)
+    n_items = n_item_slots(cfg)
+    train_seq = tower_sequences(cfg, "valid_train")
+    if int(tc.get("max_train_sessions", 0)):  # debugging only; recorded in the config
+        n = int(tc["max_train_sessions"])
+        train_seq = Sequences(
+            train_seq.sessions[:n], train_seq.items[:n], train_seq.ts[:n], train_seq.lengths[:n]
+        )
+    counts = item_click_counts(train_seq, n_items)
+    ckpt = checkpoint_dir / f"two_tower-{key}-seed{seed}.pt" if checkpoint_dir else None
+    model, losses = train(
+        train_seq, n_items, counts, params, device, ckpt, after_checkpoint=after_checkpoint
+    )
+    t_train = time.time() - t0
+
+    eval_seq = tower_sequences(cfg, "valid_eval")
+    events = _sequence_events(cfg, "valid_eval").collect()
+    targets = click_targets(events, int(tc["window"]))
+    if targets.height != eval_seq.targets():
+        raise RuntimeError("click targets and sequences disagree")
+    metrics = {}
+    for delay in tc["delays_s"]:
+        sessions, ts, top = top_k_targets(
+            model, eval_seq, int(cfg["eval"]["k"]), int(delay), device
+        )
+        metrics[f"delay_{delay}s"] = score_click_predictions(
+            targets, predictions_frame(sessions, ts, top), int(cfg["eval"]["k"])
+        )
+    return {
+        "experiment": "two_tower",
+        "rung": "two_tower",
+        "split": "valid",
+        "protocol": "organizers' click-only Recall@20 (docs/design.md, section 4.4)",
+        "config_hash": key,
+        "config": sections,
+        "variant": {"logq": params.logq, "n_uniform": params.n_uniform},
+        "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
+        "code_digest": code_digest(
+            "data", "click_protocol", "sequences", "two_tower", "tower_eval"
+        ),
+        "train_sessions": len(train_seq),
+        "eval_targets": targets.height,
+        "epoch_losses": losses,
+        "seconds_train": round(t_train),
+        "seconds_total": round(time.time() - t0),
+        "checkpoint": ckpt.name if ckpt else None,
+        **provenance(cfg, seed=seed),
+        "metrics": metrics,
+    }

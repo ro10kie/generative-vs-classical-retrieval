@@ -52,6 +52,8 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
             return runs.run_candidate_recall(cfg, dev=dev)
         if task == "gbdt_valid":
             return runs.run_gbdt_valid(cfg, dev=dev, write=False)
+        if task == "tower_sequences":
+            return {w: len(runs.tower_sequences(cfg, w)) for w in ("valid_train", "valid_eval")}
         if task == "gbdt_kaggle":
             # The record is made at the start, in the container (environment, start time), with
             # the git state the caller passed in.
@@ -61,6 +63,27 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
         raise ValueError(f"unknown task {task}")
     finally:
         volume.commit()  # keep caches built in this run
+
+
+@app.function(gpu="L40S", cpu=8.0, memory=65_536, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
+def train_tower(config: str, overrides: dict, seed: int) -> dict:
+    """Train and score one two-tower run on a GPU (the GPU type is chosen by the caller with
+    `train_tower.with_options(gpu=...)`). Checkpoints go to the volume after every write, so a
+    preempted run resumes where it stopped."""
+    import os
+
+    from gvcr import runs
+    from gvcr.config import load_config
+
+    os.chdir("/root")
+    volume.reload()
+    overrides = {
+        **overrides,
+        "paths": {"data_dir": REMOTE_DATA, "results_dir": f"{REMOTE_DATA}/results"},
+    }
+    cfg = load_config(config, overrides=overrides)
+    ckpt_dir = Path(REMOTE_DATA) / "checkpoints"
+    return runs.run_two_tower_valid(cfg, seed, "cuda", ckpt_dir, after_checkpoint=volume.commit)
 
 
 @app.local_entrypoint()

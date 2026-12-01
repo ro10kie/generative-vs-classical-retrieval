@@ -66,5 +66,22 @@ bagging_freq = 1
 lambdarank_truncation_level = 20
 num_threads = 0                   # 0: all cores
 
+[two_tower]                       # gvcr.two_tower, gvcr.tower_eval; docs/design.md, sections 6.1-6.3b
+window = 51                       # last clicks per session (organizers' protocol, 4.4-a)
+dim = 128
+hidden = 256
+temperature = 0.05
+logq = true
+n_uniform = 8192
+epochs = 3
+batch_sessions = 512
+lr = 0.001
+grad_clip = 1.0
+checkpoint_every = 2000
+seeds = [0, 1, 2]
+delays_s = [0, 1, 5, 30, 60, 300, 1800]
+gpu = "L40S"
+max_train_sessions = 0            # 0: all; a positive number trains on that many (debugging only)
+
 [kaggle]
 competition = "otto-recommender-system"
