@@ -16,6 +16,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 **Failed.**
 - Hyperparameter variants on the development subsample (not reported) did not beat the base configuration (0.5674): 600 boosting rounds 0.5659, 50% of negatives kept 0.5672, 127 leaves 0.5660.
 - A feature batch (type of the last interaction with the item, events since it, time since the first one, a one-hour-decay interaction count, the session's last event type, this week's popularity relative to the whole period) gave 0.5670 against 0.5674 on the development subsample. Reverted (fab4040).
+- Found in review, fixed in f3dbf3d, no reported number affected: in the strict setting the co-visitation ladder's popularity and padding still counted other sessions' visible events (no strict co-visitation result had been produced); `--smoke --modal` would have run the full job; misspelt `--set` keys were accepted silently. The two GBDT result files from c96daa1 and fab4040 name the narrow co-visitation cache in `covisit_cache`; the runs used the wide one (40 items per source item).
 
 **Technical decisions.**
 - 80 candidates per session and kind, from co-visitation matrices kept wide (40 items per source item). Their first 15/20 rows equal the rules' matrices (tested), so the rules' lists inside the candidates are unchanged.
