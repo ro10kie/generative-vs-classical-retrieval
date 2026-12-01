@@ -65,7 +65,7 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
         volume.commit()  # keep caches built in this run
 
 
-@app.function(gpu="L40S", cpu=8.0, memory=65_536, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
+@app.function(gpu="L40S", cpu=4.0, memory=24_576, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
 def train_tower(config: str, overrides: dict, seed: int) -> dict:
     """Train and score one two-tower run on a GPU (the GPU type is chosen by the caller with
     `train_tower.with_options(gpu=...)`). Checkpoints go to the volume after every write, so a
