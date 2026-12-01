@@ -46,8 +46,8 @@ type_weight = [1.0, 6.0, 3.0]
 pad = true                        # pad with popular items (the notebook's padding lists are empty)
 
 [gbdt]                            # gvcr.candidates, gvcr.ranker; docs/design.md, section 6.0
-n_candidates = 50
-n_covisit = 40
+n_candidates = 80
+n_covisit = 80
 candidate_top_k = 40              # items kept per source item in the matrices used for candidates
 folds = 5
 neg_rate = 0.2                    # fraction of negative candidates kept for training
