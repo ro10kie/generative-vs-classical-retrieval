@@ -171,6 +171,8 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 3. + mixed negatives: add uniformly sampled catalogue items as extra negatives, so rarely clicked items also appear as negatives;
 4. both 2 and 3: the final configuration if the ablation agrees (decided).
 
+**6.1-c Final configuration after the ablation: variant 4, both switches (decided 2026-12-01).** The ablation (validation, 3 seeds each; result files `results/m1/valid/two_tower-*.json`, the numbers in `WORKLOG.md`) shows that mixed negatives give most of the gain and that logQ adds a gain on top of them no larger than the spread between seeds, with a lower MRR. Variant 4 stays the final configuration: the downstream steps (the click-only yardstick, the candidate source) are judged on Recall@20, where the two are level, and switching on a difference of the size of seed noise would be choosing on validation noise. Rejected: variant 3 (mixed negatives without logQ): one component fewer and a higher MRR, at a Recall@20 level with variant 4. Changes made later to close the gap to the 0.44 target start from variant 4; the configuration is frozen before the test-week evaluation.
+
 ### 6.2 Negative sampling (decided 2026-12-01)
 
 - **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch; a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.

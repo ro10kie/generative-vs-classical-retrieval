@@ -1,0 +1,80 @@
+{
+  "experiment": "two_tower",
+  "rung": "two_tower",
+  "split": "valid",
+  "protocol": "organizers' click-only Recall@20 (docs/design.md, section 4.4)",
+  "config_hash": "2acb3f88c1",
+  "config": {
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 8192,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "variant": {
+    "logq": true,
+    "n_uniform": 8192
+  },
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "code_digest": "62939823be7c9e49",
+  "train_sessions": 10562110,
+  "eval_targets": 10938397,
+  "epoch_losses": [
+    4.924391601586076,
+    4.3361562443889,
+    4.197032561431622
+  ],
+  "seconds_train": 4135,
+  "seconds_total": 4438,
+  "checkpoint": "two_tower-2acb3f88c1-seed1.pt",
+  "commit": "6d19b51",
+  "dirty": false,
+  "started_at": "2026-12-01T22:32:59+00:00",
+  "seed": 1,
+  "config_source": [
+    "configs/m1.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "metrics": {
+    "delay_0s": {
+      "recall": 0.3958782991694304,
+      "mrr": 0.16257794036285278,
+      "targets": 10938397
+    }
+  }
+}

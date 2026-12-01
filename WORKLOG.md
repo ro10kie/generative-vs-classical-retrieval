@@ -2,6 +2,32 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-01 (two-tower ablation)
+
+**Tried.** The two-tower retriever (`docs/design.md`, sections 6.1-6.2): one-layer GRU session tower, item-id embeddings, cosine over temperature 0.05, trained on the click sequences of the validation training weeks (10,562,110 sessions, last 51 clicks) for 3 epochs, batches of 512 sessions. Objective ablation, 4 variants x 3 seeds, scored on the organizers' click-only protocol over the validation week (1,783,070 sessions, 10,938,397 target positions) with exact top-20 over the full catalogue, no feature delay. Modal, one L40S per run, 12 runs in parallel; commit 6d19b51, clean tree.
+
+**Found.**
+- Recall@20 on validation (seeds 0 / 1 / 2; result files `results/m1/valid/two_tower-<config>-seed<k>.json`):
+
+  | Variant | logQ | Uniform negatives | Recall@20 | MRR@20 (seed 0) |
+  |---|---|---|---|---|
+  | base (in-batch only) | no | 0 | 0.3038 / 0.3022 / 0.3030 | 0.1217 |
+  | logq | yes | 0 | 0.3666 / 0.3659 / 0.3661 | 0.1470 |
+  | mixed | no | 8,192 | 0.3919 / 0.3924 / 0.3934 | 0.1691 |
+  | full | yes | 8,192 | 0.3934 / 0.3959 / 0.3934 | 0.1616 |
+
+  This table is typed from the result files; the generated table comes with the click-protocol results table.
+- Mixed negatives give most of the gain (+0.090 over in-batch only). logQ alone gives +0.063, but on top of mixed negatives only +0.0016, about the spread between seeds, and MRR drops from 0.169-0.171 to 0.162.
+- Seeds agree closely: the spread is at most 0.0025 within a variant.
+- All variants are about 0.05 below GRU4Rec+ (0.443) on the organizers' protocol. Training loss still falls in the third epoch (full: 4.93, 4.33, 4.19), so the model is not trained to convergence.
+- Time per run: 53-69 minutes of training, about 5 minutes to score 10.9M targets.
+
+**Failed, then fixed.** A debug run (L4, 500,000 training sessions, 1 epoch, not reported) spent 33 of its 46 minutes on evaluation: queries were scored against the catalogue in chunks of 1,024. Chunks of 4,096 (`two_tower.eval_query_chunk`) and an L40S cut a full evaluation to about 5 minutes. Ablation runs score delay 0 only; the delay study runs once on the final configuration.
+
+**Technical decisions.** The final configuration is the full variant (`docs/design.md`, 6.1-c).
+
+**Next.** Close the gap to 0.44 on validation, starting from the full variant; then the delay study, the ANN index, the candidate source for the GBDT, and the test-week evaluation of the frozen configuration.
+
 ## 2026-12-01 (GBDT re-ranker)
 
 **Tried.** A LightGBM `lambdarank` re-ranker over co-visitation candidates (`docs/design.md`, section 6.0): one model per event type, scored out of fold over 5 folds of validation sessions; full runs on a Modal CPU container (16 cores, 128 GB). Then hyperparameter variants, a feature batch, the strict-setting check, and a Kaggle late submission.
