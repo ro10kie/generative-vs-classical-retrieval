@@ -1,0 +1,218 @@
+{
+  "experiment": "gbdt",
+  "rung": "gbdt",
+  "split": "valid",
+  "config_hash": "478ccf9a6b",
+  "config": {
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "covisit": {
+      "tail": 30,
+      "type_weight": [
+        1.0,
+        6.0,
+        3.0
+      ],
+      "n_session_chunks": 64,
+      "n_aid_parts": 4,
+      "matrices": {
+        "carts_orders": {
+          "window_hours": 24,
+          "top_k": 15,
+          "weight": "type",
+          "buys_only": false
+        },
+        "buy2buy": {
+          "window_hours": 336,
+          "top_k": 15,
+          "weight": "one",
+          "buys_only": true
+        },
+        "clicks": {
+          "window_hours": 24,
+          "top_k": 20,
+          "weight": "time",
+          "buys_only": false
+        }
+      }
+    },
+    "rules": {
+      "n": 20,
+      "clicks_log_start": 0.1,
+      "buys_log_start": 0.5,
+      "buy2buy_bonus": 0.1,
+      "type_weight": [
+        1.0,
+        6.0,
+        3.0
+      ],
+      "pad": true
+    },
+    "gbdt": {
+      "n_candidates": 80,
+      "n_covisit": 80,
+      "candidate_top_k": 40,
+      "folds": 5,
+      "neg_rate": 0.2,
+      "seed": 42,
+      "num_boost_round": 300,
+      "lgbm": {
+        "learning_rate": 0.05,
+        "num_leaves": 63,
+        "min_data_in_leaf": 100,
+        "feature_fraction": 0.8,
+        "bagging_fraction": 0.8,
+        "bagging_freq": 1,
+        "lambdarank_truncation_level": 20,
+        "num_threads": 0
+      }
+    }
+  },
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "covisit_cache": "covisit-valid-d2beaf704d",
+  "code_digest": "c00fda565217ad25",
+  "sessions": 1783737,
+  "subsample": "full",
+  "commit": "c96daa1",
+  "dirty": false,
+  "started_at": "2026-12-01T16:58:49+00:00",
+  "seed": 42,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "seconds": 1397,
+  "metrics": {
+    "recall@20": {
+      "clicks": 0.536561802692162,
+      "carts": 0.42223194177205814,
+      "orders": 0.6612032954281736,
+      "total": 0.5770477400577377
+    },
+    "ndcg@20": {
+      "clicks": 0.3720055295137506,
+      "carts": 0.4633262993447816,
+      "orders": 0.6766772973373834
+    },
+    "candidate_recall@20": {
+      "clicks": 0.6129317914259115,
+      "carts": 0.48291838106004625,
+      "orders": 0.6970455893349836,
+      "total": 0.6243960470615952
+    }
+  },
+  "feature_importance_gain": {
+    "clicks": {
+      "rule_rank": 12064956.0,
+      "cand_rank": 8020214.5,
+      "hist_urank": 2214915.3,
+      "cv_clicks_wgt_rel": 657308.5,
+      "cv_clicks_cnt": 363160.9,
+      "cv_carts_orders_wgt_rel": 283486.8,
+      "week_clicks_share": 270971.2,
+      "pop_clicks_share": 240050.1,
+      "s_unique": 235821.5,
+      "since_last_s": 212892.4,
+      "pop_carts_share": 140810.7,
+      "hist_score_buys": 138137.0,
+      "cv_carts_orders_cnt": 67453.8,
+      "week_carts_share": 66626.3,
+      "s_duration_s": 57339.3,
+      "hist_score_clicks": 40652.4,
+      "s_events": 33858.8,
+      "cv_buy2buy_wgt_rel": 16661.2,
+      "cart_rate": 16309.1,
+      "pop_rank": 16233.2,
+      "s_carts": 14831.2,
+      "s_clicks": 14666.1,
+      "pop_orders_share": 14479.6,
+      "hist_carts": 13209.4,
+      "week_orders_share": 11014.8,
+      "order_rate": 8523.0,
+      "hist_clicks": 4267.1,
+      "cv_buy2buy_cnt": 2358.2,
+      "hist_orders": 1981.1,
+      "s_orders": 511.6,
+      "in_history": 0.0
+    },
+    "carts": {
+      "hist_urank": 2919726.1,
+      "rule_rank": 1741931.9,
+      "cand_rank": 663651.7,
+      "since_last_s": 339157.2,
+      "cv_clicks_cnt": 119793.4,
+      "cart_rate": 102685.0,
+      "pop_clicks_share": 92830.7,
+      "cv_clicks_wgt_rel": 73380.2,
+      "cv_carts_orders_wgt_rel": 70283.8,
+      "hist_score_buys": 46259.3,
+      "week_carts_share": 38525.9,
+      "cv_buy2buy_wgt_rel": 30685.8,
+      "week_clicks_share": 28126.5,
+      "s_unique": 21387.4,
+      "pop_orders_share": 12869.2,
+      "pop_carts_share": 11850.6,
+      "s_carts": 11472.9,
+      "order_rate": 10983.0,
+      "cv_carts_orders_cnt": 10374.1,
+      "hist_clicks": 9722.1,
+      "hist_score_clicks": 9410.2,
+      "pop_rank": 9272.2,
+      "week_orders_share": 9227.5,
+      "s_duration_s": 7958.4,
+      "s_events": 6208.5,
+      "cv_buy2buy_cnt": 4068.3,
+      "s_clicks": 4013.5,
+      "hist_carts": 2951.4,
+      "s_orders": 604.2,
+      "hist_orders": 582.5,
+      "in_history": 0.0
+    },
+    "orders": {
+      "hist_urank": 1863263.1,
+      "since_last_s": 1612618.9,
+      "hist_carts": 246837.3,
+      "rule_rank": 223564.1,
+      "cand_rank": 155108.4,
+      "hist_score_buys": 101483.1,
+      "s_carts": 95435.8,
+      "hist_orders": 62197.7,
+      "order_rate": 59050.9,
+      "pop_clicks_share": 35044.6,
+      "s_unique": 33642.4,
+      "cv_clicks_wgt_rel": 30484.4,
+      "cv_carts_orders_wgt_rel": 27054.6,
+      "cart_rate": 24034.3,
+      "s_events": 20813.2,
+      "cv_clicks_cnt": 16632.3,
+      "pop_carts_share": 15835.7,
+      "cv_buy2buy_wgt_rel": 12685.2,
+      "hist_score_clicks": 12223.4,
+      "week_clicks_share": 11395.8,
+      "pop_orders_share": 10965.4,
+      "week_carts_share": 10470.4,
+      "s_duration_s": 5756.1,
+      "week_orders_share": 5745.8,
+      "hist_clicks": 4875.9,
+      "s_orders": 3994.0,
+      "s_clicks": 3586.4,
+      "cv_carts_orders_cnt": 2639.4,
+      "cv_buy2buy_cnt": 2303.8,
+      "pop_rank": 744.8,
+      "in_history": 0.0
+    }
+  }
+}

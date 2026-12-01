@@ -12,11 +12,13 @@ gvcr.ranker.
 
 import argparse
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from gvcr.config import config_hash, load_config
 from gvcr.paths import Paths
-from gvcr.provenance import git_state, write_result
+from gvcr.provenance import file_digest, git_state, provenance, write_result
 from gvcr.runs import GBDT_SECTIONS, make_gbdt_submission, run_candidate_recall, run_gbdt_valid
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -49,6 +51,31 @@ else:
         )
     print(json.dumps(out.get("metrics", out), indent=2))
     if args.task == "kaggle":
-        print(
-            f"download: uv run modal volume get gvcr-data {Path(out['path']).relative_to('/data')} data/submissions/"
+        # Bring the file back and record how it was made, as for a local run.
+        remote_path = Path(out["path"]).relative_to("/data")
+        local = Paths.from_config(cfg).submissions / remote_path.name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "modal",
+                "volume",
+                "get",
+                "--force",
+                "gvcr-data",
+                f"/{remote_path}",
+                str(local),
+            ],
+            check=True,
         )
+        sections = {s: cfg[s] for s in GBDT_SECTIONS}
+        sidecar = {
+            "rung": "gbdt",
+            "config_hash": config_hash("gbdt", sections),
+            "config": sections,
+            "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
+            "built_on": "modal",
+            **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
+        }
+        print(f"wrote {local} and {write_result(local.with_suffix('.json'), sidecar)}")
