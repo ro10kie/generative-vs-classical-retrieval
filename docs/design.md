@@ -115,10 +115,26 @@ Rejected: evaluating every final model on the test week. With many ablation vari
 
 ## 5. Architecture
 
-*Pending.*
+### 5.1 Offline pipeline
 
-- 5.1 Offline pipeline: data conversion, candidate generation, re-ranking, evaluation.
-- 5.2 Two-tower retriever and ANN index.
+```
+download_data.sh -> raw JSON lines -> gvcr.prepare: Parquet event tables
+                                           |-> gvcr.split: validation split (section 4.1)
+statistics data (section 4.3) -> gvcr.covisit: three co-visitation matrices
+evaluation sessions' visible events -> gvcr.rules: 20 items per session and type
+                                           |-> gvcr.metrics: Recall@20 / NDCG@20 (validation)
+                                           |-> gvcr.submission: Kaggle file (held-out, section 4.5)
+```
+
+Every run is configured by `configs/m1.toml` and recorded by `gvcr.provenance`. Scripts in `scripts/` and notebooks in `notebooks/` are two front ends to the same functions.
+
+**Co-visitation + rules** reproduce the published notebook "Candidate ReRank Model - [LB 0.575]" (version 5). Its parameters are in `configs/m1.toml`. Three deliberate differences:
+
+- **Deterministic ties.** The notebook keeps whichever duplicate pair a GPU merge returns first and sorts equal weights in no defined order. Here the most recent occurrence of a pair is kept and equal weights are ordered by item id. Rejected: copying the notebook's order exactly, which is not defined.
+- **float64 weight sums** instead of float32, so chunked and in-memory builds agree and ties do not depend on summation order.
+- **Padding.** The notebook intends to fill short lists with the evaluation week's most popular items, but its padding lists are empty (a type comparison bug). Padding is applied as intended; `rules.pad = false` reproduces what the notebook ran. Validation scores: 0.5647 padded, 0.5646 not padded.
+
+- 5.2 Two-tower retriever and ANN index. *Pending.*
 - 5.3 C++ online retrieval path.
 - 5.4 Streaming session-feature path (Kafka, Flink, online store).
 
