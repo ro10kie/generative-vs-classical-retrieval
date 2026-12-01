@@ -53,7 +53,20 @@ To be specified here:
 - 4.2 Labels and the competition metric: Recall@20 per event type, weighted 0.10 clicks + 0.30 carts + 0.60 orders.
 - 4.3 Point-in-time feature construction.
 - 4.4 Reproduction of the organizers' click-only protocol (click events only, minimum item support 5, minimum session length 2, last week as test) for comparison with their published Recall@20 baselines.
-- 4.5 Use of held-out data with public labels: Kaggle late submissions, and the organizers' test week.
+
+### 4.5 Use of held-out data with public labels
+
+The OTTO test labels have been public since 2023. They are never used for tuning, model selection or feature design; all of that happens on the local validation split cut from train.
+
+The test week is used in exactly two ways:
+
+1. **Kaggle late submissions**, at most 5 per day. Each is logged in `WORKLOG.md` (date, commit, method, public and private score).
+2. **The organizers' click-only Recall@20 yardstick.** Their published baselines (GRU4Rec+ 0.443, TRON 0.472) are reported on the test week, so a comparable number needs it.
+   - The test week is evaluated only for the final configuration of each ladder rung, with all of its seeds together, after that configuration has been frozen on validation.
+   - Ablations and every other comparison are reported on validation only.
+   - Each test-week evaluation is logged in `WORKLOG.md` (date, commit, configuration, result).
+
+Rejected: evaluating every final model on the test week. With many ablation variants this becomes repeated looks at the test set, which is model selection on test data in practice.
 
 ## 5. Architecture
 
