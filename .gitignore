@@ -1,3 +1,9 @@
 # Not committed while the project is being built
 CLAUDE.md
 private/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Raw and derived datasets are downloaded, never committed
+data/
