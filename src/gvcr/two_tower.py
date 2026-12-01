@@ -142,11 +142,13 @@ def train(
     device: str,
     checkpoint: Path | None = None,
     log=print,
+    after_checkpoint=None,
 ) -> tuple[TwoTower, list[float]]:
     """Train from scratch, or resume from `checkpoint` if it exists. Batches are a fixed,
     seeded permutation per epoch and the uniform-negative generator is reseeded per step, so a
     resumed run takes the same steps as an uninterrupted one. Returns the model and the mean
-    loss of each completed epoch."""
+    loss of each completed epoch. `after_checkpoint` is called after every checkpoint write
+    (for example to commit a network volume, so a restarted container sees it)."""
     torch.manual_seed(p.seed)
     model = TwoTower(n_items, p.dim, p.hidden).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=p.lr)
@@ -182,10 +184,14 @@ def train(
                 log(f"epoch {epoch} step {step}/{n_batches} loss {np.mean(running[-500:]):.4f}")
             if checkpoint is not None and step % p.checkpoint_every == 0:
                 _save(checkpoint, _state(model, opt, p, epoch, step, epoch_losses, running))
+                if after_checkpoint:
+                    after_checkpoint()
         epoch_losses.append(float(np.mean(running)))
         epoch, step, running = epoch + 1, 0, []
         if checkpoint is not None:
             _save(checkpoint, _state(model, opt, p, epoch, step, epoch_losses, running))
+            if after_checkpoint:
+                after_checkpoint()
     model.eval()
     return model, epoch_losses
 
