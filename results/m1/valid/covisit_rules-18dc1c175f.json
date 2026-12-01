@@ -1,0 +1,89 @@
+{
+  "experiment": "covisit",
+  "rung": "covisit_rules",
+  "split": "valid",
+  "config_hash": "18dc1c175f",
+  "config": {
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "covisit": {
+      "tail": 30,
+      "type_weight": [
+        1.0,
+        6.0,
+        3.0
+      ],
+      "n_session_chunks": 64,
+      "n_aid_parts": 4,
+      "matrices": {
+        "carts_orders": {
+          "window_hours": 24,
+          "top_k": 15,
+          "weight": "type",
+          "buys_only": false
+        },
+        "buy2buy": {
+          "window_hours": 336,
+          "top_k": 15,
+          "weight": "one",
+          "buys_only": true
+        },
+        "clicks": {
+          "window_hours": 24,
+          "top_k": 20,
+          "weight": "time",
+          "buys_only": false
+        }
+      }
+    },
+    "rules": {
+      "n": 20,
+      "clicks_log_start": 0.1,
+      "buys_log_start": 0.5,
+      "buy2buy_bonus": 0.1,
+      "type_weight": [
+        1.0,
+        6.0,
+        3.0
+      ],
+      "pad": true
+    }
+  },
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "sessions": 1783737,
+  "subsample": "full",
+  "commit": "8557950",
+  "dirty": false,
+  "started_at": "2026-12-01T04:45:34+00:00",
+  "seed": 42,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "metrics": {
+    "recall@20": {
+      "clicks": 0.525120056342761,
+      "carts": 0.40745450280681395,
+      "orders": 0.6499542301642557,
+      "total": 0.5647208945748737
+    },
+    "ndcg@20": {
+      "clicks": 0.3564731868517421,
+      "carts": 0.45128468795480153,
+      "orders": 0.6035236279369397
+    }
+  }
+}

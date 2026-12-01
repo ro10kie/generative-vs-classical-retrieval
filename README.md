@@ -17,6 +17,11 @@ Recall@20 with the competition weights 0.10 clicks + 0.30 carts + 0.60 orders. G
 records its configuration, seed, commit and environment.
 
 <!-- results:m1:start -->
+| rung | pad | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
+|---|---|---|---|---|---|---|---|---|---|
+| popularity | None | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
+| covisit_rules | True | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
+| covisit_rules | False | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
 <!-- results:m1:end -->
 
 `pad`: short candidate lists filled with the most popular items of the evaluation week, as the

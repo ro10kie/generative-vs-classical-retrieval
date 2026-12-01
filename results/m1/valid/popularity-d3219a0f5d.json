@@ -1,0 +1,48 @@
+{
+  "experiment": "covisit",
+  "rung": "popularity",
+  "split": "valid",
+  "config_hash": "d3219a0f5d",
+  "config": {
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    }
+  },
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "sessions": 1783737,
+  "subsample": "full",
+  "commit": "8557950",
+  "dirty": false,
+  "started_at": "2026-12-01T04:45:57+00:00",
+  "seed": 42,
+  "config_source": [
+    "configs/m1.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "metrics": {
+    "recall@20": {
+      "clicks": 0.013556326074522968,
+      "carts": 0.013504099553273028,
+      "orders": 0.009875970191588665,
+      "total": 0.011332444588387404
+    },
+    "ndcg@20": {
+      "clicks": 0.005746375579880647,
+      "carts": 0.009177144727283815,
+      "orders": 0.007740856013096507
+    }
+  }
+}
