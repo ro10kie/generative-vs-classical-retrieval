@@ -14,3 +14,19 @@ session_buckets = 100             # keep sessions whose id hashes to bucket 0 (1
 [covisit]
 n_session_chunks = 4
 n_aid_parts = 2
+
+[two_tower]                       # a small model that trains on the laptop CPU
+dim = 16
+hidden = 16
+epochs = 1
+batch_sessions = 128
+n_uniform = 256
+checkpoint_every = 200
+seeds = [0]
+delays_s = [0, 60]
+eval_query_chunk = 64             # CPU memory: 64 queries x 1.86M items at once
+
+[ann]
+sample_sessions = 300
+latency_queries = 100
+ef_search = [16, 64]

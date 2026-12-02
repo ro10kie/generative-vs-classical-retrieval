@@ -5,35 +5,25 @@
     uv run python scripts/run_ann.py --checkpoint data/checkpoints/<file>.pt
 
 The checkpoint is trained on Modal (scripts/run_two_tower.py) and copied here first; the script
-prints the command if it is missing. Logic: gvcr.runs.run_ann_valid, gvcr.ann.
+prints the command if it is missing. Same as notebook m1_05. Logic: gvcr.tower_launch.run_ann,
+gvcr.runs.run_ann_valid, gvcr.ann.
 """
 
 import argparse
 import json
 from pathlib import Path
 
-from gvcr.config import load_config, parse_overrides
-from gvcr.modal_app import VOLUME
-from gvcr.paths import Paths
-from gvcr.provenance import write_result
-from gvcr.runs import run_ann_valid, tower_checkpoint_name
+from gvcr.tower_launch import run_ann
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--config", default="configs/m1.toml")
 parser.add_argument("--checkpoint", type=Path)
-parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE")
 args = parser.parse_args()
 
-cfg = load_config(args.config, overrides=parse_overrides(args.set))
-name = tower_checkpoint_name(cfg, int(cfg["ann"]["model_seed"]))
-ckpt = args.checkpoint or Paths.from_config(cfg).data / "checkpoints" / name
-if not ckpt.exists():
-    raise SystemExit(
-        f"{ckpt} is missing; copy it from the volume first:\n"
-        f"    uv run modal volume get {VOLUME} /checkpoints/{name} {ckpt}"
-    )
-out = run_ann_valid(cfg, ckpt)
-path = Paths.from_config(cfg).results / "valid" / f"ann-{out['config_hash']}.json"
-write_result(path, out)
+try:
+    path = run_ann(args.config, checkpoint=args.checkpoint)
+except FileNotFoundError as e:
+    raise SystemExit(str(e)) from None
+out = json.loads(path.read_text())
 print(json.dumps({"exact": out["exact"], "by_ef_search": out["by_ef_search"]}, indent=1))
 print(f"-> {path}")
