@@ -13,6 +13,7 @@ Logic: gvcr.runs, gvcr.two_tower, gvcr.tower_eval.
 
 import argparse
 import json
+import time
 
 from gvcr.config import _merge, config_hash, load_config, parse_overrides
 from gvcr.paths import Paths
@@ -36,7 +37,21 @@ parser.add_argument("--gpu", help="Modal GPU type; default: two_tower.gpu in the
 parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE")
 args = parser.parse_args()
 
+import modal
+
 from gvcr.modal_app import app, remote, train_tower
+
+
+def wait_for(call):
+    """The spawned call's result. A dropped connection to Modal is retried: the remote run
+    keeps going, and giving up here would lose its result."""
+    while True:
+        try:
+            return call.get()
+        except modal.exception.ConnectionError as e:
+            print(f"connection to Modal lost ({e}); polling again in 30 s", flush=True)
+            time.sleep(30)
+
 
 extra = parse_overrides(args.set)
 state = git_state()  # recorded once, before the runs
@@ -66,7 +81,7 @@ with app.run():
         for name, seed, cfg, o, gpu in jobs
     ]
     for name, seed, cfg, call in calls:
-        out = call.get()
+        out = wait_for(call)
         out["config_source"] = cfg["_source"]
         key = config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS})
         path = Paths.from_config(cfg).results / "valid" / f"two_tower-{key}-seed{seed}.json"
