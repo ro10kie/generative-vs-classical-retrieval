@@ -1,0 +1,123 @@
+{
+  "experiment": "two_tower",
+  "rung": "two_tower",
+  "split": "valid",
+  "protocol": "organizers' click-only Recall@20 (docs/design.md, section 4.4)",
+  "config_hash": "bd89483d8b",
+  "config": {
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "variant": {
+    "logq": true,
+    "n_uniform": 32768
+  },
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "code_digest": "e834cd4711d8d72f",
+  "train_sessions": 10562110,
+  "eval_targets": 10938397,
+  "epoch_losses": [
+    4.9227748260992685,
+    4.363049256402893,
+    4.236170364142735
+  ],
+  "seconds_train": 16,
+  "seconds_total": 2157,
+  "checkpoint": "two_tower-train-53fd3d19fc-seed2.pt",
+  "commit": "ecbf2c0",
+  "dirty": false,
+  "started_at": "2026-12-02T21:37:18+00:00",
+  "seed": 2,
+  "config_source": [
+    "configs/m1.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "metrics": {
+    "delay_0s": {
+      "recall": 0.3997327030642607,
+      "mrr": 0.16835223629179433,
+      "targets": 10938397,
+      "no_context_share": 0.0
+    },
+    "delay_1s": {
+      "recall": 0.39898771273341055,
+      "mrr": 0.16791404797917506,
+      "targets": 10938397,
+      "no_context_share": 0.0005281395436643961
+    },
+    "delay_5s": {
+      "recall": 0.39685988723941906,
+      "mrr": 0.16599955570063557,
+      "targets": 10938397,
+      "no_context_share": 0.002026622365233224
+    },
+    "delay_30s": {
+      "recall": 0.3544356636534585,
+      "mrr": 0.14507690598311154,
+      "targets": 10938397,
+      "no_context_share": 0.03973223864520551
+    },
+    "delay_60s": {
+      "recall": 0.308200552603823,
+      "mrr": 0.12595565749771306,
+      "targets": 10938397,
+      "no_context_share": 0.09028534985519358
+    },
+    "delay_300s": {
+      "recall": 0.17758607591222003,
+      "mrr": 0.07405520979087114,
+      "targets": 10938397,
+      "no_context_share": 0.303946821458391
+    },
+    "delay_1800s": {
+      "recall": 0.09270179167934753,
+      "mrr": 0.04091198060541191,
+      "targets": 10938397,
+      "no_context_share": 0.5836831484540194
+    }
+  }
+}

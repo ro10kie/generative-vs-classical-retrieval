@@ -42,23 +42,26 @@ configuration, mean and spread over its seeds. The organizers' published Recall@
 week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2).
 
 <!-- results:m1-click:start -->
-| logq | n_uniform | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | commits |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| False | 0 | 3 | 0.0500 | 6625ae0e6b | 3 | 0.3030 | 0.0008 | 0.3022 | 0.3038 | 0.1218 | 6d19b51 |
-| True | 0 | 3 | 0.0500 | 86a4a4a9f8 | 3 | 0.3662 | 0.0004 | 0.3659 | 0.3666 | 0.1466 | 6d19b51 |
-| False | 8192 | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | 6d19b51 |
-| True | 8192 | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | 6d19b51 |
-| True | 8192 | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | 87db674 |
-| True | 8192 | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | 87db674 |
-| True | 8192 | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | 39a0eea |
-| True | 32768 | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | 782f611 |
-| True | 32768 | 3 | 0.0500 | bd89483d8b | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | a7bb094 |
+| logq | n_uniform | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| False | 0 | 3 | 0.0500 | 6625ae0e6b | 3 | 0.3030 | 0.0008 | 0.3022 | 0.3038 | 0.1218 | None | 6d19b51 |
+| True | 0 | 3 | 0.0500 | 86a4a4a9f8 | 3 | 0.3662 | 0.0004 | 0.3659 | 0.3666 | 0.1466 | None | 6d19b51 |
+| False | 8192 | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | None | 6d19b51 |
+| True | 8192 | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | None | 6d19b51 |
+| True | 32768 | 3 | 0.0500 | bd89483d8b | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 |
+| True | 8192 | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | None | 87db674 |
+| True | 8192 | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | None | 87db674 |
+| True | 8192 | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | None | 39a0eea |
+| True | 32768 | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | None | 782f611 |
 <!-- results:m1-click:end -->
 
 The frozen configuration (32,768 uniform negatives) trained on all four training weeks and
 scored once on the organizers' test week, same protocol (`docs/design.md`, section 4.5):
 
 <!-- results:m1-test:start -->
+| rung | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | targets | commit |
+|---|---|---|---|---|---|---|---|---|---|
+| two_tower | 0c5ff32657 | 3 | 0.4103 | 0.0007 | 0.4096 | 0.4110 | 0.1716 | 9995066 | 0848858 |
 <!-- results:m1-test:end -->
 
 Feature delay: the query for a click at time T is the session state after its last click at or
@@ -66,15 +69,15 @@ before T - delay, in milliseconds (the frozen configuration). `no_context_share`
 click visible yet, scored with the empty-session vector.
 
 <!-- results:m1-delay:start -->
-| delay_s | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | commits | vs_no_delay |
-|---|---|---|---|---|---|---|---|---|
-| 0 | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | a7bb094 | 0.0000 |
-| 1 | 1 | 0.3999 | None | 0.3999 | 0.3999 | 0.1685 | a7bb094 | -0.0006 |
-| 5 | 1 | 0.3980 | None | 0.3980 | 0.3980 | 0.1668 | a7bb094 | -0.0025 |
-| 30 | 1 | 0.3558 | None | 0.3558 | 0.3558 | 0.1459 | a7bb094 | -0.0447 |
-| 60 | 1 | 0.3092 | None | 0.3092 | 0.3092 | 0.1265 | a7bb094 | -0.0914 |
-| 300 | 1 | 0.1774 | None | 0.1774 | 0.1774 | 0.0742 | a7bb094 | -0.2231 |
-| 1800 | 1 | 0.0921 | None | 0.0921 | 0.0921 | 0.0408 | a7bb094 | -0.3084 |
+| delay_s | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits | vs_no_delay |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 | 0.0000 |
+| 1 | 3 | 0.4001 | 0.0012 | 0.3990 | 0.4014 | 0.1684 | 0.0005 | ecbf2c0 | -0.0008 |
+| 5 | 3 | 0.3979 | 0.0012 | 0.3969 | 0.3992 | 0.1665 | 0.0020 | ecbf2c0 | -0.0029 |
+| 30 | 3 | 0.3553 | 0.0011 | 0.3544 | 0.3566 | 0.1455 | 0.0397 | ecbf2c0 | -0.0455 |
+| 60 | 3 | 0.3089 | 0.0010 | 0.3082 | 0.3100 | 0.1263 | 0.0903 | ecbf2c0 | -0.0919 |
+| 300 | 3 | 0.1778 | 0.0005 | 0.1773 | 0.1784 | 0.0742 | 0.3039 | ecbf2c0 | -0.2230 |
+| 1800 | 3 | 0.0926 | 0.0005 | 0.0921 | 0.0931 | 0.0410 | 0.5837 | ecbf2c0 | -0.3082 |
 <!-- results:m1-delay:end -->
 
 HNSW index (hnswlib, M 32, ef_construction 200) against exact search, on a seeded sample of
