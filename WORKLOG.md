@@ -2,6 +2,31 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-02 (two-tower: frozen configuration, HNSW, candidate source)
+
+**Tried.** Froze the two-tower configuration at the full variant with 32,768 uniform negatives (`docs/design.md`, 6.1-d) and scored it on validation at seeds 0-2 and every feature delay. Built an HNSW index over its item vectors and compared it with exact search. Added the two-tower model as a candidate source for the GBDT. Trained the frozen configuration on all four training weeks for the test-week evaluation and the Kaggle candidates.
+
+**Found.**
+- HNSW (hnswlib 0.8.0, M 32, ef_construction 200; seed-0 validation model; 20,000 sampled validation sessions, 123,744 targets; Apple M4, 10 cores; commit e0d8f0e; `results/m1/valid/ann-b8e696ea6d.json`): build 214 s, index file 1.46 GB. Overlap with the exact top 20 rises from 0.920 at ef_search 16 to 0.985 at 256, and click Recall@20 from 0.3901 to 0.3989 against 0.4075 exact. Single-query p50 / p99 on one thread: 53 / 159 µs at ef 16, 345 / 820 µs at ef 256. Unexplained: overlap levels off near 0.985 between ef 128 and 256, where HNSW usually passes 0.99; not investigated yet (graph parameters, the inner-product space, or near-ties).
+- GBDT with the two-tower source (up to 20 items per session from the seed-0 validation model, after the 80 regular candidates; validation, out of fold; commit be9e0c0; `results/m1/valid/gbdt-e2e9fd0d6a.json`): Recall@20 score 0.5809 against 0.5770 without (clicks +0.0107, carts +0.0051, orders +0.0020); candidate recall 0.6317 against 0.6244. The two-tower cosine is the 4th of 33 features by gain for clicks, 5th for carts, 12th for orders. Not separated: how much of the gain comes from the two-tower items rather than from having up to 100 candidates instead of 80.
+- fp16 scoring check (a lead from a one-off script, not a reported result): on the HNSW comparison's sample, scoring in fp16 as on the GPU gives Recall@20 0.40751 against 0.40752 in fp32, with 99.8% of the top-20 items shared. The fp32 value equals the HNSW run's exact search, computed by a different code path. fp16 stays for every evaluation (`docs/design.md`, 6.3).
+- The seed-0 validation model scored again at every delay gives 0.4005 at delay 0, as in its first scoring at commit 782f611 (same checkpoint, reused through its training key).
+
+**Failed, then fixed.**
+- The launcher merged a variant's settings over `--set`, so `--set two_tower.n_uniform=32768` with the full variant would have been replaced by 8,192 without notice. `--set` now wins (782f611); configurations without such a `--set` keep their hash.
+- Checkpoints were keyed by the whole configuration, including the delays to score, so scoring at more delays would have retrained. They are now keyed by the settings that affect training (a7bb094); the seed-0 checkpoint was copied on the volume to its new name.
+- Adding two-tower candidates changed the co-visitation ratio features of the regular candidates (a session's maximum weight could come from an added item). The ratios are now taken over the regular candidates only, so those candidates and their features are unchanged by the source (tested).
+- The local copy of the seed-0 checkpoint was corrupt: the download was stopped right after the file reached full size. Downloaded again; it loads.
+- The held-out guard test flagged any mention of `test_full`, including calls to the guarded reader. It now flags direct access to the test-week path only.
+- The test-week evaluation accepted `--set` overrides, so a configuration other than the frozen one could have been scored on the test week. It now refuses overrides of `two_tower` and `eval` (fe79e13).
+
+**Technical decisions.**
+- Frozen two-tower configuration: full variant, 32,768 uniform negatives, 3 epochs, temperature 0.05 (`docs/design.md`, 6.1-d).
+- Two-tower candidates for the GBDT come after the regular cut and carry the two-tower rank and cosine as features for every candidate.
+- The test week was copied to the Modal volume once, for the one test-week evaluation of the frozen configuration (logged in `results/m1/heldout_log.jsonl`): exact top 20 over the full catalogue for about 10 million targets needs a GPU.
+
+**Next.** Delay study over three seeds; the test-week evaluation of the four-week models; the two-tower source in a Kaggle late submission.
+
 ## 2026-12-01 (two-tower ablation)
 
 **Tried.** The two-tower retriever (`docs/design.md`, sections 6.1-6.2): one-layer GRU session tower, item-id embeddings, cosine over temperature 0.05, trained on the click sequences of the validation training weeks (10,562,110 sessions, last 51 clicks) for 3 epochs, batches of 512 sessions. Objective ablation, 4 variants x 3 seeds, scored on the organizers' click-only protocol over the validation week (1,783,070 sessions, 10,938,397 target positions) with exact top-20 over the full catalogue, no feature delay. Modal, one L40S per run, 12 runs in parallel; commit 6d19b51, clean tree.
