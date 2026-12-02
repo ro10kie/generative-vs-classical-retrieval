@@ -1,0 +1,89 @@
+{
+  "experiment": "two_tower",
+  "rung": "two_tower",
+  "split": "test_week",
+  "protocol": "organizers' click-only Recall@20 (docs/design.md, section 4.4)",
+  "config_hash": "0c5ff32657",
+  "config": {
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "checkpoints": [
+    "two_tower-train-full_train-2540ec4763-seed0.pt",
+    "two_tower-train-full_train-2540ec4763-seed1.pt",
+    "two_tower-train-full_train-2540ec4763-seed2.pt"
+  ],
+  "code_digest": "fa93c71fffd0ca29",
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "test_sessions": 1671803,
+  "test_targets": 9995066,
+  "metrics": {
+    "per_seed": {
+      "0": {
+        "recall": 0.41034536440279634,
+        "mrr": 0.17136946887497873,
+        "targets": 9995066
+      },
+      "1": {
+        "recall": 0.4110422082255385,
+        "mrr": 0.17229636827662714,
+        "targets": 9995066
+      },
+      "2": {
+        "recall": 0.40959589461440277,
+        "mrr": 0.17123493316229546,
+        "targets": 9995066
+      }
+    },
+    "recall_mean": 0.41032782241424587,
+    "recall_std": 0.0007233163598736362,
+    "mrr_mean": 0.17163359010463378
+  },
+  "commit": "0848858",
+  "dirty": false,
+  "started_at": "2026-12-02T21:31:11+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
