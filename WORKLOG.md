@@ -2,7 +2,7 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
-## 2026-12-02 (two-tower: frozen configuration, HNSW, candidate source)
+## 2026-12-02 (two-tower: frozen configuration, HNSW, candidate source, test week)
 
 **Tried.** Froze the two-tower configuration at the full variant with 32,768 uniform negatives (`docs/design.md`, 6.1-d) and scored it on validation at seeds 0-2 and every feature delay. Built an HNSW index over its item vectors and compared it with exact search. Added the two-tower model as a candidate source for the GBDT. Trained the frozen configuration on all four training weeks for the test-week evaluation and the Kaggle candidates.
 
@@ -25,7 +25,16 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - Two-tower candidates for the GBDT come after the regular cut and carry the two-tower rank and cosine as features for every candidate.
 - The test week was copied to the Modal volume once, for the one test-week evaluation of the frozen configuration (logged in `results/m1/heldout_log.jsonl`): exact top 20 over the full catalogue for about 10 million targets needs a GPU.
 
-**Next.** Delay study over three seeds; the test-week evaluation of the four-week models; the two-tower source in a Kaggle late submission.
+- **Test-week evaluation** (the one evaluation under `docs/design.md` 4.5; 2026-12-02; launched at commit 0848858; frozen configuration, test config 0c5ff32657; four-week models `two_tower-train-full_train-2540ec4763-seed{0,1,2}`, final training losses 4.311 / 4.314 / 4.311; `results/m1/test/two_tower-0c5ff32657.json`): organizers' click-only protocol over the full test week, 1,671,803 sessions, 9,995,066 targets, exact top 20 on an L40S. Recall@20 **0.4103 ± 0.0007** (seeds 0.4103, 0.4110, 0.4096), MRR 0.1716. Below the checkpoint's 0.44 target and GRU4Rec+ (0.443, scored on the last 201 clicks rather than 51), TRON (0.472); above SASRec (0.307).
+- Delay study (validation, frozen configuration, seeds 0-2, millisecond times; commit ecbf2c0; `results/m1/valid/two_tower-bd89483d8b-seed*.json`): Recall@20 0.4008 at no delay; 0.4001 at 1 s, 0.3979 at 5 s, 0.3553 at 30 s (-11%), 0.3089 at 60 s (-23%), 0.1778 at 300 s, 0.0926 at 1800 s. Targets with no click visible: 4% at 30 s, 9% at 60 s, 30% at 300 s, 58% at 1800 s, so most of the loss up to a minute comes from stale context rather than from no context.
+- Kaggle late submission 3 (2026-12-02, file from commit 0848858, config e2e9fd0d6a: the GBDT re-ranker with up to 20 two-tower candidates per session, ranker trained on validation candidates with the validation model's lists, test candidates with the four-week model's lists): **public 0.59254, private 0.59190**, against 0.58804 private without the two-tower source. As a post-competition late submission reproducing published methods plus this retriever, this is above that year's score at rank 50 (0.590).
+- The two-tower cosines of the four-week model on Kaggle sessions sit about 0.008 below those of the validation model on validation sessions at every quantile and rank (median 0.463 against 0.471, interquartile range about 0.08), so the cosine is kept as a ranker feature across the two.
+
+**Failed, then fixed (review).** A fresh review of the checkpoint's code found:
+- The delay study compared click times rounded to whole seconds, so a delay of N seconds meant N-1 to N+1. Times are now kept in milliseconds and the study was re-scored (ecbf2c0). The seconds-rounded seed-0 run changed by at most 0.0009 (5 s: 0.3980 -> 0.3976).
+- Other findings are named as known limits in `docs/design.md` 6.1-e (logQ inclusion probability, the never-fitted empty-session vector, checkpoint keys without code versions) or were provenance gaps, now recorded (top lists and checkpoints behind GBDT runs, code and data digests).
+
+**Next.** Checkpoint 4: the C++ online retrieval path; the unexplained HNSW overlap plateau at about 0.985 belongs there.
 
 ## 2026-12-01 (two-tower ablation)
 

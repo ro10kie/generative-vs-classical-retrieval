@@ -175,6 +175,11 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 
 **6.1-d Frozen configuration (decided 2026-12-02): variant 4 with 32,768 uniform negatives, 3 epochs, temperature 0.05.** Single-variable runs on seed 0 (numbers in `WORKLOG.md`): temperature 0.1 and 0.03 and 8 epochs were worse; 32,768 uniform negatives instead of 8,192 was better by about three times the seed spread, at 1.35 times the training time. Rejected: freezing at 8,192 (cheaper to retrain, lower recall). The 32,768 setting is confirmed on seeds 1 and 2 on validation with the same frozen configuration; the gap to 0.44 is reported as it is.
 
+**6.1-e Known approximations and limits (found in review, 2026-12-02; not changed).**
+- logQ uses P·p_i as each in-batch candidate's expected count, but candidates are deduplicated, so the probability of being in the batch is 1-(1-p_i)^P. For the few hundred most clicked items (P·p_i above about 1) this subtracts up to about 1.8 nat too much and lifts them at inference. Exact form: log(-expm1(P·log1p(-p_i))). Changing it means retraining every reported model; left as it is and named here.
+- Targets with no click visible yet (feature-delay study) are scored with the empty-session vector, which training never fits (no target sits at position 0). Their share is reported with every delay.
+- Checkpoint names key on the configuration, not on the code or data version; a change to the training code must change a setting or the names by hand, or an old checkpoint is resumed.
+
 ### 6.2 Negative sampling (decided 2026-12-01)
 
 - **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch (raised to 32,768 when the configuration was frozen, 6.1-d); a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
@@ -186,10 +191,13 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 - **hnswlib (decided)**: header-only C++, the same index file is built in Python and loaded by the C++ service; HNSW only. Its recall against exact search is reported.
 - Rejected: Faiss: many index types (IVF, PQ, HNSW) and GPU search, but a heavier C++ build (BLAS, CMake) for the service.
 
-### 6.3b Two-tower as a candidate source and the feature-delay study (plan)
+### 6.3b Two-tower as a candidate source and the feature-delay study (done 2026-12-02)
 
 - The two-tower's top items for each validation session are added as a candidate source to the GBDT (section 6.0); reported: candidate recall and GBDT score with and without it.
+  - As built: each session's top 40 items after its last visible click are stored (validation sessions from the seed-0 validation model, Kaggle test sessions from the seed-0 four-week model). With `gbdt.n_tower = 20` the first 20 that the regular cut did not keep are added after it, and every candidate carries the two-tower rank and cosine. The regular candidates and their features are unchanged.
+  - Not separated: the gain from the two-tower items against the gain from having up to 100 candidates instead of 80.
 - Delay study: drop the last N seconds of each validation session's visible clicks (N = 0, 1, 5, 30, 60, 300, 1800) and re-score the two-tower on the click protocol, giving recall against feature delay. This is the case for the streaming path (checkpoint 5).
+  - As built: the frozen configuration's three validation models; times compared in milliseconds.
 
 - 6.4 Cloud CPU instance for load tests. *Pending, before checkpoint 4.*
 - 6.5 Online store for session features. *Pending, before checkpoint 5.*
