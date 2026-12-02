@@ -141,7 +141,7 @@ def tower_topk(config: str, overrides: dict, mode: str) -> dict:
 @app.local_entrypoint()
 def upload() -> None:
     """Print the commands that copy the processed data to the volume (run them yourself; they
-    upload about 3 GB). The held-out test week is not uploaded."""
+    upload about 3 GB). The held-out test week is not among them: it was copied once, logged, for the one test-week evaluation (docs/design.md, 4.5)."""
     files = ["processed/train.parquet", "processed/kaggle_test.parquet", "processed/stats.json"]
     files += [
         f"processed/valid/{n}.parquet"
