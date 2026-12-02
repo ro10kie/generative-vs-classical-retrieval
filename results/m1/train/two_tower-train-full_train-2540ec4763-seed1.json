@@ -1,0 +1,59 @@
+{
+  "experiment": "two_tower_full_train",
+  "config": {
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "train_sessions": 12899779,
+  "epoch_losses": [
+    4.908730899722218,
+    4.41657567611879,
+    4.314488441467664
+  ],
+  "seconds_train": 6536,
+  "checkpoint": "two_tower-train-full_train-2540ec4763-seed1.pt",
+  "commit": "be9e0c0",
+  "dirty": false,
+  "started_at": "2026-12-02T21:16:34+00:00",
+  "seed": 1,
+  "config_source": [
+    "configs/m1.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
