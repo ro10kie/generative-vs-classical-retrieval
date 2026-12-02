@@ -94,5 +94,12 @@ seed = 0
 threads = 0                       # 0: all cores
 model_seed = 0                    # which seed's validation model is indexed
 
+[serving]                         # the C++ online path (serving/); docs/design.md, section 6.4
+model_data = "valid_train"        # which two-tower model is served: valid_train or full_train
+model_seed = 0
+ef_search = 64                    # HNSW search breadth (section 6.3 table)
+parity_sessions = 2000            # validation sessions in the offline/online parity fixture
+parity_seed = 0
+
 [kaggle]
 competition = "otto-recommender-system"

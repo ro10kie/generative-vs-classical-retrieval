@@ -30,3 +30,6 @@ eval_query_chunk = 64             # CPU memory: 64 queries x 1.86M items at once
 sample_sessions = 300
 latency_queries = 100
 ef_search = [16, 64]
+
+[serving]
+parity_sessions = 100

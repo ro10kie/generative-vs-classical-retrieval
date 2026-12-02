@@ -287,3 +287,70 @@ def test_test_week_score_refuses_overrides_of_the_frozen_configuration(extra):
         score_test_week("configs/m1.toml", extra)  # guard first
     with pytest.raises(ValueError, match="no overrides"):  # before anything reaches Modal
         score_test_week("configs/m1.toml", extra, allow_heldout=True)
+
+
+def _numpy_session_vector(arrays: dict, clicks: list[int]):
+    """The GRU and projection written out from the exported arrays: what the C++ path computes.
+    PyTorch gate order (reset r, update z, new n):
+        r = sigmoid(W_ir x + b_ir + W_hr h + b_hr)
+        z = sigmoid(W_iz x + b_iz + W_hz h + b_hz)
+        n = tanh(W_in x + b_in + r * (W_hn h + b_hn))
+        h = (1 - z) * n + z * h
+    and the session vector is normalise(W_out h + b_out)."""
+    import numpy as np
+
+    def sigmoid(v):
+        return 1 / (1 + np.exp(-v))
+
+    hidden = arrays["gru_w_hh"].shape[1]
+    h = np.zeros(hidden, np.float64)
+    for aid in clicks:
+        x = arrays["item_embedding"][aid + 1].astype(np.float64)
+        gi = arrays["gru_w_ih"] @ x + arrays["gru_b_ih"]
+        gh = arrays["gru_w_hh"] @ h + arrays["gru_b_hh"]
+        r = sigmoid(gi[:hidden] + gh[:hidden])
+        z = sigmoid(gi[hidden : 2 * hidden] + gh[hidden : 2 * hidden])
+        n = np.tanh(gi[2 * hidden :] + r * gh[2 * hidden :])
+        h = (1 - z) * n + z * h
+    v = arrays["out_w"] @ h + arrays["out_b"]
+    return v / np.linalg.norm(v)
+
+
+def test_serving_export_round_trips_and_matches_a_plain_gru(cfg, tmp_path):
+    import numpy as np
+
+    from gvcr.config import _merge
+    from gvcr.runs import run_two_tower_valid
+    from gvcr.serving_export import export_serving
+
+    small = {
+        "two_tower": {
+            "dim": 8,
+            "hidden": 8,
+            "epochs": 1,
+            "batch_sessions": 64,
+            "n_uniform": 16,
+            "delays_s": [0],
+            "eval_query_chunk": 64,
+        },
+        "ann": {"m": 8, "ef_construction": 50},
+        "serving": {"parity_sessions": 30, "ef_search": 400},
+    }
+    cfg = _merge(cfg, small)
+    ckpt_dir = tmp_path / "ckpt"
+    run_two_tower_valid(cfg, 0, "cpu", ckpt_dir)
+    out = export_serving(cfg, ckpt_dir)
+    manifest = json.loads((out / "manifest.json").read_text())
+    arrays = {
+        stem: np.fromfile(out / a["file"], dtype="<f4").reshape(a["shape"])
+        for stem, a in manifest["arrays"].items()
+    }
+    assert arrays["item_embedding"].shape == (manifest["n_items"], manifest["dim"])
+    assert arrays["gru_w_hh"].shape == (3 * manifest["hidden"], manifest["hidden"])
+    rows = [json.loads(line) for line in (out / "parity.jsonl").read_text().splitlines()]
+    assert len(rows) == 30 == manifest["parity"]["sessions"]
+    for row in rows:
+        assert len(row["clicks"]) >= 2 and len(row["exact"]) == manifest["k"]
+        expected = _numpy_session_vector(arrays, row["clicks"])
+        assert np.allclose(expected, row["vector"], atol=1e-5)
+        assert row["ann"] == row["exact"]  # ef above the catalogue size: exact
