@@ -33,14 +33,16 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 | temperature 0.1 | 0.3613 | 0.1470 | `two_tower-5c05cd020c-seed0.json` |
 | temperature 0.03 | 0.3877 | 0.1581 | `two_tower-e37b7a164a-seed0.json` |
 | 8 epochs instead of 3 | 0.3887 | 0.1577 | `two_tower-5378dedfd5-seed0.json` |
+| 32,768 uniform negatives instead of 8,192 | 0.4005 | 0.1689 | `two_tower-59edd59f1a-seed0.json` |
 
-- None helps. Both temperatures are worse by more than the seed spread; 0.05 is the best of the three.
+- Temperature and training length do not help. Both temperatures are worse by more than the seed spread; 0.05 is the best of the three.
+- Four times as many uniform negatives gives +0.0071 Recall@20 and +0.007 MRR on one seed, about three times the largest seed spread of the ablation. Training takes 1.35 times as long (5,271 s against about 3,900 s).
 - Training longer lowers the training loss (3 epochs 4.19, 8 epochs 3.98) but lowers validation recall: past 3 epochs the model fits the training weeks better and the validation week worse. Not checked per epoch: validation was scored only at the end.
 - The first three epoch losses of the 8-epoch run equal those of the 3-epoch run to every printed digit, through two resumes from checkpoints, which is the deterministic-resume test holding at full scale.
 
 **Failed, then fixed.** The launcher lost its connection to Modal (`ConnectionError: Deadline exceeded`) while waiting for the 8-epoch run and exited; the orphaned container was stopped later. The run was relaunched with the same configuration and resumed from its last checkpoint (epoch 6, step 16000). The launcher now retries the poll on a dropped connection (commit 39a0eea). The 8-epoch result therefore records commit 39a0eea; the training code is unchanged from 87db674.
 
-**Next.** Freeze the two-tower configuration (or first try more uniform negatives, the one remaining lever with evidence behind it); then the delay study, the ANN index, the candidate source for the GBDT, and the test-week evaluation of the frozen configuration.
+**Next.** Freeze the two-tower configuration (8,192 or 32,768 uniform negatives); then the delay study, the ANN index, the candidate source for the GBDT, and the test-week evaluation of the frozen configuration.
 
 ## 2026-12-01 (GBDT re-ranker)
 
