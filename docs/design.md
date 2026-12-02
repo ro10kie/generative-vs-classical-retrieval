@@ -201,7 +201,36 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 - Delay study: drop the last N seconds of each validation session's visible clicks (N = 0, 1, 5, 30, 60, 300, 1800) and re-score the two-tower on the click protocol, giving recall against feature delay. This is the case for the streaming path (checkpoint 5).
   - As built: the frozen configuration's three validation models; times compared in milliseconds.
 
-- 6.4 Cloud CPU instance for load tests. *Pending, before checkpoint 4.*
+### 6.4 Checkpoint 4: the C++ online retrieval path (options; pending)
+
+What checkpoint 4 builds: a C++ service that takes a session's recent clicks, computes the session vector with the frozen two-tower model (GRU + projection, the same weights as offline), searches the HNSW index (section 6.3) and returns the top 20 items. Around it: a weight export from Python, an offline/online parity test, a load test reporting p50/p99 latency and throughput on named hardware, and one profiled optimisation against the measured baseline (target: halve p99 or double throughput). Memory: item vectors about 0.95 GB, HNSW index 1.46 GB, GRU weights under 1 MB.
+
+**6.4-a Load-test hardware.** Server and load generator on the same machine, pinned to separate cores, so network noise stays out of the numbers. Prices are on-demand, checked 2026-12-02 on third-party price lists; to be confirmed on the provider's page before use. Load tests take a few hours in all.
+
+| Option | Hardware | Price | For | Against |
+|---|---|---|---|---|
+| **AWS EC2 c7i.2xlarge (recommended)** | 8 vCPU Intel Xeon (Sapphire Rapids), 16 GiB | about $0.36/h (us-east-1) | Named, widely known instance type; fixed CPU model; others can reproduce it | Needs an AWS account and a key pair (owner) |
+| Hetzner Cloud CCX23 | 4 dedicated vCPU AMD EPYC, 16 GiB | about EUR 0.14/h | Cheapest; dedicated cores | Only 4 cores to share between server and load generator; less widely recognised |
+| GCP c3-standard-8 | 8 vCPU Intel Xeon (Sapphire Rapids), 32 GiB | about $0.40/h (us-central1) | Named instance type | Needs a GCP account; a little dearer |
+| Modal CPU container | varies by host; gVisor sandbox | about $0.51/h for 8 cores and 16 GB | No new account; inside the Modal budget | CPU model not fixed; the sandbox's network stack adds latency of its own; not "named hardware" |
+
+**6.4-b Service interface.**
+- **HTTP/1.1 with JSON, cpp-httplib (MIT, one header) (recommended).** Small to read; load generator wrk2 (open-loop, so queueing delay is counted rather than hidden). Requests are batched inside the service: worker threads put requests on a queue, and one batch is computed for whatever has arrived, up to a size or wait limit.
+- gRPC (Apache-2.0): typed, HTTP/2, the usual choice in production; a much larger build and more framework between the reader and the hot path. Load generator ghz.
+
+**6.4-c Linear algebra.**
+- **Eigen (MPL-2.0, header-only) (recommended).** Batched GRU steps as matrix products; vectorised on x86 and ARM.
+- Hand-written loops: everything visible, but slower until optimised, which would make the baseline artificially weak.
+- A BLAS library (OpenBLAS, Apple Accelerate): fast, but a different library on each platform.
+
+**6.4-d What a request carries (until the streaming path of checkpoint 5 supplies session state).**
+- **The session's last clicks (up to 51 aids) (recommended for the baseline).** The service is stateless and runs the GRU over the clicks on every request; parity with the offline model is direct.
+- A session id and only the new click: the service keeps each session's GRU state and updates it in one step. Much less work per request, but state to manage; a candidate for the profiled optimisation, and the shape checkpoint 5 needs.
+
+**6.4-e Weight export.** Raw little-endian float32 arrays plus a JSON manifest (names, shapes, model checkpoint, config hash), written by a Python script; the index file is hnswlib's own format, saved from Python and loaded by the C++ service.
+
+Modal is not needed for this checkpoint: the model and index are built from existing checkpoints on the local CPU.
+
 - 6.5 Online store for session features. *Pending, before checkpoint 5.*
 - 6.6 Flink SQL versus the Flink Python API. *Pending, before checkpoint 5.*
 
