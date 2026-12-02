@@ -236,6 +236,18 @@ def run_candidate_recall(cfg: dict, dev: bool = False) -> dict[str, float]:
 GBDT_SECTIONS = ("split", "eval", "covisit", "rules", "gbdt")
 
 
+def tower_source_record(cfg: dict, modes: tuple[str, ...]) -> dict | None:
+    """Where a GBDT run's two-tower candidates came from (None without the source)."""
+    if not int(cfg["gbdt"].get("n_tower", 0)):
+        return None
+    out = {}
+    for mode in modes:
+        path, name = tower_topk_path(cfg, mode)
+        out[mode] = {"top_lists": path.name, "checkpoint": name}
+    out["code_digest"] = code_digest("sequences", "two_tower", "tower_eval")
+    return out
+
+
 def gbdt_sections(cfg: dict) -> dict:
     """Configuration behind a GBDT result; with the two-tower source, the two-tower settings
     too (they determine its model)."""
@@ -273,6 +285,7 @@ def run_gbdt_valid(cfg: dict, dev: bool = False, write: bool = True) -> dict:
         "code_digest": code_digest(
             "data", "split", "labels", "metrics", "covisit", "rules", "candidates", "ranker"
         ),
+        "two_tower_source": tower_source_record(cfg, ("valid",)),
         "sessions": labels.height,
         "subsample": f"dev 1/{cfg['eval']['dev_buckets']}" if dev else "full",
         **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
@@ -328,6 +341,7 @@ def gbdt_submission_record(cfg: dict) -> dict:
         "covisit_cache": {
             mode: covisit_cache_dir(cfg, mode, top_k=top_k).name for mode in ("valid", "kaggle")
         },
+        "two_tower_source": tower_source_record(cfg, ("valid", "kaggle")),
         **provenance(cfg, seed=int(cfg["gbdt"]["seed"])),
     }
 
@@ -400,7 +414,7 @@ def run_two_tower_valid(
     every configured feature delay. Returns the result dict (the caller writes it)."""
     from gvcr.click_protocol import click_targets, score_click_predictions
     from gvcr.sequences import Sequences, item_click_counts, predictions_frame
-    from gvcr.tower_eval import top_k_targets
+    from gvcr.tower_eval import no_context_share, top_k_targets
     from gvcr.two_tower import TowerParams, train
 
     t0 = time.time()
@@ -437,9 +451,12 @@ def run_two_tower_valid(
             device,
             query_chunk=int(tc["eval_query_chunk"]),
         )
-        metrics[f"delay_{delay}s"] = score_click_predictions(
-            targets, predictions_frame(sessions, ts, top), int(cfg["eval"]["k"])
-        )
+        metrics[f"delay_{delay}s"] = {
+            **score_click_predictions(
+                targets, predictions_frame(sessions, ts, top), int(cfg["eval"]["k"])
+            ),
+            "no_context_share": no_context_share(eval_seq, int(delay)),
+        }
     return {
         "experiment": "two_tower",
         "rung": "two_tower",
@@ -680,6 +697,8 @@ def run_two_tower_full_train(
     return {
         "experiment": "two_tower_full_train",
         "config": {"two_tower": tc},
+        "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
+        "code_digest": code_digest("data", "sequences", "two_tower"),
         "train_sessions": len(train_seq),
         "epoch_losses": losses,
         "seconds_train": round(time.time() - t0),
@@ -734,12 +753,14 @@ def run_two_tower_test(
         "code_digest": code_digest(
             "data", "click_protocol", "sequences", "two_tower", "tower_eval", "heldout"
         ),
+        "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
         "test_sessions": int(events["session"].n_unique()),
         "test_targets": targets.height,
         "metrics": {
             "per_seed": per_seed,
             "recall_mean": float(recalls.mean()),
             "recall_std": float(recalls.std(ddof=1)) if len(recalls) > 1 else 0.0,
+            "mrr_mean": float(np.mean([m["mrr"] for m in per_seed.values()])),
         },
         **provenance(cfg, seed=None),
     }

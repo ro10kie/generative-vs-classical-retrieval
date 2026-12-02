@@ -76,6 +76,7 @@ def _tower_runs(results_dir: Path, include_dirty: bool) -> pl.DataFrame:
                     "seed": r["seed"],
                     "recall": m["recall"],
                     "mrr": m["mrr"],
+                    "no_context": m.get("no_context_share"),
                     "commit": r["commit"],
                 }
             )
@@ -92,6 +93,7 @@ def _seed_summary(runs: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
             recall_min=pl.col("recall").min(),
             recall_max=pl.col("recall").max(),
             mrr_mean=pl.col("mrr").mean(),
+            no_context_share=pl.col("no_context").mean(),
             commits=pl.col("commit").unique().sort().str.join(" "),
         )
         .sort(keys)

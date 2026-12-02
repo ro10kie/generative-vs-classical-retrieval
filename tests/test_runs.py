@@ -215,6 +215,8 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     ckpt_dir = tmp_path / "ckpt"
     out = run_two_tower_valid(cfg, 0, "cpu", ckpt_dir)
     assert set(out["metrics"]) == {"delay_0s", "delay_60s"}
+    assert out["metrics"]["delay_0s"]["no_context_share"] == 0.0
+    assert 0 <= out["metrics"]["delay_60s"]["no_context_share"] <= 1
     ckpt = ckpt_dir / tower_checkpoint_name(cfg, 0)
     assert out["checkpoint"] == ckpt.name and ckpt.exists()
     # Scoring at other delays reuses the trained model.
@@ -230,6 +232,11 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     assert lists.group_by("session").len()["len"].unique().to_list() == [40]
     with_tower = _merge(cfg, {"gbdt": {"n_tower": 10}})
     assert "two_tower" in gbdt_sections(with_tower) and "two_tower" not in gbdt_sections(cfg)
+    from gvcr.runs import tower_source_record
+
+    assert tower_source_record(cfg, ("valid",)) is None
+    record = tower_source_record(with_tower, ("valid",))
+    assert record["valid"]["top_lists"] == Path(topk["path"]).name
     assert run_candidate_recall(with_tower)["total"] >= run_candidate_recall(cfg)["total"]
 
     ann = run_ann_valid(cfg, ckpt)

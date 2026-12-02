@@ -62,7 +62,7 @@ def test_item_click_counts_count_targets_only():
 
 
 def test_query_positions_under_delay():
-    ts = np.array([[100, 101, 160, 400, 0]], np.int32)
+    ts = np.array([[100, 101, 160, 400, 0]], np.int64) * 1000  # milliseconds
     lengths = np.array([4], np.int16)
     _rows, t, j = query_positions(ts, lengths, delay_s=0)
     assert t.tolist() == [1, 2, 3] and j.tolist() == [0, 1, 2]
@@ -70,6 +70,24 @@ def test_query_positions_under_delay():
     # target at 101: no click at or before 71 -> empty; at 160: clicks <= 130 -> position 1;
     # at 400: clicks <= 370 -> position 2.
     assert j.tolist() == [-1, 1, 2]
+
+
+def test_delay_is_exact_to_the_millisecond():
+    # Whole seconds would make 9,999 ms and 10,001 ms "9 s" and "10 s": a click 2 ms old would
+    # count as one second old.
+    ts = np.array([[9_999, 10_001, 11_000]], np.int64)
+    _, t, j = query_positions(ts, np.array([3], np.int16), delay_s=1)
+    assert t.tolist() == [1, 2] and j.tolist() == [-1, 0]
+
+
+def test_no_context_share_counts_targets_scored_with_the_empty_session():
+    from gvcr.sequences import Sequences
+    from gvcr.tower_eval import no_context_share
+
+    ts = np.array([[100, 101, 160, 400, 0]], np.int64) * 1000
+    seq = Sequences(np.array([1], np.int32), np.ones((1, 5), np.int32), ts, np.array([4], np.int16))
+    assert no_context_share(seq, 0) == 0.0
+    assert no_context_share(seq, 30) == 1 / 3
 
 
 def test_exact_top_k_matches_brute_force_and_never_predicts_padding(events):

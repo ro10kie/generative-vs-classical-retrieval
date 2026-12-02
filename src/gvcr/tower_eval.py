@@ -24,7 +24,7 @@ def query_positions(
     seq_ts: np.ndarray, lengths: np.ndarray, delay_s: int
 ) -> tuple[np.ndarray, ...]:
     """For a block of sequences: (row, t, j) for every target t >= 1, where j is the position
-    whose session vector is the query (-1: empty session)."""
+    whose session vector is the query (-1: empty session). `seq_ts` in milliseconds."""
     w = seq_ts.shape[1]
     pos = np.arange(w)
     rows, ts = np.nonzero((pos[None, :] >= 1) & (pos[None, :] < lengths[:, None]))
@@ -33,7 +33,7 @@ def query_positions(
     # j < t with ts[j] <= ts[t] - delay; the latest such j.
     t_time = seq_ts[rows, ts]
     ctx_time = seq_ts[rows]  # [m, w]
-    ok = (pos[None, :] < ts[:, None]) & (ctx_time <= (t_time - delay_s)[:, None])
+    ok = (pos[None, :] < ts[:, None]) & (ctx_time <= (t_time - 1000 * delay_s)[:, None])
     j = np.where(ok.any(1), w - 1 - np.argmax(ok[:, ::-1], axis=1), -1)
     return rows, ts, j
 
@@ -129,3 +129,15 @@ def session_top_k(
     if not out_top:
         return np.zeros(0, np.int32), np.zeros((0, k), np.int32), np.zeros((0, k), np.float32)
     return seq.sessions, np.concatenate(out_top), np.concatenate(out_score)
+
+
+def no_context_share(seq: Sequences, delay_s: int, block: int = 65_536) -> float:
+    """Share of target positions with no click visible under the delay, which are scored with
+    the empty-session vector (never fitted in training: no target sits at position 0)."""
+    empty = total = 0
+    for start in range(0, len(seq), block):
+        sl = slice(start, start + block)
+        _rows, _ts, js = query_positions(seq.ts[sl], seq.lengths[sl], delay_s)
+        empty += int((js < 0).sum())
+        total += len(js)
+    return empty / total if total else 0.0

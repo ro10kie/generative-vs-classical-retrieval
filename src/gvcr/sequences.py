@@ -29,7 +29,7 @@ PAD = 0
 class Sequences:
     sessions: np.ndarray  # int32 [n]
     items: np.ndarray  # int32 [n, window], aid + 1, right-padded with 0
-    ts: np.ndarray  # int32 [n, window], seconds, 0 where padded
+    ts: np.ndarray  # int64 [n, window], milliseconds, 0 where padded
     lengths: np.ndarray  # int16 [n], min_clicks .. window
 
     def __len__(self) -> int:
@@ -55,7 +55,9 @@ def click_sequences(
     events: pl.DataFrame | pl.LazyFrame, window: int = TRON_WINDOW, min_clicks: int = 2
 ) -> Sequences:
     """Last `window` clicks of every session with at least `min_clicks` clicks (2: sessions with
-    a target; 1: every session that can be queried). ts in milliseconds in, seconds out."""
+    a target; 1: every session that can be queried). Timestamps stay in milliseconds, so a
+    feature delay of N seconds is exact (whole seconds would blur it by up to a second each
+    way)."""
     clicks = (
         events.lazy()
         .filter(pl.col("type") == TYPE_CODES["clicks"])
@@ -68,11 +70,11 @@ def click_sequences(
     n = clicks.height
     lengths = clicks["aid"].list.len().to_numpy().astype(np.int16)
     items = np.zeros((n, window), dtype=np.int32)
-    ts = np.zeros((n, window), dtype=np.int32)
+    ts = np.zeros((n, window), dtype=np.int64)
     rows = np.repeat(np.arange(n), lengths)
     cols = np.concatenate([np.arange(k) for k in lengths]) if n else np.zeros(0, dtype=np.int64)
     items[rows, cols] = clicks["aid"].explode().to_numpy().astype(np.int32) + 1
-    ts[rows, cols] = (clicks["ts"].explode().to_numpy() // 1000).astype(np.int32)
+    ts[rows, cols] = clicks["ts"].explode().to_numpy().astype(np.int64)
     return Sequences(clicks["session"].to_numpy().astype(np.int32), items, ts, lengths)
 
 
