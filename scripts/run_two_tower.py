@@ -63,7 +63,7 @@ if args.task == "sequences":
 variants = list(VARIANTS) if args.all_variants else [args.variant]
 jobs = []
 for name in variants:
-    overrides = _merge(extra, {"two_tower": VARIANTS[name]})
+    overrides = _merge({"two_tower": VARIANTS[name]}, extra)  # --set wins over the variant
     cfg = load_config(args.config, overrides=overrides)
     seeds = args.seeds if args.seeds is not None else list(cfg["two_tower"]["seeds"])
     gpu = args.gpu or cfg["two_tower"]["gpu"]
