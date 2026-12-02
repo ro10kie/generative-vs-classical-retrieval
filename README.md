@@ -55,8 +55,15 @@ week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2).
 | True | 32768 | 3 | 0.0500 | bd89483d8b | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | a7bb094 |
 <!-- results:m1-click:end -->
 
+The frozen configuration (32,768 uniform negatives) trained on all four training weeks and
+scored once on the organizers' test week, same protocol (`docs/design.md`, section 4.5):
+
+<!-- results:m1-test:start -->
+<!-- results:m1-test:end -->
+
 Feature delay: the query for a click at time T is the session state after its last click at or
-before T - delay (the frozen configuration).
+before T - delay, in milliseconds (the frozen configuration). `no_context_share`: targets with no
+click visible yet, scored with the empty-session vector.
 
 <!-- results:m1-delay:start -->
 | delay_s | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | commits | vs_no_delay |

@@ -164,6 +164,29 @@ def update_readme(readme: Path, table: pl.DataFrame, block: str = "m1") -> None:
     readme.write_text(text[:start] + "\n" + to_markdown(table) + "\n" + text[end:])
 
 
+def test_week_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
+    """The test-week evaluations (docs/design.md, 4.5): mean and spread over seeds."""
+    rows = []
+    for r in load_results(results_dir, "test", include_dirty):
+        m = r["metrics"]
+        recalls = [s["recall"] for s in m["per_seed"].values()]
+        rows.append(
+            {
+                "rung": r["rung"],
+                "config": r["config_hash"],
+                "seeds": len(recalls),
+                "recall_mean": m["recall_mean"],
+                "recall_sd": m["recall_std"],
+                "recall_min": min(recalls),
+                "recall_max": max(recalls),
+                "mrr_mean": m.get("mrr_mean"),
+                "targets": r["test_targets"],
+                "commit": r["commit"],
+            }
+        )
+    return pl.DataFrame(rows) if rows else pl.DataFrame()
+
+
 def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]:
     """All M1 result tables, keyed by their README block."""
     from gvcr.config import config_hash
@@ -177,4 +200,5 @@ def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]
         "m1-click": click_protocol_table(results, include_dirty),
         "m1-delay": delay_table(results, frozen, include_dirty),
         "m1-ann": ann_table(results, include_dirty),
+        "m1-test": test_week_table(results, include_dirty),
     }
