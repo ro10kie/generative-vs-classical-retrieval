@@ -2,6 +2,8 @@
 
     uv run python scripts/run_two_tower.py sequences                  # build the sequence cache
     uv run python scripts/run_two_tower.py topk --mode valid          # top lists for the GBDT
+    uv run python scripts/run_two_tower.py full                       # train on all four weeks
+    uv run python scripts/run_two_tower.py test --allow-heldout       # the one test-week score
     uv run python scripts/run_two_tower.py valid                      # the frozen configuration
     uv run python scripts/run_two_tower.py valid --all-variants       # the ablation, 4 x 3 seeds
     ... --gpu L4 --set two_tower.epochs=1 --set two_tower.max_train_sessions=200000   # debugging
@@ -32,7 +34,12 @@ VARIANTS = {
 ABLATION = ["base", "logq", "mixed", "full"]
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task", choices=["sequences", "valid", "topk"])
+parser.add_argument("task", choices=["sequences", "valid", "topk", "full", "test"])
+parser.add_argument(
+    "--allow-heldout",
+    action="store_true",
+    help="test: read the test week (docs/design.md, 4.5); frozen configuration only",
+)
 parser.add_argument("--mode", choices=["valid", "kaggle"], default="valid", help="for topk")
 parser.add_argument("--config", default="configs/m1.toml")
 parser.add_argument("--variant", choices=list(VARIANTS), default="final")
@@ -44,7 +51,7 @@ args = parser.parse_args()
 
 import modal
 
-from gvcr.modal_app import app, remote, tower_topk, train_tower
+from gvcr.modal_app import app, remote, tower_test, tower_topk, train_tower
 
 
 def wait_for(call):
@@ -69,6 +76,27 @@ if args.task == "topk":
         print(tower_topk.remote(args.config, {"_git": state, **extra}, args.mode))
     raise SystemExit
 
+if args.task == "test":
+    from gvcr.heldout import log_use, require
+
+    require(args.allow_heldout, "scripts/run_two_tower.py test")
+    cfg = load_config(args.config, overrides=extra)
+    with app.run():
+        out = tower_test.remote(args.config, {"_git": state, **extra}, allow_heldout=True)
+    out["config_source"] = cfg["_source"]
+    path = Paths.from_config(cfg).results / "test" / f"two_tower-{out['config_hash']}.json"
+    write_result(path, out)
+    log_use(
+        {**cfg, "_git": state},
+        "two_tower_test_week",
+        {"result": str(path), "metrics": out["metrics"], "checkpoints": out["checkpoints"]},
+    )
+    print(json.dumps(out["metrics"], indent=1))
+    raise SystemExit
+
+data = "full" if args.task == "full" else "valid"
+if data == "full" and (args.variant != "final" or args.all_variants):
+    raise SystemExit("four-week training is for the frozen configuration (--variant final) only")
 variants = ABLATION if args.all_variants else [args.variant]
 jobs = []
 for name in variants:
@@ -85,13 +113,20 @@ with app.run():
             name,
             seed,
             cfg,
-            train_tower.with_options(gpu=gpu).spawn(args.config, {**o, "_git": state}, seed),
+            train_tower.with_options(gpu=gpu).spawn(args.config, {**o, "_git": state}, seed, data),
         )
         for name, seed, cfg, o, gpu in jobs
     ]
     for name, seed, cfg, call in calls:
         out = wait_for(call)
         out["config_source"] = cfg["_source"]
+        if data == "full":
+            path = (
+                Paths.from_config(cfg).results / "train" / out["checkpoint"].replace(".pt", ".json")
+            )
+            write_result(path, out)
+            print(f"{name} seed {seed}: losses {out['epoch_losses']} -> {path}")
+            continue
         key = config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS})
         path = Paths.from_config(cfg).results / "valid" / f"two_tower-{key}-seed{seed}.json"
         write_result(path, out)

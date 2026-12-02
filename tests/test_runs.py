@@ -124,7 +124,8 @@ def test_test_week_reads_are_logged(cfg, tmp_path):
 
 
 def test_test_week_is_read_only_through_the_guard():
-    """Only heldout.py reads the full test week; prepare.py takes its counts; paths.py names it."""
+    """Only heldout.py reads the full test week's path (others call its guarded reader);
+    prepare.py takes its counts; paths.py names it."""
     allowed = {
         "src/gvcr/heldout.py",
         "src/gvcr/prepare.py",
@@ -137,7 +138,7 @@ def test_test_week_is_read_only_through_the_guard():
         for f in files
         if f.is_file()
         and str(f.relative_to(REPO)) not in allowed
-        and re.search(r"test_full|otto-recsys-test|heldout/", f.read_text())
+        and re.search(r"\.test_full\b|otto-recsys-test|heldout/", f.read_text())
     ]
     assert offenders == ["scripts/download_data.sh"]  # it only downloads into data/heldout/
 
@@ -236,3 +237,35 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     assert wide["overlap_at_k"] == pytest.approx(1.0)  # ef above the catalogue size: exact
     assert wide["click_protocol"] == ann["exact"]["click_protocol"]
     assert 0 < ann["sample_targets"] and ann["items"] > 0
+
+
+def test_four_week_training_and_the_guarded_test_week_score(cfg, tmp_path):
+    from gvcr.config import _merge
+    from gvcr.heldout import HeldoutAccessError
+    from gvcr.runs import run_two_tower_full_train, run_two_tower_test, tower_checkpoint_name
+
+    small = {
+        "two_tower": {
+            "dim": 8,
+            "hidden": 8,
+            "epochs": 1,
+            "batch_sessions": 64,
+            "n_uniform": 16,
+            "seeds": [0, 1],
+            "eval_query_chunk": 64,
+        }
+    }
+    cfg = _merge(cfg, small)
+    ckpt_dir = tmp_path / "ckpt"
+    first = run_two_tower_full_train(cfg, 0, "cpu", ckpt_dir)
+    assert first["checkpoint"] == tower_checkpoint_name(cfg, 0, "full_train")
+    assert first["checkpoint"] != tower_checkpoint_name(cfg, 0)  # not the validation model
+    with pytest.raises(HeldoutAccessError):
+        run_two_tower_test(cfg, "cpu", ckpt_dir)
+    with pytest.raises(FileNotFoundError):  # all seeds together, or none
+        run_two_tower_test(cfg, "cpu", ckpt_dir, allow_heldout=True)
+    run_two_tower_full_train(cfg, 1, "cpu", ckpt_dir)
+    out = run_two_tower_test(cfg, "cpu", ckpt_dir, allow_heldout=True)
+    assert set(out["metrics"]["per_seed"]) == {"0", "1"} and out["test_targets"] > 0
+    log = (Path(cfg["paths"]["results_dir"]) / "heldout_log.jsonl").read_text().splitlines()
+    assert json.loads(log[-1])["kind"] == "test_full_read"

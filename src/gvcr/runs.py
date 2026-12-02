@@ -643,3 +643,103 @@ def tower_candidates(cfg: dict, mode: str) -> pl.DataFrame | None:
             f"{path} (from {name}) is missing: run scripts/run_two_tower.py topk --mode {mode}"
         )
     return pl.read_parquet(path)
+
+
+# ---- Two-tower on all four weeks, scored once on the test week (docs/design.md, 4.4 and 4.5) ----
+
+
+def run_two_tower_full_train(
+    cfg: dict,
+    seed: int,
+    device: str,
+    checkpoint_dir: Path,
+    after_checkpoint=None,
+) -> dict:
+    """Train the frozen configuration on all four training weeks (no held-out data). The model
+    feeds the Kaggle candidates and the one test-week evaluation (`run_two_tower_test`)."""
+    from gvcr.sequences import item_click_counts
+    from gvcr.two_tower import TowerParams, train
+
+    t0 = time.time()
+    tc = cfg["two_tower"]
+    if int(tc.get("max_train_sessions", 0)):
+        raise ValueError("max_train_sessions is for debugging validation runs only")
+    params = TowerParams.from_config(tc, seed)
+    n_items = n_item_slots(cfg)
+    train_seq = tower_sequences(cfg, "full_train")
+    ckpt = checkpoint_dir / tower_checkpoint_name(cfg, seed, "full_train")
+    _model, losses = train(
+        train_seq,
+        n_items,
+        item_click_counts(train_seq, n_items),
+        params,
+        device,
+        ckpt,
+        after_checkpoint=after_checkpoint,
+    )
+    return {
+        "experiment": "two_tower_full_train",
+        "config": {"two_tower": tc},
+        "train_sessions": len(train_seq),
+        "epoch_losses": losses,
+        "seconds_train": round(time.time() - t0),
+        "checkpoint": ckpt.name,
+        **provenance(cfg, seed=seed),
+    }
+
+
+def run_two_tower_test(
+    cfg: dict, device: str, checkpoint_dir: Path, allow_heldout: bool = False
+) -> dict:
+    """The one test-week evaluation (section 4.5): every configured seed's four-week model on
+    the organizers' click-only protocol over the full test week, no feature delay. Reads the
+    test week through gvcr.heldout (guarded and logged)."""
+    import numpy as np
+
+    from gvcr.click_protocol import click_targets, score_click_predictions
+    from gvcr.heldout import read_test_full, require
+    from gvcr.sequences import click_sequences, predictions_frame
+    from gvcr.tower_eval import top_k_targets
+
+    require(allow_heldout, "run_two_tower_test")
+    tc, k = cfg["two_tower"], int(cfg["eval"]["k"])
+    seeds = [int(s) for s in tc["seeds"]]
+    names = [tower_checkpoint_name(cfg, s, "full_train") for s in seeds]
+    missing = [n for n in names if not (checkpoint_dir / n).exists()]
+    if missing:  # all seeds together, or none (section 4.5)
+        raise FileNotFoundError(f"four-week models missing: {missing}")
+    events = read_test_full(cfg, allow_heldout=True)
+    seq = click_sequences(events, int(tc["window"]))
+    targets = click_targets(events, int(tc["window"]))
+    if targets.height != seq.targets():
+        raise RuntimeError("click targets and sequences disagree")
+    per_seed = {}
+    for seed, name in zip(seeds, names, strict=True):
+        model = load_tower(cfg, checkpoint_dir / name, seed)
+        sessions, ts, top = top_k_targets(
+            model, seq, k, 0, device, query_chunk=int(tc["eval_query_chunk"])
+        )
+        per_seed[str(seed)] = score_click_predictions(
+            targets, predictions_frame(sessions, ts, top), k
+        )
+    recalls = np.array([m["recall"] for m in per_seed.values()])
+    return {
+        "experiment": "two_tower",
+        "rung": "two_tower",
+        "split": "test_week",
+        "protocol": "organizers' click-only Recall@20 (docs/design.md, section 4.4)",
+        "config_hash": config_hash("two_tower_test", cfg["eval"], cfg["two_tower"]),
+        "config": {"eval": cfg["eval"], "two_tower": tc},
+        "checkpoints": names,
+        "code_digest": code_digest(
+            "data", "click_protocol", "sequences", "two_tower", "tower_eval", "heldout"
+        ),
+        "test_sessions": int(events["session"].n_unique()),
+        "test_targets": targets.height,
+        "metrics": {
+            "per_seed": per_seed,
+            "recall_mean": float(recalls.mean()),
+            "recall_std": float(recalls.std(ddof=1)) if len(recalls) > 1 else 0.0,
+        },
+        **provenance(cfg, seed=None),
+    }

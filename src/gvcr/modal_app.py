@@ -67,10 +67,11 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
 
 
 @app.function(gpu="L40S", cpu=4.0, memory=24_576, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
-def train_tower(config: str, overrides: dict, seed: int) -> dict:
+def train_tower(config: str, overrides: dict, seed: int, data: str = "valid") -> dict:
     """Train and score one two-tower run on a GPU (the GPU type is chosen by the caller with
-    `train_tower.with_options(gpu=...)`). Checkpoints go to the volume after every write, so a
-    preempted run resumes where it stopped."""
+    `train_tower.with_options(gpu=...)`): "valid" trains on the validation split's training
+    weeks and scores the validation week; "full" trains on all four weeks only. Checkpoints go
+    to the volume after every write, so a preempted run resumes where it stopped."""
     import os
 
     from gvcr import runs
@@ -84,7 +85,35 @@ def train_tower(config: str, overrides: dict, seed: int) -> dict:
     }
     cfg = load_config(config, overrides=overrides)
     ckpt_dir = Path(REMOTE_DATA) / "checkpoints"
+    if data == "full":
+        return runs.run_two_tower_full_train(
+            cfg, seed, "cuda", ckpt_dir, after_checkpoint=volume.commit
+        )
     return runs.run_two_tower_valid(cfg, seed, "cuda", ckpt_dir, after_checkpoint=volume.commit)
+
+
+@app.function(gpu="L40S", cpu=4.0, memory=24_576, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
+def tower_test(config: str, overrides: dict, allow_heldout: bool = False) -> dict:
+    """The one test-week evaluation of the four-week models (gvcr.runs.run_two_tower_test). The
+    test week must have been copied to the volume for it; the caller logs the use locally."""
+    import os
+
+    from gvcr import runs
+    from gvcr.config import load_config
+
+    os.chdir("/root")
+    volume.reload()
+    overrides = {
+        **overrides,
+        "paths": {"data_dir": REMOTE_DATA, "results_dir": f"{REMOTE_DATA}/results"},
+    }
+    cfg = load_config(config, overrides=overrides)
+    try:
+        return runs.run_two_tower_test(
+            cfg, "cuda", Path(REMOTE_DATA) / "checkpoints", allow_heldout=allow_heldout
+        )
+    finally:
+        volume.commit()
 
 
 @app.function(gpu="L40S", cpu=4.0, memory=24_576, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
