@@ -24,6 +24,7 @@ records its configuration, seed, commit and environment.
 | covisit_rules | False | 0 | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
 | gbdt | True | 0 | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
 | gbdt | True | 0 | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
+| gbdt | True | 20 | competition | 0.5809 | 0.5473 | 0.4273 | 0.6632 | 0.6780 | 1783737 | be9e0c0 | e2e9fd0d6a |
 <!-- results:m1:end -->
 
 `pad`: short candidate lists filled with the most popular items of the evaluation week, as the
