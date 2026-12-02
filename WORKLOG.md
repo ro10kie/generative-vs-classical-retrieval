@@ -26,7 +26,21 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 
 **Technical decisions.** The final configuration is the full variant (`docs/design.md`, 6.1-c).
 
-**Next.** Close the gap to 0.44 on validation, starting from the full variant; then the delay study, the ANN index, the candidate source for the GBDT, and the test-week evaluation of the frozen configuration.
+**Tried next: closing the gap to 0.44.** Single-variable changes to the full variant, seed 0, validation, delay 0 (against 0.3934 / MRR 0.1616 at 3 epochs and temperature 0.05):
+
+| Change | Recall@20 | MRR@20 | Result file |
+|---|---|---|---|
+| temperature 0.1 | 0.3613 | 0.1470 | `two_tower-5c05cd020c-seed0.json` |
+| temperature 0.03 | 0.3877 | 0.1581 | `two_tower-e37b7a164a-seed0.json` |
+| 8 epochs instead of 3 | 0.3887 | 0.1577 | `two_tower-5378dedfd5-seed0.json` |
+
+- None helps. Both temperatures are worse by more than the seed spread; 0.05 is the best of the three.
+- Training longer lowers the training loss (3 epochs 4.19, 8 epochs 3.98) but lowers validation recall: past 3 epochs the model fits the training weeks better and the validation week worse. Not checked per epoch: validation was scored only at the end.
+- The first three epoch losses of the 8-epoch run equal those of the 3-epoch run to every printed digit, through two resumes from checkpoints, which is the deterministic-resume test holding at full scale.
+
+**Failed, then fixed.** The launcher lost its connection to Modal (`ConnectionError: Deadline exceeded`) while waiting for the 8-epoch run and exited; the orphaned container was stopped later. The run was relaunched with the same configuration and resumed from its last checkpoint (epoch 6, step 16000). The launcher now retries the poll on a dropped connection (commit 39a0eea). The 8-epoch result therefore records commit 39a0eea; the training code is unchanged from 87db674.
+
+**Next.** Freeze the two-tower configuration (or first try more uniform negatives, the one remaining lever with evidence behind it); then the delay study, the ANN index, the candidate source for the GBDT, and the test-week evaluation of the frozen configuration.
 
 ## 2026-12-01 (GBDT re-ranker)
 
