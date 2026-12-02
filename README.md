@@ -17,20 +17,56 @@ Recall@20 with the competition weights 0.10 clicks + 0.30 carts + 0.60 orders. G
 records its configuration, seed, commit and environment.
 
 <!-- results:m1:start -->
-| rung | pad | setting | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
-|---|---|---|---|---|---|---|---|---|---|---|
-| popularity | None | competition | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
-| covisit_rules | True | competition | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
-| covisit_rules | False | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
-| gbdt | True | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
-| gbdt | True | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
+| rung | pad | two_tower | setting | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| popularity | None | 0 | competition | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
+| covisit_rules | True | 0 | competition | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
+| covisit_rules | False | 0 | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
+| gbdt | True | 0 | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
+| gbdt | True | 0 | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
 <!-- results:m1:end -->
 
 `pad`: short candidate lists filled with the most popular items of the evaluation week, as the
 reproduced notebook intends (`pad = false` reproduces what it actually ran). `setting`:
 `competition` statistics may use the visible events of all evaluation sessions, as the published
 methods do; `strict` uses training events only (`docs/design.md`, section 4.3). `gbdt` is scored
-out of fold over 5 folds of validation sessions.
+out of fold over 5 folds of validation sessions; `two_tower`: items per session added as
+candidates from the two-tower retriever (0: none).
+
+### Two-tower retriever, organizers' click-only protocol
+
+Validation week, every click after a session's first predicted from the clicks before it (last
+51 clicks), exact top 20 over the full catalogue (1.86M items); no feature delay. One row per
+configuration, mean and spread over its seeds. The organizers' published Recall@20 on their test
+week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2).
+
+<!-- results:m1-click:start -->
+| logq | n_uniform | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | commits |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| False | 0 | 3 | 0.0500 | 6625ae0e6b | 3 | 0.3030 | 0.0008 | 0.3022 | 0.3038 | 0.1218 | 6d19b51 |
+| True | 0 | 3 | 0.0500 | 86a4a4a9f8 | 3 | 0.3662 | 0.0004 | 0.3659 | 0.3666 | 0.1466 | 6d19b51 |
+| False | 8192 | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | 6d19b51 |
+| True | 8192 | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | 6d19b51 |
+| True | 8192 | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | 87db674 |
+| True | 8192 | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | 87db674 |
+| True | 8192 | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | 39a0eea |
+| True | 32768 | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | 782f611 |
+<!-- results:m1-click:end -->
+
+Feature delay: the query for a click at time T is the session state after its last click at or
+before T - delay (the frozen configuration).
+
+<!-- results:m1-delay:start -->
+*(no results yet)*
+<!-- results:m1-delay:end -->
+
+HNSW index (hnswlib, M 32, ef_construction 200) against exact search, on a seeded sample of
+validation sessions, seed-0 model of the frozen configuration; latencies on the machine that ran
+it (in the result file).
+
+<!-- results:m1-ann:start -->
+*(no results yet)*
+<!-- results:m1-ann:end -->
 
 ## How results are verified
 
@@ -52,7 +88,13 @@ uv run python scripts/run_covisit.py valid          # popularity and co-visitati
 uv run python scripts/run_covisit.py valid --no-pad
 uv run python scripts/run_gbdt.py valid --modal     # GBDT re-ranker on a Modal CPU container
 uv run python scripts/run_gbdt.py valid --modal --strict
-uv run python scripts/make_results_table.py         # this README's table
+uv run python scripts/run_two_tower.py sequences    # click sequences (Modal CPU container)
+uv run python scripts/run_two_tower.py valid --all-variants --set 'two_tower.delays_s=[0]'
+uv run python scripts/run_two_tower.py valid        # frozen configuration, all delays (Modal GPU)
+uv run python scripts/run_ann.py                    # HNSW against exact search (local CPU)
+uv run python scripts/run_two_tower.py topk --mode valid
+uv run python scripts/run_gbdt.py valid --modal --set gbdt.n_tower=20
+uv run python scripts/make_results_table.py         # this README's tables
 ```
 
 The same experiments can be run cell by cell from `notebooks/` (the notebooks call the same

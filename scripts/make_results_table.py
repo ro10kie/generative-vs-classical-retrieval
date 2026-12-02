@@ -1,4 +1,4 @@
-"""Regenerate the README results table from the result files in results/m1/.
+"""Regenerate the README results tables from the result files in results/m1/.
 
     uv run python scripts/make_results_table.py
 
@@ -9,9 +9,8 @@ clean commit (no uncommitted changes in src/, scripts/, configs/) and outside sm
 from pathlib import Path
 
 from gvcr.config import load_config
-from gvcr.paths import Paths
-from gvcr.report import results_table, to_markdown, update_readme
+from gvcr.report import m1_tables, to_markdown, update_readme
 
-table = results_table(Paths.from_config(load_config("configs/m1.toml")).results)
-print(to_markdown(table))
-update_readme(Path("README.md"), table)
+for block, table in m1_tables(load_config("configs/m1.toml")).items():
+    print(f"{block}:\n{to_markdown(table)}\n")
+    update_readme(Path("README.md"), table, block)
