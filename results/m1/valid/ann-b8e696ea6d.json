@@ -1,0 +1,154 @@
+{
+  "experiment": "ann",
+  "split": "valid",
+  "config_hash": "b8e696ea6d",
+  "config": {
+    "ann": {
+      "m": 32,
+      "ef_construction": 200,
+      "ef_search": [
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "sample_sessions": 20000,
+      "latency_queries": 2000,
+      "seed": 0,
+      "threads": 0,
+      "model_seed": 0
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "checkpoint": "two_tower-train-53fd3d19fc-seed0.pt",
+  "code_digest": "216210dd8f053867",
+  "items": 1855603,
+  "sample_sessions": 20000,
+  "sample_targets": 123744,
+  "seconds_build": 214.0,
+  "index_bytes": 1462645396,
+  "exact": {
+    "click_protocol": {
+      "recall": 0.40751874838376,
+      "mrr": 0.17147474082905478,
+      "targets": 123744
+    },
+    "seconds": 213.0
+  },
+  "by_ef_search": {
+    "16": {
+      "overlap_at_k": 0.9197322698474271,
+      "click_protocol": {
+        "recall": 0.3901360874062581,
+        "mrr": 0.1650157060757586,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 83341.31455126763,
+      "single_query": {
+        "p50_us": 52.812501962762326,
+        "p99_us": 159.19700075755824
+      }
+    },
+    "32": {
+      "overlap_at_k": 0.9530361068011379,
+      "click_protocol": {
+        "recall": 0.3946130721489527,
+        "mrr": 0.16647324232954053,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 61608.866655999285,
+      "single_query": {
+        "p50_us": 72.16649828478694,
+        "p99_us": 187.3022569634486
+      }
+    },
+    "64": {
+      "overlap_at_k": 0.9747050362037756,
+      "click_protocol": {
+        "recall": 0.39726370571502456,
+        "mrr": 0.1674858542922612,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 36815.00682122511,
+      "single_query": {
+        "p50_us": 125.20799646154046,
+        "p99_us": 308.9671686757356
+      }
+    },
+    "128": {
+      "overlap_at_k": 0.9820908488492371,
+      "click_protocol": {
+        "recall": 0.39834658650116367,
+        "mrr": 0.16796768668387702,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 23097.551592383672,
+      "single_query": {
+        "p50_us": 221.77049686433747,
+        "p99_us": 516.0095899191219
+      }
+    },
+    "256": {
+      "overlap_at_k": 0.984699460175847,
+      "click_protocol": {
+        "recall": 0.39893651409361264,
+        "mrr": 0.16818910866435377,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 12762.753956154076,
+      "single_query": {
+        "p50_us": 344.6039991104044,
+        "p99_us": 819.5050117501523
+      }
+    }
+  },
+  "commit": "e0d8f0e",
+  "dirty": false,
+  "started_at": "2026-12-02T20:01:18+00:00",
+  "seed": 0,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

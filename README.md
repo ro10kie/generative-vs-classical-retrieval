@@ -52,13 +52,22 @@ week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2).
 | True | 8192 | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | 87db674 |
 | True | 8192 | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | 39a0eea |
 | True | 32768 | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | 782f611 |
+| True | 32768 | 3 | 0.0500 | bd89483d8b | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | a7bb094 |
 <!-- results:m1-click:end -->
 
 Feature delay: the query for a click at time T is the session state after its last click at or
 before T - delay (the frozen configuration).
 
 <!-- results:m1-delay:start -->
-*(no results yet)*
+| delay_s | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | commits | vs_no_delay |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | a7bb094 | 0.0000 |
+| 1 | 1 | 0.3999 | None | 0.3999 | 0.3999 | 0.1685 | a7bb094 | -0.0006 |
+| 5 | 1 | 0.3980 | None | 0.3980 | 0.3980 | 0.1668 | a7bb094 | -0.0025 |
+| 30 | 1 | 0.3558 | None | 0.3558 | 0.3558 | 0.1459 | a7bb094 | -0.0447 |
+| 60 | 1 | 0.3092 | None | 0.3092 | 0.3092 | 0.1265 | a7bb094 | -0.0914 |
+| 300 | 1 | 0.1774 | None | 0.1774 | 0.1774 | 0.0742 | a7bb094 | -0.2231 |
+| 1800 | 1 | 0.0921 | None | 0.0921 | 0.0921 | 0.0408 | a7bb094 | -0.3084 |
 <!-- results:m1-delay:end -->
 
 HNSW index (hnswlib, M 32, ef_construction 200) against exact search, on a seeded sample of
@@ -66,7 +75,13 @@ validation sessions, seed-0 model of the frozen configuration; latencies on the 
 it (in the result file).
 
 <!-- results:m1-ann:start -->
-*(no results yet)*
+| ef_search | overlap@20 | recall_ann | recall_exact | queries_per_s | p50_us | p99_us | targets | commit |
+|---|---|---|---|---|---|---|---|---|
+| 16 | 0.9197 | 0.3901 | 0.4075 | 83341.3146 | 52.8125 | 159.1970 | 123744 | e0d8f0e |
+| 32 | 0.9530 | 0.3946 | 0.4075 | 61608.8667 | 72.1665 | 187.3023 | 123744 | e0d8f0e |
+| 64 | 0.9747 | 0.3973 | 0.4075 | 36815.0068 | 125.2080 | 308.9672 | 123744 | e0d8f0e |
+| 128 | 0.9821 | 0.3983 | 0.4075 | 23097.5516 | 221.7705 | 516.0096 | 123744 | e0d8f0e |
+| 256 | 0.9847 | 0.3989 | 0.4075 | 12762.7540 | 344.6040 | 819.5050 | 123744 | e0d8f0e |
 <!-- results:m1-ann:end -->
 
 ## How results are verified
