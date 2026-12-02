@@ -171,3 +171,18 @@ def test_strict_week_and_padding_use_training_events_only(cfg):
     assert preds["popularity"]["clicks"][0].to_list() == popular(week, 0)
     top_k = int(cfg["gbdt"]["candidate_top_k"])
     assert covisit_cache_dir(strict_cfg, "valid", top_k) != covisit_cache_dir(cfg, "valid", top_k)
+
+
+def test_tower_checkpoint_key_ignores_scoring_only_settings():
+    from gvcr.runs import tower_train_key
+
+    base = load_config(REPO / "configs/m1.toml")
+    rescored = load_config(
+        REPO / "configs/m1.toml",
+        overrides={"two_tower": {"delays_s": [0], "eval_query_chunk": 512, "gpu": "L4"}},
+    )
+    retrained = load_config(REPO / "configs/m1.toml", overrides={"two_tower": {"n_uniform": 8}})
+    other_split = load_config(REPO / "configs/m1.toml", overrides={"split": {"seed": 7}})
+    assert tower_train_key(rescored) == tower_train_key(base)
+    assert tower_train_key(retrained) != tower_train_key(base)
+    assert tower_train_key(other_split) != tower_train_key(base)

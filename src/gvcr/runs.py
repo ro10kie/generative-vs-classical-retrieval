@@ -324,6 +324,15 @@ def gbdt_submission_record(cfg: dict) -> dict:
 # ---- Two-tower retriever (docs/design.md, sections 6.1-6.3b) ----
 
 TOWER_SECTIONS = ("split", "eval", "two_tower")
+# Settings that change only how a trained model is scored, not the model. They are left out of
+# the checkpoint key, so a trained model can be scored again (other delays) without retraining.
+TOWER_EVAL_ONLY = ("seeds", "delays_s", "eval_query_chunk", "gpu")
+
+
+def tower_train_key(cfg: dict) -> str:
+    """Key of the trained model: the split and the two-tower settings that affect training."""
+    tc = {k: v for k, v in cfg["two_tower"].items() if k not in TOWER_EVAL_ONLY}
+    return config_hash("two_tower_train", cfg["split"], tc)
 
 
 def _sequence_events(cfg: dict, which: str) -> pl.LazyFrame:
@@ -388,7 +397,8 @@ def run_two_tower_valid(
             train_seq.sessions[:n], train_seq.items[:n], train_seq.ts[:n], train_seq.lengths[:n]
         )
     counts = item_click_counts(train_seq, n_items)
-    ckpt = checkpoint_dir / f"two_tower-{key}-seed{seed}.pt" if checkpoint_dir else None
+    train_key = tower_train_key(cfg)
+    ckpt = checkpoint_dir / f"two_tower-train-{train_key}-seed{seed}.pt" if checkpoint_dir else None
     model, losses = train(
         train_seq, n_items, counts, params, device, ckpt, after_checkpoint=after_checkpoint
     )

@@ -173,9 +173,11 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 
 **6.1-c Final configuration after the ablation: variant 4, both switches (decided 2026-12-01).** The ablation (validation, 3 seeds each; result files `results/m1/valid/two_tower-*.json`, the numbers in `WORKLOG.md`) shows that mixed negatives give most of the gain and that logQ adds a gain on top of them no larger than the spread between seeds, with a lower MRR. Variant 4 stays the final configuration: the downstream steps (the click-only yardstick, the candidate source) are judged on Recall@20, where the two are level, and switching on a difference of the size of seed noise would be choosing on validation noise. Rejected: variant 3 (mixed negatives without logQ): one component fewer and a higher MRR, at a Recall@20 level with variant 4. Changes made later to close the gap to the 0.44 target start from variant 4; the configuration is frozen before the test-week evaluation.
 
+**6.1-d Frozen configuration (decided 2026-12-02): variant 4 with 32,768 uniform negatives, 3 epochs, temperature 0.05.** Single-variable runs on seed 0 (numbers in `WORKLOG.md`): temperature 0.1 and 0.03 and 8 epochs were worse; 32,768 uniform negatives instead of 8,192 was better by about three times the seed spread, at 1.35 times the training time. Rejected: freezing at 8,192 (cheaper to retrain, lower recall). The 32,768 setting is confirmed on seeds 1 and 2 on validation with the same frozen configuration; the gap to 0.44 is reported as it is.
+
 ### 6.2 Negative sampling (decided 2026-12-01)
 
-- **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch; a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
+- **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch (raised to 32,768 when the configuration was frozen, 6.1-d); a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
 - Rejected: per-position uniform negatives (more variety, much more memory); hard negatives from the co-visitation matrices (stronger signal, but couples the retriever to the baseline it should be compared with).
 
 ### 6.3 ANN index (decided 2026-12-01)

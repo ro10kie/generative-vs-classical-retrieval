@@ -1,13 +1,14 @@
 """Two-tower retriever on the validation split, scored on the organizers' click protocol.
 
     uv run python scripts/run_two_tower.py sequences                  # build the sequence cache
-    uv run python scripts/run_two_tower.py valid --variant full --seeds 0
+    uv run python scripts/run_two_tower.py valid                      # the frozen configuration
     uv run python scripts/run_two_tower.py valid --all-variants       # the ablation, 4 x 3 seeds
     ... --gpu L4 --set two_tower.epochs=1 --set two_tower.max_train_sessions=200000   # debugging
 
 Runs go to Modal GPU containers in parallel (gvcr.modal_app.train_tower); result files are
 written here with this checkout's commit. Variants (docs/design.md, section 6.1-b):
-base = in-batch only; logq = + logQ; mixed = + uniform negatives; full = both.
+base = in-batch only; logq = + logQ; mixed = + uniform negatives; full = both, all with 8,192
+uniform negatives as in the ablation; final = the configuration file as frozen (full with 32,768).
 Logic: gvcr.runs, gvcr.two_tower, gvcr.tower_eval.
 """
 
@@ -25,12 +26,14 @@ VARIANTS = {
     "logq": {"logq": True, "n_uniform": 0},
     "mixed": {"logq": False, "n_uniform": 8192},
     "full": {"logq": True, "n_uniform": 8192},
+    "final": {},
 }
+ABLATION = ["base", "logq", "mixed", "full"]
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("task", choices=["sequences", "valid"])
 parser.add_argument("--config", default="configs/m1.toml")
-parser.add_argument("--variant", choices=list(VARIANTS), default="full")
+parser.add_argument("--variant", choices=list(VARIANTS), default="final")
 parser.add_argument("--all-variants", action="store_true")
 parser.add_argument("--seeds", type=int, nargs="+")
 parser.add_argument("--gpu", help="Modal GPU type; default: two_tower.gpu in the configuration")
@@ -60,7 +63,7 @@ if args.task == "sequences":
         print(remote.remote("tower_sequences", args.config, {"_git": state, **extra}))
     raise SystemExit
 
-variants = list(VARIANTS) if args.all_variants else [args.variant]
+variants = ABLATION if args.all_variants else [args.variant]
 jobs = []
 for name in variants:
     overrides = _merge({"two_tower": VARIANTS[name]}, extra)  # --set wins over the variant
