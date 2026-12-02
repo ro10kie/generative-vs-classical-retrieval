@@ -89,3 +89,19 @@ def test_exact_top_k_matches_brute_force_and_never_predicts_padding(events):
         click_targets(events, 8), predictions_frame(sessions, t, top), 5
     )
     assert 0 <= result["recall"] <= 1 and result["targets"] == len(top)
+
+
+def test_query_vectors_are_the_queries_of_exact_top_k(events):
+    from gvcr.tower_eval import query_vectors
+
+    torch.manual_seed(0)
+    seq = click_sequences(events, 8)
+    model = TwoTower(31, 8, 8).eval()
+    for delay in (0, 60):
+        sessions, t, queries = query_vectors(model, seq, delay_s=delay, block=17)
+        s2, t2, top = top_k_targets(model, seq, k=5, delay_s=delay, block=17, query_chunk=13)
+        assert np.array_equal(sessions, s2) and np.array_equal(t, t2)
+        with torch.no_grad():
+            table = model.item_vectors()[1:].numpy()
+        expected = np.argsort(-(queries @ table.T), axis=1, kind="stable")[:, :5] + 1
+        assert np.array_equal(top, expected)

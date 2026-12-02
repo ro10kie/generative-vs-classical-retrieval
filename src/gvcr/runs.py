@@ -4,7 +4,7 @@ records its configuration, seed, commit and environment (gvcr.provenance)."""
 from __future__ import annotations
 
 import time
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import polars as pl
@@ -397,8 +397,7 @@ def run_two_tower_valid(
             train_seq.sessions[:n], train_seq.items[:n], train_seq.ts[:n], train_seq.lengths[:n]
         )
     counts = item_click_counts(train_seq, n_items)
-    train_key = tower_train_key(cfg)
-    ckpt = checkpoint_dir / f"two_tower-train-{train_key}-seed{seed}.pt" if checkpoint_dir else None
+    ckpt = checkpoint_dir / tower_checkpoint_name(cfg, seed) if checkpoint_dir else None
     model, losses = train(
         train_seq, n_items, counts, params, device, ckpt, after_checkpoint=after_checkpoint
     )
@@ -442,4 +441,107 @@ def run_two_tower_valid(
         "checkpoint": ckpt.name if ckpt else None,
         **provenance(cfg, seed=seed),
         "metrics": metrics,
+    }
+
+
+def tower_checkpoint_name(cfg: dict, seed: int) -> str:
+    return f"two_tower-train-{tower_train_key(cfg)}-seed{seed}.pt"
+
+
+def load_tower(cfg: dict, checkpoint: Path, seed: int):
+    """A fully trained two-tower model from `checkpoint`, checked against the configuration."""
+    import torch
+
+    from gvcr.two_tower import TowerParams, TwoTower
+
+    params = TowerParams.from_config(cfg["two_tower"], seed)
+    state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if state["params"] != asdict(params):
+        raise ValueError(f"{checkpoint} was trained with other settings")
+    if state["epoch"] != params.epochs or state["step"] != 0:
+        raise ValueError(f"{checkpoint} is not fully trained")
+    model = TwoTower(n_item_slots(cfg), params.dim, params.hidden)
+    model.load_state_dict(state["model"])
+    return model.eval()
+
+
+def run_ann_valid(cfg: dict, checkpoint: Path) -> dict:
+    """HNSW index over a validation model's item vectors: share of the exact top k it returns,
+    the click-protocol Recall@k with its results instead of exact search, and timings, on a
+    seeded sample of validation sessions (docs/design.md, 6.3)."""
+    import numpy as np
+    import torch
+
+    from gvcr.ann import AnnParams, build_index, overlap_at_k, search, single_query_latency_us
+    from gvcr.click_protocol import click_targets, score_click_predictions
+    from gvcr.sequences import Sequences, predictions_frame
+    from gvcr.tower_eval import query_vectors, top_k_targets
+
+    ac, k = cfg["ann"], int(cfg["eval"]["k"])
+    p = AnnParams.from_config(ac)
+    model = load_tower(cfg, checkpoint, int(ac["model_seed"]))
+    with torch.no_grad():
+        vectors = model.item_vectors().numpy()
+
+    eval_seq = tower_sequences(cfg, "valid_eval")
+    n = min(int(ac["sample_sessions"]), len(eval_seq))
+    rows = np.sort(np.random.default_rng(int(ac["seed"])).choice(len(eval_seq), n, replace=False))
+    sample = Sequences(
+        eval_seq.sessions[rows], eval_seq.items[rows], eval_seq.ts[rows], eval_seq.lengths[rows]
+    )
+    events = (
+        _sequence_events(cfg, "valid_eval")
+        .filter(pl.col("session").is_in(pl.Series(sample.sessions).implode()))
+        .collect()
+    )
+    targets = click_targets(events, int(cfg["two_tower"]["window"]))
+
+    sessions, ts, queries = query_vectors(model, sample)
+    t = time.time()
+    s_exact, t_exact, exact = top_k_targets(model, sample, k, query_chunk=128)
+    seconds_exact = time.time() - t
+    if not (np.array_equal(s_exact, sessions) and np.array_equal(t_exact, ts)):
+        raise RuntimeError("exact and approximate queries are not aligned")
+    if targets.height != len(queries):
+        raise RuntimeError("click targets and sample sequences disagree")
+
+    t = time.time()
+    index = build_index(vectors, p)
+    seconds_build = time.time() - t
+    threads = p.threads if p.threads > 0 else -1
+    by_ef = {}
+    for ef in ac["ef_search"]:
+        t = time.time()
+        approx = search(index, queries, k, int(ef), threads)
+        seconds = time.time() - t
+        by_ef[str(ef)] = {
+            "overlap_at_k": overlap_at_k(approx, exact),
+            "click_protocol": score_click_predictions(
+                targets, predictions_frame(sessions, ts, approx), k
+            ),
+            "batch_queries_per_s": len(queries) / seconds,
+            "single_query": single_query_latency_us(
+                index, queries[: int(ac["latency_queries"])], k, int(ef)
+            ),
+        }
+    return {
+        "experiment": "ann",
+        "split": "valid",
+        "config_hash": config_hash("ann", ac, cfg["eval"], cfg["two_tower"], checkpoint.name),
+        "config": {"ann": ac, "eval": cfg["eval"], "two_tower": cfg["two_tower"]},
+        "checkpoint": checkpoint.name,
+        "code_digest": code_digest("ann", "tower_eval", "two_tower", "sequences"),
+        "items": int(vectors.shape[0] - 1),
+        "sample_sessions": n,
+        "sample_targets": len(queries),
+        "seconds_build": round(seconds_build, 1),
+        "index_bytes": int(index.index_file_size()),
+        "exact": {
+            "click_protocol": score_click_predictions(
+                targets, predictions_frame(sessions, ts, exact), k
+            ),
+            "seconds": round(seconds_exact, 1),
+        },
+        "by_ef_search": by_ef,
+        **provenance(cfg, seed=p.seed),
     }

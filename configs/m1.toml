@@ -84,5 +84,15 @@ eval_query_chunk = 4096           # queries scored against the full catalogue at
 gpu = "L40S"
 max_train_sessions = 0            # 0: all; a positive number trains on that many (debugging only)
 
+[ann]                             # gvcr.ann; docs/design.md, section 6.3
+m = 32                            # HNSW graph degree
+ef_construction = 200
+ef_search = [16, 32, 64, 128, 256]
+sample_sessions = 20000           # validation sessions whose targets are searched (random, seeded)
+latency_queries = 2000            # single-query timings on one thread
+seed = 0
+threads = 0                       # 0: all cores
+model_seed = 0                    # which seed's validation model is indexed
+
 [kaggle]
 competition = "otto-recommender-system"

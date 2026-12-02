@@ -39,6 +39,31 @@ def query_positions(
 
 
 @torch.no_grad()
+def query_vectors(
+    model: TwoTower, seq: Sequences, delay_s: int = 0, device: str = "cpu", block: int = 1024
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(session ids, t, query vectors [m, d] float32) for all target positions of `seq`: the
+    queries `top_k_targets` scores. For a sample of sequences (m x d floats in memory)."""
+    model = model.to(device).eval()
+    empty = model.empty_session().float()
+    out_s, out_t, out_q = [], [], []
+    for start in range(0, len(seq), block):
+        sl = slice(start, start + block)
+        states = model.session_states(torch.from_numpy(seq.items[sl]).to(device)).float()
+        rows, ts, js = query_positions(seq.ts[sl], seq.lengths[sl], delay_s)
+        r_t = torch.from_numpy(rows).to(device)
+        queries = states[r_t, torch.from_numpy(np.maximum(js, 0)).to(device)]
+        queries[torch.from_numpy(js < 0).to(device)] = empty
+        out_s.append(seq.sessions[sl][rows])
+        out_t.append(ts)
+        out_q.append(queries.cpu().numpy())
+    if not out_q:
+        d = model.item.embedding_dim
+        return np.zeros(0, np.int32), np.zeros(0, np.int16), np.zeros((0, d), np.float32)
+    return np.concatenate(out_s), np.concatenate(out_t), np.concatenate(out_q)
+
+
+@torch.no_grad()
 def top_k_targets(
     model: TwoTower,
     seq: Sequences,

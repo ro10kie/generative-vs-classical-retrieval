@@ -186,3 +186,42 @@ def test_tower_checkpoint_key_ignores_scoring_only_settings():
     assert tower_train_key(rescored) == tower_train_key(base)
     assert tower_train_key(retrained) != tower_train_key(base)
     assert tower_train_key(other_split) != tower_train_key(base)
+
+
+def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
+    from gvcr.config import _merge
+    from gvcr.runs import run_ann_valid, run_two_tower_valid, tower_checkpoint_name
+
+    small = {
+        "two_tower": {
+            "dim": 8,
+            "hidden": 8,
+            "epochs": 1,
+            "batch_sessions": 64,
+            "n_uniform": 16,
+            "delays_s": [0, 60],
+            "eval_query_chunk": 64,
+        },
+        "ann": {
+            "m": 8,
+            "ef_construction": 50,
+            "ef_search": [8, 400],
+            "sample_sessions": 50,
+            "latency_queries": 20,
+        },
+    }
+    cfg = _merge(cfg, small)
+    ckpt_dir = tmp_path / "ckpt"
+    out = run_two_tower_valid(cfg, 0, "cpu", ckpt_dir)
+    assert set(out["metrics"]) == {"delay_0s", "delay_60s"}
+    ckpt = ckpt_dir / tower_checkpoint_name(cfg, 0)
+    assert out["checkpoint"] == ckpt.name and ckpt.exists()
+    # Scoring at other delays reuses the trained model.
+    again = run_two_tower_valid(_merge(cfg, {"two_tower": {"delays_s": [0]}}), 0, "cpu", ckpt_dir)
+    assert again["metrics"]["delay_0s"] == out["metrics"]["delay_0s"]
+
+    ann = run_ann_valid(cfg, ckpt)
+    wide = ann["by_ef_search"]["400"]
+    assert wide["overlap_at_k"] == pytest.approx(1.0)  # ef above the catalogue size: exact
+    assert wide["click_protocol"] == ann["exact"]["click_protocol"]
+    assert 0 < ann["sample_targets"] and ann["items"] > 0
