@@ -220,6 +220,17 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     again = run_two_tower_valid(_merge(cfg, {"two_tower": {"delays_s": [0]}}), 0, "cpu", ckpt_dir)
     assert again["metrics"]["delay_0s"] == out["metrics"]["delay_0s"]
 
+    # The same model as a candidate source for the GBDT.
+    from gvcr.runs import gbdt_sections, run_candidate_recall, run_tower_topk, tower_topk_path
+
+    topk = run_tower_topk(cfg, "valid", "cpu", ckpt_dir)
+    assert Path(topk["path"]) == tower_topk_path(cfg, "valid")[0] and topk["sessions"] > 0
+    lists = pl.read_parquet(topk["path"])
+    assert lists.group_by("session").len()["len"].unique().to_list() == [40]
+    with_tower = _merge(cfg, {"gbdt": {"n_tower": 10}})
+    assert "two_tower" in gbdt_sections(with_tower) and "two_tower" not in gbdt_sections(cfg)
+    assert run_candidate_recall(with_tower)["total"] >= run_candidate_recall(cfg)["total"]
+
     ann = run_ann_valid(cfg, ckpt)
     wide = ann["by_ef_search"]["400"]
     assert wide["overlap_at_k"] == pytest.approx(1.0)  # ef above the catalogue size: exact

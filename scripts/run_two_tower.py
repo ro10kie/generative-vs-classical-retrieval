@@ -1,6 +1,7 @@
 """Two-tower retriever on the validation split, scored on the organizers' click protocol.
 
     uv run python scripts/run_two_tower.py sequences                  # build the sequence cache
+    uv run python scripts/run_two_tower.py topk --mode valid          # top lists for the GBDT
     uv run python scripts/run_two_tower.py valid                      # the frozen configuration
     uv run python scripts/run_two_tower.py valid --all-variants       # the ablation, 4 x 3 seeds
     ... --gpu L4 --set two_tower.epochs=1 --set two_tower.max_train_sessions=200000   # debugging
@@ -31,7 +32,8 @@ VARIANTS = {
 ABLATION = ["base", "logq", "mixed", "full"]
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task", choices=["sequences", "valid"])
+parser.add_argument("task", choices=["sequences", "valid", "topk"])
+parser.add_argument("--mode", choices=["valid", "kaggle"], default="valid", help="for topk")
 parser.add_argument("--config", default="configs/m1.toml")
 parser.add_argument("--variant", choices=list(VARIANTS), default="final")
 parser.add_argument("--all-variants", action="store_true")
@@ -42,7 +44,7 @@ args = parser.parse_args()
 
 import modal
 
-from gvcr.modal_app import app, remote, train_tower
+from gvcr.modal_app import app, remote, tower_topk, train_tower
 
 
 def wait_for(call):
@@ -61,6 +63,10 @@ state = git_state()  # recorded once, before the runs
 if args.task == "sequences":
     with app.run():
         print(remote.remote("tower_sequences", args.config, {"_git": state, **extra}))
+    raise SystemExit
+if args.task == "topk":
+    with app.run():
+        print(tower_topk.remote(args.config, {"_git": state, **extra}, args.mode))
     raise SystemExit
 
 variants = ABLATION if args.all_variants else [args.variant]

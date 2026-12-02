@@ -10,6 +10,11 @@ At most `n_candidates` are kept per session, in this order of priority:
     3. other co-visited items, by how many history items point at them, then summed weight;
     4. popular items.
 
+With a two-tower source (gvcr.tower_eval.session_top_k), the session's top `n_tower` two-tower
+items that the cut did not keep are added after it, so the other sources' candidates are
+unchanged; every candidate then carries the two-tower rank and cosine (null if outside the
+stored top list).
+
 Every candidate carries the features below. The ranker is trained on validation candidates
 (statistics from three training weeks) and applied to test candidates (four weeks), so features
 that grow with the amount of data are expressed as shares of all events of that type or as
@@ -162,6 +167,8 @@ def build_candidates(
     rp: RuleParams,
     cp: CandidateParams,
     candidate_matrices: dict[str, pl.DataFrame] | None = None,
+    tower: pl.DataFrame | None = None,
+    n_tower: int = 0,
 ) -> dict[str, pl.DataFrame]:
     """Candidate tables with features, one per kind ("clicks", "buys").
 
@@ -171,6 +178,8 @@ def build_candidates(
                   or wider ones that keep more items per source item
     stats_events: the run's statistics data (section 4.3), for item counts
     week_events:  visible events of all evaluation sessions, for this week's item counts
+    tower:        two-tower top lists (session, aid, tower_rank, tower_score), or None
+    n_tower:      how many of each session's top two-tower items become candidates
     """
     hist = history_table(history, rp)
     sess = session_table(history)
@@ -183,6 +192,13 @@ def build_candidates(
     }
     popular = {"clicks": pad_clicks, "buys": pad_orders}
     sessions = history.select("session").unique()
+    if tower is not None:
+        tower = tower.join(sessions, on="session").with_columns(
+            pl.col("aid").cast(history.schema["aid"])
+        )
+        tower_src = tower.filter(pl.col("tower_rank") < n_tower).select(
+            "session", "aid", tower_src=pl.col("tower_rank")
+        )
 
     out = {}
     for kind in KINDS:
@@ -212,14 +228,10 @@ def build_candidates(
             ),
             how="cross",
         )
-        keys = pl.concat(
-            [
-                ranks[kind].select("session", "aid"),
-                hist.select("session", "aid"),
-                linked.select("session", "aid"),
-                pop.select("session", "aid"),
-            ]
-        ).unique()
+        sources = [ranks[kind], hist, linked, pop]
+        if tower is not None:
+            sources.append(tower_src)
+        keys = pl.concat([f.select("session", "aid") for f in sources]).unique()
         cands = (
             keys.join(ranks[kind], on=["session", "aid"], how="left")
             .join(hist, on=["session", "aid"], how="left")
@@ -232,20 +244,52 @@ def build_candidates(
                 .then(100 + pl.col("hist_urank").cast(pl.Int64))
                 .when(pl.col("cv_order").is_not_null())
                 .then(10_000 + pl.col("cv_order").cast(pl.Int64))
-                .otherwise(1_000_000 + pl.col("pop_rank").cast(pl.Int64))
+                .when(pl.col("pop_rank").is_not_null())
+                .then(1_000_000 + pl.col("pop_rank").cast(pl.Int64))
+                # null: a two-tower item only, not subject to the cut
             )
+        )
+        kept = (
+            cands.filter(pl.col("priority").is_not_null())
             .sort(["session", "priority", "aid"])
             .with_columns(cand_rank=pl.int_range(pl.len(), dtype=pl.Int16).over("session"))
             .filter(pl.col("cand_rank") < cp.n_candidates)
-            .drop("priority", "cv_order")
         )
+        if tower is not None:
+            cands = cands.join(tower_src, on=["session", "aid"], how="left")
+            added = (
+                cands.filter(pl.col("tower_src").is_not_null())
+                .join(kept.select("session", "aid"), on=["session", "aid"], how="anti")
+                .sort(["session", "tower_src"])
+                .with_columns(
+                    cand_rank=(cp.n_candidates + pl.int_range(pl.len()).over("session")).cast(
+                        pl.Int16
+                    )
+                )
+                .drop("tower_src")
+            )
+            kept = pl.concat([kept, added.select(kept.columns)]).join(
+                tower.select("session", "aid", "tower_rank", "tower_score"),
+                on=["session", "aid"],
+                how="left",
+            )
+        cands = kept.drop("priority", "cv_order")
         for name, _ in ALL_MATRIX_FEATURES:
             w = f"cv_{name}_wgt"
             cands = (
                 cands.join(cv[name], on=["session", "aid"], how="left")
-                # Matrix weights grow with the data; keep only their ratio to the session's max.
+                # Matrix weights grow with the data; keep only their ratio to the session's max
+                # over the regular candidates (two-tower additions leave the ratios unchanged).
                 .with_columns(
-                    (pl.col(w) / pl.col(w).max().over("session")).cast(pl.Float32).alias(f"{w}_rel")
+                    (
+                        pl.col(w)
+                        / pl.col(w)
+                        .filter(pl.col("cand_rank") < cp.n_candidates)
+                        .max()
+                        .over("session")
+                    )
+                    .cast(pl.Float32)
+                    .alias(f"{w}_rel")
                 )
                 .drop(w)
             )

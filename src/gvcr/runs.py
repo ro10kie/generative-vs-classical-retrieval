@@ -220,6 +220,8 @@ def gbdt_candidates(cfg: dict, mode: str, dev: bool = False) -> dict[str, pl.Dat
         rp,
         CandidateParams.from_config(cfg["gbdt"]),
         candidate_matrices=wide,
+        tower=tower_candidates(cfg, mode),
+        n_tower=int(cfg["gbdt"].get("n_tower", 0)),
     )
 
 
@@ -232,6 +234,15 @@ def run_candidate_recall(cfg: dict, dev: bool = False) -> dict[str, float]:
 
 
 GBDT_SECTIONS = ("split", "eval", "covisit", "rules", "gbdt")
+
+
+def gbdt_sections(cfg: dict) -> dict:
+    """Configuration behind a GBDT result; with the two-tower source, the two-tower settings
+    too (they determine its model)."""
+    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    if int(cfg["gbdt"].get("n_tower", 0)):
+        sections["two_tower"] = cfg["two_tower"]
+    return sections
 
 
 def run_gbdt_valid(cfg: dict, dev: bool = False, write: bool = True) -> dict:
@@ -247,7 +258,7 @@ def run_gbdt_valid(cfg: dict, dev: bool = False, write: bool = True) -> dict:
     pred, importance = cross_validated_predictions(
         attach_targets(cands, labels), RankerParams.from_config(cfg["gbdt"]), k
     )
-    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    sections = gbdt_sections(cfg)
     key = config_hash("gbdt", sections)
     result = {
         "experiment": "gbdt",
@@ -294,7 +305,7 @@ def make_gbdt_submission(cfg: dict, write_sidecar: bool = True) -> Path:
     n_sessions = (
         pl.scan_parquet(p.kaggle_test).select(pl.col("session").n_unique()).collect().item()
     )
-    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    sections = gbdt_sections(cfg)
     key = config_hash("gbdt", sections)
     path = p.submissions / f"gbdt-{current_git(cfg)['commit']}-{key}.csv"
     write_submission(pred, path, n_sessions)
@@ -307,7 +318,7 @@ def make_gbdt_submission(cfg: dict, write_sidecar: bool = True) -> Path:
 def gbdt_submission_record(cfg: dict) -> dict:
     """How a GBDT submission file was made: configuration, data, caches and provenance."""
     p = Paths.from_config(cfg)
-    sections = {s: cfg[s] for s in GBDT_SECTIONS}
+    sections = gbdt_sections(cfg)
     top_k = int(cfg["gbdt"]["candidate_top_k"])
     return {
         "rung": "gbdt",
@@ -329,10 +340,13 @@ TOWER_SECTIONS = ("split", "eval", "two_tower")
 TOWER_EVAL_ONLY = ("seeds", "delays_s", "eval_query_chunk", "gpu")
 
 
-def tower_train_key(cfg: dict) -> str:
-    """Key of the trained model: the split and the two-tower settings that affect training."""
+def tower_train_key(cfg: dict, data: str = "valid_train") -> str:
+    """Key of the trained model: its training data (the validation split's training weeks, or
+    all four weeks) and the two-tower settings that affect training."""
     tc = {k: v for k, v in cfg["two_tower"].items() if k not in TOWER_EVAL_ONLY}
-    return config_hash("two_tower_train", cfg["split"], tc)
+    if data == "valid_train":
+        return config_hash("two_tower_train", cfg["split"], tc)
+    return config_hash("two_tower_train", data, tc)
 
 
 def _sequence_events(cfg: dict, which: str) -> pl.LazyFrame:
@@ -341,24 +355,29 @@ def _sequence_events(cfg: dict, which: str) -> pl.LazyFrame:
         "valid_train": lambda: pl.scan_parquet(p.valid / "train.parquet"),
         "valid_eval": lambda: pl.scan_parquet(p.valid / "valid_full.parquet"),
         "full_train": lambda: pl.scan_parquet(p.train),
+        "valid_visible": lambda: pl.scan_parquet(p.valid / "valid_visible.parquet"),
+        "kaggle_test": lambda: pl.scan_parquet(p.kaggle_test),
     }[which]()
 
 
 def tower_sequences(cfg: dict, which: str):
     """Click sequences, cached: valid_train (cut training weeks), valid_eval (validation-week
-    sessions, untruncated) or full_train (all four weeks). The test week goes through
-    gvcr.heldout instead."""
+    sessions, untruncated) or full_train (all four weeks), each with sessions of 2 or more
+    clicks; valid_visible / kaggle_test (the sessions the GBDT ranks, as far as they are
+    visible), with every session that has a click, as queries. The test week's full sessions go
+    through gvcr.heldout instead."""
     from gvcr.sequences import Sequences, click_sequences
 
     p = Paths.from_config(cfg)
     window = int(cfg["two_tower"]["window"])
+    min_clicks = 1 if which in ("valid_visible", "kaggle_test") else 2
     key = config_hash(
         which, window, file_digest(p.stats), code_digest("data", "click_protocol", "sequences")
     )
     path = p.cache / f"sequences-{which}-{key}.npz"
     if not path.exists():
         t = time.time()
-        click_sequences(_sequence_events(cfg, which), window).save(path)
+        click_sequences(_sequence_events(cfg, which), window, min_clicks).save(path)
         print(f"sequences {which}: {path} in {time.time() - t:.0f}s")
     return Sequences.load(path)
 
@@ -444,8 +463,9 @@ def run_two_tower_valid(
     }
 
 
-def tower_checkpoint_name(cfg: dict, seed: int) -> str:
-    return f"two_tower-train-{tower_train_key(cfg)}-seed{seed}.pt"
+def tower_checkpoint_name(cfg: dict, seed: int, data: str = "valid_train") -> str:
+    tag = "" if data == "valid_train" else f"{data}-"
+    return f"two_tower-train-{tag}{tower_train_key(cfg, data)}-seed{seed}.pt"
 
 
 def load_tower(cfg: dict, checkpoint: Path, seed: int):
@@ -545,3 +565,81 @@ def run_ann_valid(cfg: dict, checkpoint: Path) -> dict:
         "by_ef_search": by_ef,
         **provenance(cfg, seed=p.seed),
     }
+
+
+# ---- Two-tower as a candidate source for the GBDT (docs/design.md, section 6.3b) ----
+
+TOWER_TOPK = 40  # items stored per session; gbdt.n_tower takes the first n of them
+TOWER_SOURCE_SEED = 0  # the model seed whose top lists feed the GBDT
+TOWER_SOURCE = {  # mode -> (sessions queried, the model's training data)
+    "valid": ("valid_visible", "valid_train"),
+    "kaggle": ("kaggle_test", "full_train"),
+}
+
+
+def tower_topk_path(cfg: dict, mode: str) -> tuple[Path, str]:
+    """Cache file of the two-tower top lists for a GBDT mode, and the checkpoint behind it."""
+    p = Paths.from_config(cfg)
+    _which, data = TOWER_SOURCE[mode]
+    name = tower_checkpoint_name(cfg, TOWER_SOURCE_SEED, data)
+    key = config_hash(
+        "tower_topk",
+        mode,
+        name,
+        TOWER_TOPK,
+        int(cfg["two_tower"]["window"]),
+        file_digest(p.stats),
+        code_digest("data", "sequences", "two_tower", "tower_eval"),
+    )
+    return p.cache / f"tower_topk-{mode}-{key}.parquet", name
+
+
+def run_tower_topk(cfg: dict, mode: str, device: str, checkpoint_dir: Path) -> dict:
+    """Each session's TOWER_TOPK best items after its last visible click, written to the cache
+    (session, aid, tower_rank, tower_score). Sessions without a visible click get none."""
+    import numpy as np
+
+    from gvcr.tower_eval import session_top_k
+
+    path, name = tower_topk_path(cfg, mode)
+    model = load_tower(cfg, checkpoint_dir / name, TOWER_SOURCE_SEED)
+    seq = tower_sequences(cfg, TOWER_SOURCE[mode][0])
+    t = time.time()
+    sessions, top, scores = session_top_k(
+        model, seq, TOWER_TOPK, device, query_chunk=int(cfg["two_tower"]["eval_query_chunk"])
+    )
+    k = top.shape[1]
+    frame = pl.DataFrame(
+        {
+            "session": np.repeat(sessions, k).astype(np.int32),
+            "aid": (top.ravel().astype(np.int64) - 1).astype(np.int32),
+            "tower_rank": np.tile(np.arange(k, dtype=np.int16), len(sessions)),
+            "tower_score": scores.ravel().astype(np.float32),
+        }
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp.parquet")
+    frame.write_parquet(tmp)
+    tmp.replace(path)
+    return {
+        "path": str(path),
+        "sessions": len(sessions),
+        "checkpoint": name,
+        "seconds": round(time.time() - t),
+    }
+
+
+def tower_candidates(cfg: dict, mode: str) -> pl.DataFrame | None:
+    """The two-tower top lists for a GBDT run, or None when the source is off (gbdt.n_tower 0
+    or absent)."""
+    n = int(cfg["gbdt"].get("n_tower", 0))
+    if not n:
+        return None
+    if n > TOWER_TOPK:
+        raise ValueError(f"gbdt.n_tower {n} > {TOWER_TOPK} stored items")
+    path, name = tower_topk_path(cfg, mode)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} (from {name}) is missing: run scripts/run_two_tower.py topk --mode {mode}"
+        )
+    return pl.read_parquet(path)

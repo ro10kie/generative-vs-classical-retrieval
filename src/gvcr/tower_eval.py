@@ -98,3 +98,34 @@ def top_k_targets(
     if not out_top:
         return np.zeros(0, np.int32), np.zeros(0, np.int16), np.zeros((0, k), np.int32)
     return np.concatenate(out_s), np.concatenate(out_t), np.concatenate(out_top)
+
+
+@torch.no_grad()
+def session_top_k(
+    model: TwoTower,
+    seq: Sequences,
+    k: int,
+    device: str = "cpu",
+    block: int = 1024,
+    query_chunk: int = 1024,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(session ids [n], item indices [n, k], cosines [n, k]) of each session's k best items
+    after its last click: the query a recommendation for the session's next event would use."""
+    model = model.to(device).eval()
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    items_t = model.item_vectors().to(dtype)
+    out_top, out_score = [], []
+    for start in range(0, len(seq), block):
+        sl = slice(start, start + block)
+        states = model.session_states(torch.from_numpy(seq.items[sl]).to(device)).to(dtype)
+        last = torch.from_numpy(seq.lengths[sl].astype(np.int64) - 1).to(device)
+        queries = states[torch.arange(len(last), device=device), last]
+        for q0 in range(0, len(queries), query_chunk):
+            scores = queries[q0 : q0 + query_chunk] @ items_t.T
+            scores[:, 0] = float("-inf")  # padding is never a prediction
+            top = scores.topk(k, dim=1)
+            out_top.append(top.indices.int().cpu().numpy())
+            out_score.append(top.values.float().cpu().numpy())
+    if not out_top:
+        return np.zeros(0, np.int32), np.zeros((0, k), np.int32), np.zeros((0, k), np.float32)
+    return seq.sessions, np.concatenate(out_top), np.concatenate(out_score)

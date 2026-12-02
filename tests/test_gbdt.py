@@ -195,3 +195,57 @@ def test_out_of_fold_models_never_score_their_own_training_sessions(setup, monke
     for model, scored in scored_with:
         assert scored and not (model.sessions & scored)
     assert pred.height == cands["clicks"]["session"].n_unique()
+
+
+def test_two_tower_source_adds_candidates_after_the_cut_and_features():
+    import numpy as np
+
+    train = synthetic_events(seed=11, n_sessions=800, n_items=80, max_len=40)
+    history = synthetic_events(seed=12, n_sessions=300, n_items=80, max_len=30).with_columns(
+        pl.col("session") + 100_000
+    )
+    allowed = pl.concat([train, history])
+    matrices = {name: build_matrix(allowed, spec) for name, spec in SPECS.items()}
+    pad_c, pad_o = popular(history, 0), popular(history, 2)
+    cp = CandidateParams(n_candidates=30, n_covisit=25)
+    rng = np.random.default_rng(0)
+    sessions = history["session"].unique().sort().to_numpy()[:-50]  # some sessions have no list
+    k, n_tower = 12, 8
+    tower = pl.DataFrame(
+        {
+            "session": np.repeat(sessions, k).astype(np.int32),
+            "aid": np.concatenate([rng.permutation(120)[:k] for _ in sessions]).astype(np.int32),
+            "tower_rank": np.tile(np.arange(k, dtype=np.int16), len(sessions)),
+            "tower_score": rng.random(len(sessions) * k).astype(np.float32),
+        }
+    )
+    args = (history, matrices, allowed.lazy(), history, pad_c, pad_o, RuleParams(), cp)
+    without = build_candidates(*args)
+    with_tower = build_candidates(*args, tower=tower, n_tower=n_tower)
+    for kind in ("clicks", "buys"):
+        base, got = without[kind], with_tower[kind]
+        # The other sources' candidates and their features are unchanged.
+        kept = got.filter(pl.col("cand_rank") < cp.n_candidates).drop("tower_rank", "tower_score")
+        assert kept.sort("session", "aid").equals(base.sort("session", "aid"))
+        # Added items are top-n_tower two-tower items the cut did not keep.
+        added = got.filter(pl.col("cand_rank") >= cp.n_candidates)
+        assert added["tower_rank"].max() < n_tower
+        assert added.join(base, on=["session", "aid"], how="semi").height == 0
+        assert added.group_by("session").len()["len"].max() <= n_tower
+        expected = (
+            tower.filter(pl.col("tower_rank") < n_tower)
+            .with_columns(pl.col("aid").cast(base.schema["aid"]))
+            .join(base.select("session", "aid"), on=["session", "aid"], how="anti")
+            .join(base.select("session").unique(), on="session")
+        )
+        assert added.height == expected.height
+        # Features: rank and cosine wherever the item is in the stored list.
+        joined = got.join(
+            tower.with_columns(pl.col("aid").cast(base.schema["aid"])),
+            on=["session", "aid"],
+            how="left",
+            suffix="_ref",
+        )
+        assert joined["tower_rank"].equals(joined["tower_rank_ref"], check_names=False)
+        no_list = got.filter(~pl.col("session").is_in(sessions.tolist()))
+        assert no_list.height > 0 and no_list["tower_rank"].null_count() == no_list.height

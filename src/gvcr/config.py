@@ -14,7 +14,7 @@ from typing import Any
 
 SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
 # Override paths that may be absent from the configuration file.
-OPTIONAL_KEYS = {("eval", "setting")}
+OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower")}
 FREE_SECTIONS = {"_git", "paths"}
 
 

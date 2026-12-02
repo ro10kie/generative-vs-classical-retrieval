@@ -16,10 +16,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gvcr.config import _merge, config_hash, load_config, parse_overrides
+from gvcr.config import _merge, load_config, parse_overrides
 from gvcr.paths import Paths
 from gvcr.provenance import git_state, write_result
-from gvcr.runs import GBDT_SECTIONS, make_gbdt_submission, run_candidate_recall, run_gbdt_valid
+from gvcr.runs import make_gbdt_submission, run_candidate_recall, run_gbdt_valid
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("task", choices=["recall", "valid", "kaggle"])
@@ -59,7 +59,7 @@ else:
         out = remote.remote(task, args.config, {**overrides, "_git": state}, dev=args.dev)
     if args.task == "valid" and not args.dev:
         out["config_source"] = cfg["_source"]
-        key = config_hash("gbdt", {s: cfg[s] for s in GBDT_SECTIONS})
+        key = out["config_hash"]
         print(
             f"wrote {write_result(Paths.from_config(cfg).results / 'valid' / f'gbdt-{key}.json', out)}"
         )

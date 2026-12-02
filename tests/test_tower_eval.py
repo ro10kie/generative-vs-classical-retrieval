@@ -105,3 +105,21 @@ def test_query_vectors_are_the_queries_of_exact_top_k(events):
             table = model.item_vectors()[1:].numpy()
         expected = np.argsort(-(queries @ table.T), axis=1, kind="stable")[:, :5] + 1
         assert np.array_equal(top, expected)
+
+
+def test_session_top_k_queries_the_state_after_the_last_click(events):
+    from gvcr.tower_eval import session_top_k
+
+    torch.manual_seed(0)
+    seq = click_sequences(events, 8, min_clicks=1)
+    assert seq.lengths.min() == 1  # one-click sessions are queried too
+    model = TwoTower(31, 8, 8).eval()
+    sessions, top, scores = session_top_k(model, seq, k=5, block=17, query_chunk=13)
+    with torch.no_grad():
+        states = model.session_states(torch.from_numpy(seq.items))
+        last = states[torch.arange(len(seq)), torch.from_numpy(seq.lengths.astype(np.int64) - 1)]
+        full = last @ model.item_vectors()[1:].T
+    best = full.topk(5, dim=1)
+    assert np.array_equal(sessions, seq.sessions)
+    assert np.array_equal(top, (best.indices + 1).numpy())
+    assert np.allclose(scores, best.values.numpy(), atol=1e-6)

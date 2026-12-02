@@ -30,7 +30,7 @@ class Sequences:
     sessions: np.ndarray  # int32 [n]
     items: np.ndarray  # int32 [n, window], aid + 1, right-padded with 0
     ts: np.ndarray  # int32 [n, window], seconds, 0 where padded
-    lengths: np.ndarray  # int16 [n], 2 .. window
+    lengths: np.ndarray  # int16 [n], min_clicks .. window
 
     def __len__(self) -> int:
         return len(self.sessions)
@@ -51,16 +51,18 @@ class Sequences:
         return int((self.lengths.astype(np.int64) - 1).sum())
 
 
-def click_sequences(events: pl.DataFrame | pl.LazyFrame, window: int = TRON_WINDOW) -> Sequences:
-    """Last `window` clicks of every session with at least 2 clicks. ts in milliseconds in,
-    seconds out."""
+def click_sequences(
+    events: pl.DataFrame | pl.LazyFrame, window: int = TRON_WINDOW, min_clicks: int = 2
+) -> Sequences:
+    """Last `window` clicks of every session with at least `min_clicks` clicks (2: sessions with
+    a target; 1: every session that can be queried). ts in milliseconds in, seconds out."""
     clicks = (
         events.lazy()
         .filter(pl.col("type") == TYPE_CODES["clicks"])
         .sort("session", "pos")
         .group_by("session", maintain_order=True)
         .agg(pl.col("aid").tail(window), pl.col("ts").tail(window))
-        .filter(pl.col("aid").list.len() >= 2)
+        .filter(pl.col("aid").list.len() >= min_clicks)
         .collect()
     )
     n = clicks.height

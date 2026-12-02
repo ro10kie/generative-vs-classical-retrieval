@@ -53,7 +53,8 @@ def remote(task: str, config: str, overrides: dict, dev: bool = False) -> dict:
         if task == "gbdt_valid":
             return runs.run_gbdt_valid(cfg, dev=dev, write=False)
         if task == "tower_sequences":
-            return {w: len(runs.tower_sequences(cfg, w)) for w in ("valid_train", "valid_eval")}
+            which = ("valid_train", "valid_eval", "full_train", "valid_visible", "kaggle_test")
+            return {w: len(runs.tower_sequences(cfg, w)) for w in which}
         if task == "gbdt_kaggle":
             # The record is made at the start, in the container (environment, start time), with
             # the git state the caller passed in.
@@ -84,6 +85,28 @@ def train_tower(config: str, overrides: dict, seed: int) -> dict:
     cfg = load_config(config, overrides=overrides)
     ckpt_dir = Path(REMOTE_DATA) / "checkpoints"
     return runs.run_two_tower_valid(cfg, seed, "cuda", ckpt_dir, after_checkpoint=volume.commit)
+
+
+@app.function(gpu="L40S", cpu=4.0, memory=24_576, timeout=TIMEOUT_S, volumes={REMOTE_DATA: volume})
+def tower_topk(config: str, overrides: dict, mode: str) -> dict:
+    """Two-tower top lists for the GBDT's sessions ("valid" or "kaggle"), written to the
+    volume's cache for the GBDT runs on CPU containers."""
+    import os
+
+    from gvcr import runs
+    from gvcr.config import load_config
+
+    os.chdir("/root")
+    volume.reload()
+    overrides = {
+        **overrides,
+        "paths": {"data_dir": REMOTE_DATA, "results_dir": f"{REMOTE_DATA}/results"},
+    }
+    cfg = load_config(config, overrides=overrides)
+    try:
+        return runs.run_tower_topk(cfg, mode, "cuda", Path(REMOTE_DATA) / "checkpoints")
+    finally:
+        volume.commit()
 
 
 @app.local_entrypoint()
