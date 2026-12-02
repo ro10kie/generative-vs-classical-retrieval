@@ -269,3 +269,14 @@ def test_four_week_training_and_the_guarded_test_week_score(cfg, tmp_path):
     assert set(out["metrics"]["per_seed"]) == {"0", "1"} and out["test_targets"] > 0
     log = (Path(cfg["paths"]["results_dir"]) / "heldout_log.jsonl").read_text().splitlines()
     assert json.loads(log[-1])["kind"] == "test_full_read"
+
+
+@pytest.mark.parametrize("extra", [{"two_tower": {"n_uniform": 8192}}, {"eval": {"k": 50}}])
+def test_test_week_score_refuses_overrides_of_the_frozen_configuration(extra):
+    from gvcr.heldout import HeldoutAccessError
+    from gvcr.tower_launch import score_test_week
+
+    with pytest.raises(HeldoutAccessError):
+        score_test_week("configs/m1.toml", extra)  # guard first
+    with pytest.raises(ValueError, match="no overrides"):  # before anything reaches Modal
+        score_test_week("configs/m1.toml", extra, allow_heldout=True)
