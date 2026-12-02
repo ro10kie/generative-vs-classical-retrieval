@@ -10,3 +10,4 @@ data/
 
 # Smoke-run outputs
 results/smoke/
+serving/build/

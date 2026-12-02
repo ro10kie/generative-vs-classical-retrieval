@@ -354,3 +354,43 @@ def test_serving_export_round_trips_and_matches_a_plain_gru(cfg, tmp_path):
         expected = _numpy_session_vector(arrays, row["clicks"])
         assert np.allclose(expected, row["vector"], atol=1e-5)
         assert row["ann"] == row["exact"]  # ef above the catalogue size: exact
+
+
+@pytest.mark.skipif(
+    not __import__("os").environ.get("SERVING_BIN"),
+    reason="set SERVING_BIN to the C++ build folder (serving/build) to run",
+)
+def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
+    import os
+    import subprocess
+
+    from gvcr.config import _merge
+    from gvcr.runs import run_two_tower_valid
+    from gvcr.serving_export import export_serving
+
+    small = {
+        "two_tower": {
+            "dim": 8,
+            "hidden": 16,
+            "epochs": 1,
+            "batch_sessions": 64,
+            "n_uniform": 16,
+            "delays_s": [0],
+            "eval_query_chunk": 64,
+        },
+        "ann": {"m": 8, "ef_construction": 50},
+        "serving": {"parity_sessions": 50, "ef_search": 64},
+    }
+    cfg = _merge(cfg, small)
+    run_two_tower_valid(cfg, 0, "cpu", tmp_path / "ckpt")
+    out = export_serving(cfg, tmp_path / "ckpt")
+    check = Path(os.environ["SERVING_BIN"]) / "parity_check"
+    done = subprocess.run(
+        [str(check), "--model", str(out), "--batch", "7"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    summary = json.loads(done.stdout)
+    assert summary["sessions"] == 50 and summary["identical_ann_lists"] == 1.0

@@ -33,3 +33,4 @@ ef_search = [16, 64]
 
 [serving]
 parity_sessions = 100
+request_sessions = 500
