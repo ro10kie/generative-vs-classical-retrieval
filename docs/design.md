@@ -164,6 +164,8 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 | **GRU, one layer (recommended)** | GRU4Rec+ reaches 0.443 with a weaker objective; with sampled softmax, logQ and mixed negatives it should clear 0.44 | One GRU cell per event, about 100 lines with a small matrix library; the state can be updated incrementally per event, which also suits the streaming path |
 | Two-layer Transformer (SASRec / TRON style) | Most likely to reach 0.47 (TRON 0.472) | Self-attention over the whole window per request; needs an inference runtime (for example ONNX Runtime) or a hand-written attention kernel |
 
+**Outcome (2026-12-02).** The expectation in the table did not hold: the frozen GRU configuration reaches 0.4103 on the test week, below 0.44. The expectation compared against GRU4Rec+'s 0.443 without allowing for its evaluation on the last 201 clicks instead of 51. The GRU is kept: a Transformer would change the C++ path and the per-session state that the streaming path maintains (an incrementally updated hidden state against the raw click window), its gain is uncertain (SASRec, also a Transformer, has 0.307 in the same table), and the test week has been used for this rung's final configuration, so a model changed after seeing that number would not get a second test-week evaluation (section 4.5).
+
 **6.1-b Objective variants (the ablation).** Softmax over the next item with three switches, each ablated at 3 seeds on validation:
 
 1. in-batch sampled softmax: the other positives in the batch are the negatives;
