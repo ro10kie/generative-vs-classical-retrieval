@@ -182,7 +182,7 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 
 ### 6.3 ANN index (decided 2026-12-01)
 
-- Offline metrics use **exact** top-20 over the full catalogue on the GPU, so the reported recall does not depend on the index.
+- Offline metrics use **exact** top-20 over the full catalogue on the GPU, so the reported recall does not depend on the index. Scores are computed in fp16 on the GPU (fp32 on the CPU). A check on the HNSW comparison's validation sample (`WORKLOG.md`, 2026-12-02) found fp16 and fp32 scoring giving the same Recall@20 to four decimals, so fp16 is kept for every evaluation.
 - **hnswlib (decided)**: header-only C++, the same index file is built in Python and loaded by the C++ service; HNSW only. Its recall against exact search is reported.
 - Rejected: Faiss: many index types (IVF, PQ, HNSW) and GPU search, but a heavier C++ build (BLAS, CMake) for the service.
 
