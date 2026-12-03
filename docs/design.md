@@ -113,6 +113,26 @@ The test week is used in exactly two ways:
 
 Rejected: evaluating every final model on the test week. With many ablation variants this becomes repeated looks at the test set, which is model selection on test data in practice.
 
+### 4.6 Click recall by kind of target (added 2026-12-03)
+
+An error analysis on the click-only protocol (4.4), not a new metric: the same targets and the same predictions, split by where the target stands among the session's own clicks. For a target with context `c_1 ... c_t` (the clicks before it inside the 51-click window):
+
+- **last**: the target is `c_t`, the item clicked just before it;
+- **earlier**: the target is among `c_1 ... c_{t-1}` and is not `c_t`;
+- **new**: the target is not among the context clicks.
+
+`repeat` is last and earlier together. Three top-20 lists are scored on each kind:
+
+- the **model's** predictions. Over all targets this is the protocol's Recall@20, and every run checks that the two agree;
+- **history**: the distinct context items, most recent first. It cannot find a new target;
+- **history, then model**: the history list, followed by the model's predictions that are not already in it, cut to 20.
+
+The two history lists are reference lines. They show how much of the recall a model is missing sits on targets that a rule looking only at the session would find. They are not rungs of the ladder, and no Recall@20 reported for a model uses them.
+
+The same three recalls are also reported by number of context clicks (1, 2, 3-5, 6-10, 11-20, 21 or more). Validation only; implemented in `gvcr.click_slices`, run by `scripts/run_click_slices.py` for every seed of a configuration.
+
+**Decision 4.6-a: a seeded sample on the local CPU.** 20,000 validation sessions, exact search (`[click_slices]` in `configs/m1.toml`). With these values the sample is the HNSW comparison's (6.3), so the seed-0 model's recall over all kinds must equal that run's exact recall. The spread between seeds reported with the breakdown is measured on this one sample and leaves out the sample's own error, which is larger: the seed-0 model scores 0.4075 over all targets of the sample (`results/m1/valid/ann-b8e696ea6d.json`) and 0.4005 over the whole validation week (`two_tower-bd89483d8b-seed0.json`). Rejected for now: computing the breakdown inside the validation job on the GPU, over all 10.9 million targets. That has no sampling error and needs no separate step, but it has not been run at that size, and each trial of it is a paid GPU job.
+
 ## 5. Architecture
 
 ### 5.1 Offline pipeline
@@ -166,6 +186,8 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 
 **Outcome (2026-12-02).** The expectation in the table did not hold: the frozen GRU configuration reaches 0.4103 on the test week, below 0.44. The expectation compared against GRU4Rec+'s 0.443 without allowing for its evaluation on the last 201 clicks instead of 51. The GRU is kept: a Transformer would change the C++ path and the per-session state that the streaming path maintains (an incrementally updated hidden state against the raw click window), its gain is uncertain (SASRec, also a Transformer, has 0.307 in the same table), and the test week has been used for this rung's final configuration, so a model changed after seeing that number would not get a second test-week evaluation (section 4.5).
 
+**Correction (2026-12-03).** The window difference named above was never measured, and nothing shows that it accounts for the gap. The reference repository (otto-de/TRON at `8fb625f`) has one GRU4Rec configuration for OTTO, `configs/standard/gru4rec_otto.json`. Its README says the folder holds the configurations of all the paper's experiments but does not map files to table rows, so taking this file as the one behind 0.443 is an inference. It describes a one-layer GRU with hidden size 100, trained for one epoch in file order: session-parallel batches of 32 clicks with the state carried from step to step and detached (`src/gru4rec/`), Adagrad at 0.2, BPR-max with penalty 0.5 over 2,048 uniform negatives and the other 31 clicks of the step, dot-product scores with an item bias, sessions cut to their last 201 clicks. That model is smaller than the one here and sees the data once, but it takes far more update steps, each on 32 clicks against a batch of 512 sessions here. "A weaker objective" in the table was an assumption: the configuration already mixes uniform and in-batch negatives, and BPR-max was never compared with the sampled softmax used here. The two recipes differ in the loss, the score (a cosine over a fixed temperature without an item bias, against a dot product with one), the optimizer, the batch size and number of updates, shuffled epochs against one pass in file order, the window, and which items serve as negatives (6.1-e), among other things. None of these differences has been tested here. Where the frozen model loses recall is measured by the breakdown of section 4.6.
+
 **6.1-b Objective variants (the ablation).** Softmax over the next item with three switches, each ablated at 3 seeds on validation:
 
 1. in-batch sampled softmax: the other positives in the batch are the negatives;
@@ -178,14 +200,16 @@ OTTO has no item or user features, so the item tower is an item-id embedding tab
 **6.1-d Frozen configuration (decided 2026-12-02): variant 4 with 32,768 uniform negatives, 3 epochs, temperature 0.05.** Single-variable runs on seed 0 (numbers in `WORKLOG.md`): temperature 0.1 and 0.03 and 8 epochs were worse; 32,768 uniform negatives instead of 8,192 was better by about three times the seed spread, at 1.35 times the training time. Rejected: freezing at 8,192 (cheaper to retrain, lower recall). The 32,768 setting is confirmed on seeds 1 and 2 on validation with the same frozen configuration; the gap to 0.44 is reported as it is.
 
 **6.1-e Known approximations and limits (found in review, 2026-12-02; not changed).**
-- logQ uses P·p_i as each in-batch candidate's expected count, but candidates are deduplicated, so the probability of being in the batch is 1-(1-p_i)^P. For the few hundred most clicked items (P·p_i above about 1) this subtracts up to about 1.8 nat too much and lifts them at inference. Exact form: log(-expm1(P·log1p(-p_i))). Changing it means retraining every reported model; left as it is and named here.
+- logQ uses P·p_i as each in-batch candidate's expected count, but candidates are deduplicated, so the probability of being in the batch is 1-(1-p_i)^P. For the few hundred most clicked items (P·p_i above about 1) this subtracts up to about 1.8 nat too much and lifts them at inference. Exact form: log(-expm1(P·log1p(-p_i))). Changing it means retraining every reported model; left as it is and named here. Corrected 2026-12-03: those two figures assumed 10,000 positions per batch. A batch of 512 sessions holds about 5,200 on average (6.2), which leaves fewer than a hundred items with P·p_i above 1 and at most about 1.2 nat.
 - Targets with no click visible yet (feature-delay study) are scored with the empty-session vector, which training never fits (no target sits at position 0). Their share is reported with every delay.
 - Checkpoint names key on the configuration, not on the code or data version; a change to the training code must change a setting or the names by hand, or an old checkpoint is resumed.
+- A session's own targets are negatives (added 2026-12-03). Every distinct target item of a batch is a candidate for every position of the batch, so the other targets of a position's own session are always among its negatives. With logQ their logits are corrected like any in-batch candidate's, by -log(P·p_i), which assumes the item reached the batch by chance. Another target of the same session is in the batch whenever the position is, so for an item with P·p_i below 1, which is nearly every item, the correction makes it a stronger negative than it should be. The reference code builds a position's in-batch negatives from the clicks of the other sessions in the batch only (`reject_in_batch_items: true` in all twelve of its OTTO configurations; `sample_in_batch_negatives` in `src/shared/sample.py` drops the session's own positions from the pool, so the same item clicked by another session can still be drawn), and its TRON configuration, which samples batch-wise, also draws the uniform negatives outside the batch's input items (`dynamic_collate` in `src/sasrec/dataset.py`). All four ablation variants share the choice made here, so the ablation says nothing about it. Not measured: its effect on recall. Section 4.6 measures where recall is lost, not why.
 
 ### 6.2 Negative sampling (decided 2026-12-01)
 
-- **Decided:** batches of 512 sessions (about 10,000 positions); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch (raised to 32,768 when the configuration was frozen, 6.1-d); a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
+- **Decided:** batches of 512 sessions (about 5,200 target positions on average, counted from the click sequences of the validation training weeks; this line said "about 10,000" until 2026-12-03, a figure that had not been counted); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch (raised to 32,768 when the configuration was frozen, 6.1-d); a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
 - Rejected: per-position uniform negatives (more variety, much more memory); hard negatives from the co-visitation matrices (stronger signal, but couples the retriever to the baseline it should be compared with).
+- Not considered when this was decided: taking a position's in-batch negatives from the other sessions only, as the reference code does (6.1-e).
 
 ### 6.3 ANN index (decided 2026-12-01)
 
