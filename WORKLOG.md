@@ -2,6 +2,31 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-03 (where the two-tower loses click recall)
+
+**Tried.** An error analysis of the frozen two-tower configuration on the click protocol: Recall@20 by kind of target (the click just before it, an earlier click of its context, a new item), next to two reference lists built from the session alone (`docs/design.md`, 4.6; `gvcr.click_slices`). Read the reference repository's training configurations and negative sampling (otto-de/TRON at `8fb625f`), which had been read for the evaluation protocol only. Ran the breakdown on the frozen configuration's three validation models and on two models of the ablation (seed 0, 8,192 uniform negatives, without and with logQ).
+
+**Found.**
+- Breakdown (20,000 sampled validation sessions, 123,744 targets, sample seed 0, exact search on the CPU of an Apple M4; commit 1116021; `results/m1/valid/click_slices-6fc903d320-seed*.json`; README, "Where the recall is lost"). A third of the targets (33.3%) are items already among the context clicks: 14.8% the click just before, 18.5% an earlier one. On them the frozen configuration finds 0.6943 ± 0.0036 over seeds 0-2 (0.7695 on the click just before, 0.6340 on earlier ones), where the list of the context's distinct items, most recent first, finds 0.9952. On new items the model finds 0.2644 ± 0.0009.
+- The model's recall on those repeat targets falls with the length of the context: 0.930 with one context click, 0.796 with two, 0.725 with 3-5, 0.683 with 6-10, 0.617 with 11-20, 0.557 with 21 or more (mean of the three seeds; `by_context_clicks` in the result files).
+- The context's items first and the model's predictions after them reach 0.4809 on the sample, against 0.4077 for the model alone. That is a rule in front of the model, not a model's Recall@20: it is not comparable with the published single-model numbers and is not a rung of the ladder.
+- logQ moves a few points of recall from repeat targets to new ones and is not the main cause: with 8,192 uniform negatives and seed 0, the model without logQ finds 0.7119 of the repeat targets and 0.2409 of the new ones, the model with logQ 0.6791 and 0.2624 (`click_slices-342a0a50b8-seed0.json`, `click_slices-80871d72d4-seed0.json`). Both stay far below the history list on repeat targets.
+- The sample's own error is larger than the spread between seeds: the three seeds average 0.4077 on the sample and 0.4008 over the whole validation week. The seed-0 model's recall on the sample, 0.4075, equals the HNSW comparison's exact recall on the same sample.
+- The reference repository's GRU4Rec configuration for OTTO (`configs/standard/gru4rec_otto.json`; taking it as the one behind 0.443 is an inference, the repository does not map configurations to table rows): one layer, hidden size 100, one epoch in file order, session-parallel batches of 32 clicks, Adagrad at 0.2, BPR-max over 2,048 uniform negatives and the other 31 clicks of the step, dot-product scores with an item bias, sessions cut to their last 201 clicks. A smaller model than the one here and one pass over the data, in far more update steps.
+- The reference code takes a position's in-batch negatives from the other sessions of the batch only (`reject_in_batch_items: true` in all twelve of its OTTO configurations). Here every distinct target of a batch is a candidate for every position, the other targets of the position's own session included, and logQ weights those up. All four ablation variants share this (`docs/design.md`, 6.1-e).
+
+**Failed, then corrected.**
+- The account of the gap to 0.443 given on 2026-12-02 (GRU4Rec+'s evaluation on the last 201 clicks instead of 51) had not been measured. `docs/design.md` 6.1-a now says so and lists how the two recipes differ.
+- `docs/design.md` 6.2 gave about 10,000 target positions per batch. A batch of 512 sessions holds about 5,200 on average (107.7 million targets over 10.56 million sessions of the validation training weeks; counted with a one-off script). The estimate of the logQ over-subtraction in 6.1-e had used the same figure: at the real batch size fewer than a hundred items have P·p_i above 1 and the largest over-subtraction is about 1.2 nat, not a few hundred items and 1.8 nat.
+- Not established: why the model misses repeat targets. Two candidates, neither tested: a session's own targets serving as negatives, and the limit of one query vector per position. Testing the first needs a training run.
+- Found in review of the breakdown, fixed before the runs: the row order of a join was not defined; a four-week model, trained on the validation week too, could have been scored as a validation model and is now refused by its name (`run_ann_valid` has the same gap, unchanged); the hint for a missing checkpoint named a file that runs made before a7bb094 are not stored under.
+
+**Technical decisions.**
+- The breakdown is scored on a seeded sample on the local CPU, for every seed of a configuration (`docs/design.md`, 4.6-a). It is a separate command (`scripts/run_click_slices.py`), not part of the validation job on the GPU.
+- The two-tower rung's test-week number stays 0.4103 (`docs/design.md`, 4.5).
+
+**Next.** Checkpoint 5: replay the sessions into Kafka, Flink session features, the service reading session state.
+
 ## 2026-12-02 to 2026-12-03 (C++ online retrieval path, load test, profiled optimisation)
 
 **Tried.** The C++ online path of checkpoint 4 (`docs/design.md`, 6.4): the frozen two-tower model exported to raw float32 arrays and its HNSW index (seed-0 model of the validation training weeks); a service (`serving/`: cpp-httplib, Eigen, hnswlib) that batches requests, runs the GRU over each batch and searches the index per request; a parity check against the PyTorch model; a Docker image; a wrk2 load test on an AWS EC2 c7i.2xlarge (Intel Xeon Platinum 8488C, 4 cores, 8 threads; server pinned to 3 cores, wrk2 to the fourth); `perf` profiles; one profiled optimisation.
