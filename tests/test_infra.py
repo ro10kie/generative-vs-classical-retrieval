@@ -171,3 +171,14 @@ def test_overrides_reject_malformed_and_unknown_keys():
         "configs/m1.toml", overrides={"eval": {"setting": "strict"}, "_git": {"commit": "x"}}
     )
     assert cfg["eval"]["setting"] == "strict"
+
+
+@pytest.mark.parametrize("value", ["false", "False", "True", "1"])
+def test_a_switch_takes_only_true(value):
+    from gvcr.config import parse_overrides
+
+    switch = "two_tower.reject_session_targets"
+    on = load_config("configs/m1.toml", overrides=parse_overrides([f"{switch}=true"]))
+    assert on["two_tower"]["reject_session_targets"] is True
+    with pytest.raises(ValueError, match="switch"):  # absent means off; anything else is refused
+        load_config("configs/m1.toml", overrides=parse_overrides([f"{switch}={value}"]))

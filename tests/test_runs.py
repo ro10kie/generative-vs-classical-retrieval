@@ -245,6 +245,19 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     again = run_two_tower_valid(_merge(cfg, {"two_tower": {"delays_s": [0]}}), 0, "cpu", ckpt_dir)
     assert again["metrics"]["delay_0s"] == out["metrics"]["delay_0s"]
 
+    # A checkpoint stored before reject_session_targets existed loads as off, and not as on.
+    import torch
+
+    from gvcr.runs import load_tower
+
+    state = torch.load(ckpt, weights_only=False)
+    del state["params"]["reject_session_targets"]
+    torch.save(state, tmp_path / "older.pt")
+    load_tower(cfg, tmp_path / "older.pt", 0)
+    with pytest.raises(ValueError, match="other settings"):
+        on = _merge(cfg, {"two_tower": {"reject_session_targets": True}})
+        load_tower(on, tmp_path / "older.pt", 0)
+
     # The same model as a candidate source for the GBDT.
     from gvcr.runs import gbdt_sections, run_candidate_recall, run_tower_topk, tower_topk_path
 

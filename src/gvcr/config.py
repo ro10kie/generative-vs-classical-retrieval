@@ -15,6 +15,10 @@ from typing import Any
 SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
 # Override paths that may be absent from the configuration file.
 OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower"), ("two_tower", "reject_session_targets")}
+# Optional keys that are switches: absent means off, so the only value an override may give is
+# true. A capitalised True or False would arrive as a (truthy) string, and an explicit false would
+# give the configuration a second hash for the same settings.
+SWITCHES = {("two_tower", "reject_session_targets")}
 FREE_SECTIONS = {"_git", "paths"}
 
 
@@ -62,6 +66,8 @@ def _check_keys(base: dict, overrides: dict, prefix: tuple = ()) -> None:
         path = (*prefix, key)
         if not prefix and key in FREE_SECTIONS:
             continue
+        if path in SWITCHES and value is not True:
+            raise ValueError(f"{'.'.join(path)} is a switch: set it to true or leave it out")
         if path in OPTIONAL_KEYS:
             continue
         if not isinstance(base, dict) or key not in base:
