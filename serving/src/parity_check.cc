@@ -3,8 +3,9 @@
 //
 //   parity_check --model data/serving/<export> [--batch 64]
 //
-// Prints a JSON summary; exits 1 if a session vector differs by more than 1e-4 in any
-// coordinate or fewer than 99% of the HNSW top-k items agree with the offline HNSW results.
+// Prints a JSON summary; exits 1 if a session vector has a value that is not finite or differs
+// by more than 1e-4 in any coordinate, or fewer than 99% of the HNSW top-k items agree with the
+// offline HNSW results.
 #include "index.h"
 #include "model.h"
 #include "options.h"
@@ -20,13 +21,16 @@
 
 using nlohmann::json;
 
-int main(int argc, char** argv) {
+namespace {
+
+int run(int argc, char** argv) {
   const serving::Options opt(argc, argv);
   const std::string dir = opt.required("model");
-  const int batch_size = opt.integer("batch", 64);
+  const int batch_size = opt.integer("batch", 64, 1);
   std::ifstream mf(dir + "/manifest.json");
   const json manifest = json::parse(mf);
-  const serving::Model model(dir);
+  serving::Model model(dir);
+  opt.reject_unknown();
   const serving::Index index(dir + "/" + manifest.at("index").at("file").get<std::string>(),
                              model.dim(), manifest.at("ef_search").get<int>());
   const int k = manifest.at("k").get<int>();
@@ -36,6 +40,7 @@ int main(int argc, char** argv) {
   for (std::string line; std::getline(pf, line);) rows.push_back(json::parse(line));
 
   double max_diff = 0, overlap_ann = 0, overlap_exact = 0;
+  bool finite = true;  // std::max would pass over a NaN difference
   int64_t identical_ann = 0;
   auto overlap = [k](const std::vector<int64_t>& a, const std::vector<int64_t>& b) {
     const std::set<int64_t> s(b.begin(), b.end());
@@ -50,6 +55,7 @@ int main(int argc, char** argv) {
     for (size_t i = start; i < end; ++i) {
       const auto expected = rows[i].at("vector").get<std::vector<float>>();
       for (int d = 0; d < model.dim(); ++d) {
+        finite = finite && std::isfinite(vectors(i - start, d));
         max_diff = std::max(max_diff, static_cast<double>(std::fabs(vectors(i - start, d) - expected[d])));
       }
       const auto got = index.search(vectors.row(i - start).data(), k);
@@ -61,10 +67,22 @@ int main(int argc, char** argv) {
   }
   const double n = static_cast<double>(rows.size());
   const json summary = {{"sessions", rows.size()},
+                        {"all_finite", finite},
                         {"max_abs_diff_session_vector", max_diff},
                         {"identical_ann_lists", identical_ann / n},
                         {"overlap_with_offline_ann", overlap_ann / n},
                         {"overlap_with_offline_exact", overlap_exact / n}};
   std::printf("%s\n", summary.dump(1).c_str());
-  return (max_diff <= 1e-4 && overlap_ann / n >= 0.99) ? 0 : 1;
+  return (finite && max_diff <= 1e-4 && overlap_ann / n >= 0.99) ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "parity_check: %s\n", e.what());
+    return 2;
+  }
 }

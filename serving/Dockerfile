@@ -22,12 +22,18 @@ RUN if [ "$(uname -m)" = x86_64 ]; then \
       mkdir -p /wrk2 && printf '#!/bin/sh\necho "wrk2 is built on x86-64 only" >&2\nexit 1\n' > /wrk2/wrk \
       && chmod +x /wrk2/wrk; \
     fi
+# What the server was built from, for the result files: pass the commit the build context was
+# exported from (git archive <commit> serving), e.g. --build-arg GIT_COMMIT=$(git rev-parse HEAD).
+ARG GIT_COMMIT=unknown
+RUN printf 'commit: %s\nnative: %s\ncompiler: %s\n' "$GIT_COMMIT" "$NATIVE" \
+      "$(c++ --version | head -n 1)" > /build/build.txt
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends libssl3 zlib1g curl util-linux \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /build/serve /build/parity_check /usr/local/bin/
 COPY --from=build /wrk2/wrk /usr/local/bin/wrk2
+COPY --from=build /build/build.txt /usr/local/share/gvcr/build.txt
 COPY loadtest/requests.lua /usr/local/share/gvcr/requests.lua
 COPY loadtest/run.sh /usr/local/bin/loadtest.sh
 EXPOSE 8080
