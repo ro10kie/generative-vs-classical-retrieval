@@ -102,6 +102,47 @@ def test_results_table_skips_dirty_and_smoke_runs(tmp_path):
     assert "old" not in text and to_markdown(table) in text and text.endswith("y\n")
 
 
+def test_click_slices_table_averages_the_seeds_of_a_configuration(tmp_path):
+    from gvcr.report import SLICE_KINDS, click_slices_table
+
+    def kinds(recall):
+        m = {"share": 0.5, "recall_history": 0.4, "recall_history_then_model": 0.6, "targets": 10}
+        return {kind: {**m, "recall": recall + i / 100} for i, kind in enumerate(SLICE_KINDS)}
+
+    def result(config, seed, recall, n_uniform, **extra):
+        return {
+            "experiment": "click_slices",
+            "config_hash": config,
+            "config": {"two_tower": {"logq": True, "n_uniform": n_uniform}},
+            "seed": seed,
+            "commit": "abc",
+            "slices": {"by_kind": kinds(recall)},
+            **extra,
+        }
+
+    (tmp_path / "valid").mkdir()
+    files = {
+        "a0": result("a", 0, 0.30, 8),
+        "a1": result("a", 1, 0.50, 8),
+        "b0": result("b", 0, 0.70, 4),
+        "dirty": result("a", 2, 0.90, 8, dirty=True),
+        "other": {"experiment": "ann"},
+    }
+    for name, content in files.items():
+        (tmp_path / "valid" / f"{name}.json").write_text(json.dumps(content))
+    table = click_slices_table(tmp_path)
+    # Configurations with more seeds first; inside one, the kinds in their fixed order.
+    assert table["config"].to_list() == ["a"] * 5 + ["b"] * 5
+    assert table["kind"].to_list() == SLICE_KINDS * 2
+    assert table["seeds"].to_list() == [2] * 5 + [1] * 5
+    first = table.row(0, named=True)
+    assert first["recall_mean"] == pytest.approx(0.40) and first["history"] == pytest.approx(0.4)
+    assert first["recall_sd"] == pytest.approx(0.1414213562)
+    assert table.row(1, named=True)["recall_mean"] == pytest.approx(0.41)
+    assert table.row(5, named=True)["recall_sd"] is None
+    assert click_slices_table(tmp_path / "missing").is_empty()
+
+
 def test_parse_overrides():
     from gvcr.config import parse_overrides
 

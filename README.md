@@ -64,6 +64,22 @@ scored once on the organizers' test week, same protocol (`docs/design.md`, secti
 | two_tower | 0c5ff32657 | 3 | 0.4103 | 0.0007 | 0.4096 | 0.4110 | 0.1716 | 9995066 | 0848858 |
 <!-- results:m1-test:end -->
 
+Where the recall is lost (`docs/design.md`, section 4.6): the same protocol on a seeded sample
+of 20,000 validation sessions (the HNSW comparison's sample, exact search), with every target
+put into one kind by its context, the clicks before it inside the 51-click window. `last`: the
+same item as the click just before it. `earlier`: another item of the context. `new`: an item
+that is not in the context. `repeat` is the first two together. `recall_mean` is the model's
+Recall@20 on the targets of a kind; `history` is the Recall@20 of a list that holds only the
+context's distinct items, most recent first; `history_then_model` puts those items first and
+fills the remaining places with the model's predictions. The last two are reference lines, not
+rungs of the ladder. `recall_sd` is the spread between seeds on this one sample and leaves out
+the sample's own error, which is larger: compare the `all` row with `recall_mean` of the same
+configuration over the whole validation week in the table above.
+
+<!-- results:m1-slices:start -->
+*(no results yet)*
+<!-- results:m1-slices:end -->
+
 Feature delay: the query for a click at time T is the session state after its last click at or
 before T - delay, in milliseconds (the frozen configuration). `no_context_share`: targets with no
 click visible yet, scored with the empty-session vector.
@@ -176,6 +192,9 @@ than the rounds' range at the two highest rates both builds sustain.
   (`tests/test_parity_with_reference.py`).
 - The co-visitation matrices and re-ranking rules are tested against direct transcriptions of the
   reproduced notebook's logic (`tests/test_covisit_rules.py`).
+- The recall by kind of target is tested against a plain-Python reference
+  (`tests/test_click_slices.py`), and each run checks that its recall over all kinds equals the
+  click-protocol recall of the same predictions.
 - Held-out data with public labels is used only as described in `docs/design.md`, section 4.5;
   every use is logged in `results/m1/heldout_log.jsonl`.
 - The C++ service computes the same session vectors as the PyTorch model (within 1e-4; observed
@@ -199,6 +218,7 @@ uv run python scripts/run_two_tower.py sequences    # click sequences (Modal CPU
 uv run python scripts/run_two_tower.py valid --all-variants --set 'two_tower.delays_s=[0]'
 uv run python scripts/run_two_tower.py valid        # frozen configuration, all delays (Modal GPU)
 uv run python scripts/run_ann.py                    # HNSW against exact search (local CPU)
+uv run python scripts/run_click_slices.py           # click recall by kind of target (local CPU)
 uv run python scripts/run_two_tower.py topk --mode valid
 uv run python scripts/run_gbdt.py valid --modal --set gbdt.n_tower=20
 uv run python scripts/export_serving.py             # model and index for the C++ service

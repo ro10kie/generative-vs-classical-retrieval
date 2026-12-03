@@ -210,6 +210,7 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
             "sample_sessions": 50,
             "latency_queries": 20,
         },
+        "click_slices": {"sample_sessions": 50},
     }
     cfg = _merge(cfg, small)
     ckpt_dir = tmp_path / "ckpt"
@@ -244,6 +245,23 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     assert wide["overlap_at_k"] == pytest.approx(1.0)  # ef above the catalogue size: exact
     assert wide["click_protocol"] == ann["exact"]["click_protocol"]
     assert 0 < ann["sample_targets"] and ann["items"] > 0
+
+    # Click recall by kind of target: the same sample and search as the HNSW comparison's
+    # exact side, so the plain recall is the same, and the kinds add up to it.
+    from gvcr.runs import run_click_slices_valid
+
+    sliced = run_click_slices_valid(cfg, ckpt, 0)
+    kinds = sliced["slices"]["by_kind"]
+    assert sliced["click_protocol"] == ann["exact"]["click_protocol"]
+    assert kinds["all"]["recall"] == pytest.approx(sliced["click_protocol"]["recall"], abs=1e-12)
+    parts = [kinds[kind]["targets"] for kind in ("last", "earlier", "new")]
+    assert min(parts) > 0 and sum(parts) == sliced["sample_targets"]
+    assert kinds["repeat"]["targets"] == parts[0] + parts[1]
+    assert kinds["new"]["recall_history"] == 0.0 and kinds["last"]["recall_history"] == 1.0
+    assert kinds["all"]["recall_history_then_model"] >= kinds["all"]["recall_history"]
+    # A model trained on all four weeks has seen the validation week: refused by its name.
+    with pytest.raises(ValueError, match="validation week"):
+        run_click_slices_valid(cfg, ckpt.with_name(tower_checkpoint_name(cfg, 0, "full_train")), 0)
 
 
 def test_four_week_training_and_the_guarded_test_week_score(cfg, tmp_path):

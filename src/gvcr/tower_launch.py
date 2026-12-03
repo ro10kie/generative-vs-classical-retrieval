@@ -197,3 +197,44 @@ def run_ann(config: str, smoke: bool = False, checkpoint: Path | None = None) ->
         )
     out = run_ann_valid(cfg, ckpt)
     return write_result(p.results / "valid" / f"ann-{out['config_hash']}.json", out)
+
+
+def run_click_slices(
+    config: str,
+    smoke: bool = False,
+    variant: str = "final",
+    seeds: list[int] | None = None,
+    checkpoint: Path | None = None,
+) -> list[Path]:
+    """Click recall by kind of target on the local CPU (gvcr.runs.run_click_slices_valid), one
+    result file per seed, on validation checkpoints copied from the volume (or, for the smoke
+    sample, trained by run_validation). `checkpoint` names one file directly, for a model stored
+    under another name; it needs `variant` to give that model's settings and exactly one seed."""
+    from gvcr.modal_app import VOLUME
+    from gvcr.runs import run_click_slices_valid, tower_checkpoint_name
+
+    cfg = load_config(config, smoke=smoke, overrides=variant_overrides(variant))
+    p = Paths.from_config(cfg)
+    seeds = seeds if seeds is not None else list(cfg["two_tower"]["seeds"])
+    if checkpoint is not None and len(seeds) != 1:
+        raise ValueError("a checkpoint file is one model: give its one seed")
+    files = {
+        seed: checkpoint or p.data / "checkpoints" / tower_checkpoint_name(cfg, seed)
+        for seed in seeds
+    }
+    missing = [f for f in files.values() if not f.exists()]
+    if missing:
+        commands = "\n".join(
+            f"    uv run modal volume get {VOLUME} /checkpoints/{f.name} {f}" for f in missing
+        )
+        raise FileNotFoundError(
+            f"checkpoints missing; copy them from the volume first:\n{commands}\n"
+            "A model trained before checkpoints were named by their training settings is stored "
+            "under the `checkpoint` name in its result file: pass that file as the checkpoint."
+        )
+    paths = []
+    for seed, ckpt in files.items():
+        out = run_click_slices_valid(cfg, ckpt, seed)
+        name = f"click_slices-{out['config_hash']}-seed{seed}.json"
+        paths.append(write_result(p.results / "valid" / name, out))
+    return paths

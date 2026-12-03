@@ -584,6 +584,76 @@ def run_ann_valid(cfg: dict, checkpoint: Path) -> dict:
     }
 
 
+# ---- Click recall by kind of target (docs/design.md, section 4.6) ----
+
+
+def click_slices_key(cfg: dict) -> str:
+    """Key shared by the seeds of one model configuration: the sample, k and the trained model."""
+    return config_hash("click_slices", cfg["click_slices"], cfg["eval"], tower_train_key(cfg))
+
+
+CLICK_SLICES_CPU_CHUNK = 128  # queries scored against the full catalogue at once on the CPU
+
+
+def run_click_slices_valid(cfg: dict, checkpoint: Path, seed: int, device: str = "cpu") -> dict:
+    """Click-protocol Recall@k of one validation model on a seeded sample of validation
+    sessions, exact search, split by whether the target is already among the session's clicks
+    (gvcr.click_slices). The sample is drawn like the HNSW comparison's."""
+    import numpy as np
+
+    from gvcr.click_protocol import click_targets, score_click_predictions
+    from gvcr.click_slices import slice_click_predictions
+    from gvcr.sequences import Sequences, predictions_frame
+    from gvcr.tower_eval import top_k_targets
+
+    if "full_train" in checkpoint.name:  # tower_checkpoint_name: trained on all four weeks
+        raise ValueError(f"{checkpoint.name} was trained on the validation week too")
+    sc, tc, k = cfg["click_slices"], cfg["two_tower"], int(cfg["eval"]["k"])
+    model = load_tower(cfg, checkpoint, seed)
+    eval_seq = tower_sequences(cfg, "valid_eval")
+    n = min(int(sc["sample_sessions"]), len(eval_seq))
+    rows = np.sort(np.random.default_rng(int(sc["seed"])).choice(len(eval_seq), n, replace=False))
+    sample = Sequences(
+        eval_seq.sessions[rows], eval_seq.items[rows], eval_seq.ts[rows], eval_seq.lengths[rows]
+    )
+    events = (
+        _sequence_events(cfg, "valid_eval")
+        .filter(pl.col("session").is_in(pl.Series(sample.sessions).implode()))
+        .collect()
+    )
+    targets = click_targets(events, int(tc["window"]))
+
+    t = time.time()
+    chunk = CLICK_SLICES_CPU_CHUNK if device == "cpu" else int(tc["eval_query_chunk"])
+    sessions, ts, top = top_k_targets(model, sample, k, device=device, query_chunk=chunk)
+    seconds = time.time() - t
+    if targets.height != len(top):
+        raise RuntimeError("click targets and sample sequences disagree")
+    predictions = predictions_frame(sessions, ts, top)
+    plain = score_click_predictions(targets, predictions, k)
+    slices = slice_click_predictions(targets, predictions, k)
+    if abs(slices["by_kind"]["all"]["recall"] - plain["recall"]) > 1e-12:
+        raise RuntimeError("the recall over all kinds is not the click-protocol recall")
+    return {
+        "experiment": "click_slices",
+        "split": "valid",
+        "protocol": "organizers' click-only Recall@20 by kind of target (docs/design.md, 4.6)",
+        "config_hash": click_slices_key(cfg),
+        "config": {"click_slices": sc, "split": cfg["split"], "eval": cfg["eval"], "two_tower": tc},
+        "checkpoint": checkpoint.name,
+        "code_digest": code_digest(
+            "data", "click_protocol", "click_slices", "sequences", "tower_eval", "two_tower"
+        ),
+        "data_stats_digest": file_digest(Paths.from_config(cfg).stats),
+        "sample_sessions": n,
+        "sample_targets": targets.height,
+        "seconds_exact": round(seconds, 1),
+        "click_protocol": plain,
+        "slices": slices,
+        **provenance(cfg, seed=seed),
+    }
+
+
 # ---- Two-tower as a candidate source for the GBDT (docs/design.md, section 6.3b) ----
 
 TOWER_TOPK = 40  # items stored per session; gbdt.n_tower takes the first n of them

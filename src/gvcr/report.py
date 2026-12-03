@@ -146,6 +146,57 @@ def ann_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
     return pl.DataFrame(rows).sort("ef_search") if rows else pl.DataFrame()
 
 
+SLICE_KINDS = ["all", "repeat", "last", "earlier", "new"]  # row order (gvcr.click_slices)
+
+
+def click_slices_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
+    """Click recall by kind of target (docs/design.md, 4.6): one row per model configuration and
+    kind, mean and spread of the model's Recall@20 over its seeds (sd is null for one seed), next
+    to the two reference lists. `history` does not depend on the model."""
+    rows = []
+    for r in load_results(results_dir, "valid", include_dirty):
+        if r.get("experiment") != "click_slices":
+            continue
+        tc = r["config"]["two_tower"]
+        for kind in SLICE_KINDS:
+            m = r["slices"]["by_kind"][kind]
+            rows.append(
+                {
+                    "logq": tc["logq"],
+                    "n_uniform": tc["n_uniform"],
+                    "config": r["config_hash"],
+                    "kind": kind,
+                    "seed": r["seed"],
+                    "share": m["share"],
+                    "recall": m["recall"],
+                    "history": m["recall_history"],
+                    "history_then_model": m["recall_history_then_model"],
+                    "targets": m["targets"],
+                    "commit": r["commit"],
+                }
+            )
+    if not rows:
+        return pl.DataFrame()
+    order = {kind: i for i, kind in enumerate(SLICE_KINDS)}
+    return (
+        pl.DataFrame(rows)
+        .group_by("logq", "n_uniform", "config", "kind")
+        .agg(
+            seeds=pl.col("seed").n_unique(),
+            share=pl.col("share").mean(),
+            recall_mean=pl.col("recall").mean(),
+            recall_sd=pl.col("recall").std(),
+            history=pl.col("history").mean(),
+            history_then_model=pl.col("history_then_model").mean(),
+            targets=pl.col("targets").first(),
+            commits=pl.col("commit").unique().sort().str.join(" "),
+        )
+        .with_columns(_o=pl.col("kind").replace_strict(order))
+        .sort(["seeds", "n_uniform", "logq", "config", "_o"], descending=[True, *[False] * 4])
+        .drop("_o")
+    )
+
+
 def to_markdown(table: pl.DataFrame) -> str:
     if table.is_empty():
         return "*(no results yet)*"
@@ -381,6 +432,7 @@ def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]
     return {
         "m1": results_table(results, include_dirty=include_dirty),
         "m1-click": click_protocol_table(results, include_dirty),
+        "m1-slices": click_slices_table(results, include_dirty),
         "m1-delay": delay_table(results, frozen, include_dirty),
         "m1-ann": ann_table(results, include_dirty),
         "m1-test": test_week_table(results, include_dirty),

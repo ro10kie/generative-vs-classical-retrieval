@@ -31,6 +31,9 @@ sample_sessions = 300
 latency_queries = 100
 ef_search = [16, 64]
 
+[click_slices]
+sample_sessions = 300
+
 [serving]
 parity_sessions = 100
 requests = 500

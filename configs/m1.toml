@@ -94,6 +94,10 @@ seed = 0
 threads = 0                       # 0: all cores
 model_seed = 0                    # which seed's validation model is indexed
 
+[click_slices]                    # gvcr.click_slices; docs/design.md, section 4.6
+sample_sessions = 20000           # validation sessions whose targets are scored (random, seeded)
+seed = 0                          # with 20000 sessions: the same sample as [ann]
+
 [serving]                         # the C++ online path (serving/); docs/design.md, section 6.4
 model_data = "valid_train"        # which two-tower model is served: valid_train or full_train
 model_seed = 0
