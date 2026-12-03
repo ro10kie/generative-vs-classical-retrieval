@@ -132,7 +132,7 @@ def test_summarize_records_the_build_requests_and_tcp_counters(tmp_path):
         summarize(cfg, _raw_run(tmp_path / "nobuild", build="commit: unknown\n"), "y")
 
 
-def _campaign_result(results, label, rates, requests=None):
+def _campaign_result(results, label, rates, requests=None, calibration=(2.0, 2.1)):
     """A minimal summarize() output: {offered rate: (achieved, p99 ms)}."""
     import json
 
@@ -144,6 +144,7 @@ def _campaign_result(results, label, rates, requests=None):
             "non_2xx": 0,
             "socket_errors": 0,
             "tcp": {"TcpExt.ListenOverflows": 0},
+            "calibration_mean_ms": list(calibration),
         }
         for rate, (achieved, p99) in rates.items()
     }
@@ -158,6 +159,8 @@ def _campaign_result(results, label, rates, requests=None):
 
 
 def test_serving_target_applies_the_rules_of_the_protocol(tmp_path):
+    import polars as pl
+
     from gvcr.report import serving_table, serving_target
 
     for k in (1, 2, 3):
@@ -166,7 +169,12 @@ def test_serving_target_applies_the_rules_of_the_protocol(tmp_path):
         # optimised: within 10 ms at 6,000; p99 3 ms at 4,000
         _campaign_result(tmp_path, f"click-opt-r{k}", {4000: (4000, 3), 6000: (6000, 6 + k / 10)})
         # without the row-by-row path: ranges overlap with opt at 6,000
-        _campaign_result(tmp_path, f"click-opt-g1-r{k}", {4000: (4000, 3.5), 6000: (6000, 6.2)})
+        _campaign_result(
+            tmp_path,
+            f"click-opt-g1-r{k}",
+            {4000: (4000, 3.5), 6000: (6000, 6.2)},
+            calibration=(2.0, 5.0) if k == 1 else (2.0, 2.1),  # one thread out of step
+        )
     _campaign_result(tmp_path / "other", "smoke", {4000: (4000, 1.0)})  # not a campaign label
     assert (
         serving_table(tmp_path / "other").is_empty()
@@ -177,6 +185,11 @@ def test_serving_target_applies_the_rules_of_the_protocol(tmp_path):
     assert table.height == 6 and set(table["rounds"]) == {3}
     base4000 = table.filter((table["config"] == "base") & (table["offered"] == 4000))
     assert base4000["p99_ms"].item() == "10.0 (9.0-11.0)" and base4000["within_10ms"].item() == "no"
+    assert table.group_by("config").agg(pl.col("lockstep_runs").sum()).sort("config").rows() == [
+        ("base", 0),
+        ("opt", 0),
+        ("opt-g1", 2),  # round 1, at both rates
+    ]
 
     t = {r["check"]: r for r in serving_target(tmp_path).to_dicts()}
     target = t["target"]

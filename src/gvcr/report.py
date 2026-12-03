@@ -191,6 +191,9 @@ def test_week_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFr
 # The load-test comparison (docs/design.md, 6.4-g).
 SLO_P99_MS = 10.0  # capacity: the highest rate whose p99 stays within this in every round
 SUSTAINED = 0.99  # a rate is sustained when the achieved rate is at least this share of it
+# A flag, not a filter: wrk2 threads whose calibration means differ by more than this factor
+# mean one thread started out of step (the unpatched wrk2's lockstep start, 6.4-g).
+LOCKSTEP_RATIO = 1.5
 SERVING_BASE, SERVING_OPT, SERVING_OPT_NO_GEMV = "base", "opt", "opt-g1"
 
 
@@ -209,6 +212,7 @@ def serving_runs(results_dir: Path) -> pl.DataFrame:
             )
         for rate, v in r["by_offered_rate"].items():
             lat = v["latency_ms"]
+            cal = v.get("calibration_mean_ms") or []  # absent in files parsed before it was read
             rows.append(
                 {
                     "workload": m["workload"],
@@ -222,6 +226,7 @@ def serving_runs(results_dir: Path) -> pl.DataFrame:
                     "p99_9": lat["p99.9"],
                     "overflows": v["tcp"]["TcpExt.ListenOverflows"],
                     "errors": v["non_2xx"] + v["socket_errors"],
+                    "lockstep": len(cal) >= 2 and max(cal) > LOCKSTEP_RATIO * min(cal),
                 }
             )
     return pl.DataFrame(rows)
@@ -244,6 +249,7 @@ def _by_rate(runs: pl.DataFrame) -> pl.DataFrame:
             pl.col("sustained").all().alias("sustained"),
             (pl.col("sustained") & (pl.col("p99") <= SLO_P99_MS)).all().alias("within_slo"),
             (pl.col("overflows") > 0).sum().alias("overflow_runs"),
+            pl.col("lockstep").sum().alias("lockstep_runs"),
             pl.col("errors").sum().alias("errors"),
         )
         .sort("workload", "config", "offered")
@@ -280,6 +286,7 @@ def serving_table(results_dir: Path) -> pl.DataFrame:
         .otherwise(pl.lit("no"))
         .alias("within_10ms"),
         "overflow_runs",
+        "lockstep_runs",
         "errors",
     )
 
