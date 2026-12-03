@@ -107,20 +107,66 @@ products. Workloads: `click`, one request after every click of the validation we
 session's clicks so far (as live traffic arrives; the main workload); `session`, one request per
 session where its visible part ends. Latency in ms, the median of the three rounds with the
 range; `within_10ms`: at least 99% of the offered rate achieved with p99 at most 10 ms in every
-round; `overflow_runs`: runs in which the kernel dropped connection attempts.
+round; `overflow_runs`: runs in which the kernel dropped connection attempts; `lockstep_runs`:
+runs whose two wrk2 threads' calibration means differ more than 1.5-fold, the mark of a thread
+started out of step (the unpatched wrk2's fault that spoilt a first campaign: `docs/design.md`,
+6.4-g; WORKLOG, 2026-12-03). Measured 2026-12-03; the hardware, the build and the inputs of
+each run are in `results/m1/serving/`.
 
 <!-- results:m1-serving:start -->
-*(no results yet)*
+| workload | config | commit | offered | rounds | achieved | p50_ms | p99_ms | p99.9_ms | within_10ms | overflow_runs | lockstep_runs | errors |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| click | base | bbab2e4 | 2000 | 3 | 1999 | 2.09 | 7.13 (7.07-7.35) | 9.6 | yes | 0 | 0 | 0 |
+| click | base | bbab2e4 | 3000 | 3 | 2998 | 2.62 | 9.7 (9.64-9.76) | 12.4 | yes | 0 | 0 | 0 |
+| click | base | bbab2e4 | 4000 | 3 | 3997 | 3.43 | 13.45 (13.32-13.54) | 17.4 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 5000 | 3 | 4994 | 17.71 | 91.14 (86.59-104.83) | 134.8 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 6000 | 3 | 5073 | 5370.0 | 9420.0 (9370.0-9500.0) | 9950.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 7000 | 3 | 5071 | 9620.0 | 16450.0 (16430.0-16490.0) | 16960.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 8000 | 3 | 5064 | 12830.0 | 21840.0 (21730.0-21860.0) | 22280.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 9000 | 3 | 5066 | 15290.0 | 25970.0 (25770.0-26000.0) | 26460.0 | no | 0 | 0 | 0 |
+| click | opt | db55b61 | 2000 | 3 | 1999 | 1.78 | 3.47 (3.39-3.48) | 4.1 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 3000 | 3 | 2998 | 1.88 | 3.91 (3.88-3.95) | 4.7 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 4000 | 3 | 3997 | 2.08 | 4.3 (4.21-4.33) | 5.2 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 5000 | 3 | 4996 | 2.28 | 4.96 (4.93-4.97) | 6.2 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 6000 | 3 | 5995 | 2.49 | 5.59 (5.56-5.66) | 7.3 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 7000 | 3 | 6994 | 2.84 | 6.72 (6.59-6.75) | 8.8 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 8000 | 3 | 7993 | 3.43 | 8.3 (8.1-8.32) | 10.6 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 9000 | 3 | 8991 | 8.36 | 39.36 (27.09-40.83) | 58.7 | no | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 2000 | 3 | 1999 | 1.86 | 4.05 (4.01-4.1) | 5.1 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 3000 | 3 | 2998 | 2.08 | 4.75 (4.72-4.82) | 5.8 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 4000 | 3 | 3997 | 2.27 | 5.21 (5.19-5.32) | 6.5 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 5000 | 3 | 4996 | 2.63 | 6.26 (6.24-6.26) | 7.8 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 6000 | 3 | 5995 | 2.98 | 7.32 (7.2-7.34) | 9.3 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 7000 | 3 | 6994 | 3.67 | 9.02 (8.99-9.1) | 11.5 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 8000 | 3 | 7993 | 6.59 | 21.14 (18.67-21.39) | 31.0 | no | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 9000 | 3 | 8364 | 2490.0 | 4420.0 (4170.0-4520.0) | 4750.0 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 6000 | 3 | 6000 | 2.41 | 6.19 (6.12-6.25) | 9.5 | yes | 0 | 0 | 0 |
+| session | base | bbab2e4 | 8000 | 3 | 7999 | 3.28 | 9.22 (9.12-9.27) | 13.2 | yes | 0 | 0 | 0 |
+| session | base | bbab2e4 | 9000 | 3 | 8999 | 5.13 | 21.1 (20.72-25.65) | 33.3 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 10000 | 3 | 9392 | 2130.0 | 3890.0 (3850.0-4490.0) | 4250.0 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 11000 | 3 | 9363 | 5180.0 | 9030.0 (8770.0-9110.0) | 9390.0 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 12000 | 3 | 9329 | 7770.0 | 13300.0 (12890.0-13510.0) | 13620.0 | no | 0 | 0 | 0 |
+| session | opt | db55b61 | 6000 | 3 | 6000 | 1.91 | 4.17 (4.1-4.28) | 5.2 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 8000 | 3 | 8000 | 2.22 | 4.97 (4.88-5.09) | 6.2 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 9000 | 3 | 9000 | 2.38 | 5.44 (5.44-5.48) | 6.9 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 10000 | 3 | 10000 | 2.62 | 6.22 (6.18-6.26) | 8.2 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 11000 | 3 | 11000 | 3.01 | 7.25 (6.91-7.28) | 9.4 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 12000 | 3 | 11999 | 4.14 | 14.5 (13.5-18.56) | 22.1 | no | 0 | 0 | 0 |
 <!-- results:m1-serving:end -->
 
 The checks fixed before the measurements (`docs/design.md`, 6.4-g), `b` against `a`: capacity at
 10 ms (the highest rate within 10 ms in every round) and median p99 at one rate. `target`:
 checkpoint 4's target, met if `opt` doubles the capacity or halves p99 at the highest rate `base`
-sustains (9,000/s on the session workload). `row-by-row path`: kept only if it lowers p99 by more
+sustains (9,000/s on the session workload, a comparison: the target is judged on `click`).
+`row-by-row path`: kept only if it lowers p99 by more
 than the rounds' range at the two highest rates both builds sustain.
 
 <!-- results:m1-serving-target:start -->
-*(no results yet)*
+| workload | check | a | b | capacity_10ms_a | capacity_10ms_b | capacity_ratio | p99_rate | p99_a_ms | p99_b_ms | p99_ratio | met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| click | target | base | opt | 3000 | 8000 | 2.6700 | 5000 | 91.1400 | 4.9600 | 0.0500 | True |
+| click | row-by-row path | opt-g1 | opt | 7000 | 8000 | 1.1400 | 8000 | 21.1400 | 8.3000 | 0.3900 | True |
+| session | target | base | opt | 8000 | 11000 | 1.3800 | 9000 | 21.1000 | 5.4400 | 0.2600 | True |
 <!-- results:m1-serving-target:end -->
 
 ## How results are verified
