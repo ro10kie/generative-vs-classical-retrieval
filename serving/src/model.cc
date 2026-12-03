@@ -90,7 +90,7 @@ RowMatrix Model::session_vectors(const std::vector<std::span<const int64_t>>& se
   for (int64_t t = 0; t < steps; ++t) {
     for (int64_t r = 0; r < active_at[t]; ++r) {
       const int64_t aid = clipped(order[r])[t];
-      if (aid < 0 || aid + 1 >= n_items_) throw std::out_of_range("aid out of range");
+      if (aid < 0 || aid >= n_items_ - 1) throw std::out_of_range("aid out of range");
       x.row(offset[t] + r) = embedding_.row(aid + 1);
     }
   }
