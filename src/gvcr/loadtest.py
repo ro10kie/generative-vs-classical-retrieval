@@ -106,7 +106,7 @@ def parse_wrk2(text: str) -> dict:
         if m is None:
             raise ValueError(f"no {pct}% line in wrk2 output")
         out["latency_ms"][f"p{pct.rstrip('0').rstrip('.')}"] = _ms(*m.groups())
-    # Each wrk2 thread's mean latency over its first 10 s. Threads that differ several-fold mean
+    # Each wrk2 thread's mean latency over its first 10 s. Threads 1.5 or more times apart mean
     # one of them started out of step with its schedule (docs/design.md, 6.4-g).
     out["calibration_mean_ms"] = [
         _ms(*m) for m in re.findall(r"Thread calibration: mean lat\.: ([\d.]+)(us|ms|s|m),", text)
