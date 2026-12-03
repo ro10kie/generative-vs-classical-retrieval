@@ -1,7 +1,7 @@
 // HTTP front end of the online retrieval path (docs/design.md, 6.4).
 //
 //   serve --model data/serving/<export> [--port 8080] [--threads 8] [--max-batch 32]
-//         [--max-wait-us 200] [--batch-workers 1] [--ef <manifest ef_search>]
+//         [--max-wait-us 200] [--batch-workers 1] [--ef <manifest ef_search>] [--tcp-nodelay 1]
 //
 //   POST /recommend  {"clicks": [aid, ...]}  (oldest first)  ->  {"items": [aid x k]}
 //   GET  /health     -> "ok"
@@ -43,6 +43,12 @@ int main(int argc, char** argv) {
   httplib::Server server;
   const int threads = opt.integer("threads", 8);
   server.new_task_queue = [threads] { return new httplib::ThreadPool(threads); };
+  // cpp-httplib leaves Nagle's algorithm on and writes a response in more than one send(); the
+  // later part then waits for the client's ACK of the first, which a delayed-ACK client holds
+  // for up to 40 ms. TCP_NODELAY (Nagle off) by default here; --tcp-nodelay 0 restores the
+  // library's behaviour.
+  const bool nodelay = opt.integer("tcp-nodelay", 1) != 0;
+  server.set_tcp_nodelay(nodelay);
 
   server.Get("/health", [](const httplib::Request&, httplib::Response& res) {
     res.set_content("ok", "text/plain");
@@ -75,9 +81,9 @@ int main(int argc, char** argv) {
   const std::string host = opt.str("host", "0.0.0.0");
   const int port = opt.integer("port", 8080);
   std::printf("loaded %s in %.1f s (ef %d); http threads %d, max batch %d, max wait %d us, "
-              "batch workers %d; listening on %s:%d\n",
+              "batch workers %d, tcp nodelay %d; listening on %s:%d\n",
               manifest.at("checkpoint").get<std::string>().c_str(), load_s, ef, threads,
-              bo.max_batch, bo.max_wait_us, bo.workers, host.c_str(), port);
+              bo.max_batch, bo.max_wait_us, bo.workers, nodelay ? 1 : 0, host.c_str(), port);
   std::fflush(stdout);
   return server.listen(host, port) ? 0 : 1;
 }
