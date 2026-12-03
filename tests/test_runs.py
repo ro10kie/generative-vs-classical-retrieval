@@ -382,7 +382,7 @@ def _tiny_serving_export(cfg, tmp_path):
     }
     cfg = _merge(cfg, small)
     run_two_tower_valid(cfg, 0, "cpu", tmp_path / "ckpt")
-    return export_serving(cfg, tmp_path / "ckpt")
+    return cfg, export_serving(cfg, tmp_path / "ckpt")
 
 
 @needs_serving_bin
@@ -390,7 +390,7 @@ def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
     import os
     import subprocess
 
-    out = _tiny_serving_export(cfg, tmp_path)
+    _, out = _tiny_serving_export(cfg, tmp_path)
     check = Path(os.environ["SERVING_BIN"]) / "parity_check"
     # GRU state products as matrix products at every step, and as row-by-row vector products
     for gemv_rows in ("1", "1000"):
@@ -405,6 +405,27 @@ def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
         assert summary["sessions"] == 50 and summary["identical_ann_lists"] == 1.0
 
 
+def test_make_requests_writes_click_and_session_weighted_files(cfg):
+    from gvcr.loadtest import make_requests
+    from gvcr.paths import Paths
+
+    window = int(cfg["two_tower"]["window"])
+    files = {w: make_requests(cfg, w) for w in ("click", "session")}
+    reqs = {
+        w: [json.loads(x)["clicks"] for x in f.read_text().splitlines()] for w, f in files.items()
+    }
+    assert files["click"].name == "requests-click.jsonl"
+    assert all(1 <= len(c) <= window for c in reqs["click"] + reqs["session"])
+    clicks = (
+        pl.scan_parquet(Paths.from_config(cfg).valid / "valid_full.parquet")
+        .filter(pl.col("type") == 0)
+        .select(pl.len())
+        .collect()
+        .item()
+    )
+    assert len(reqs["click"]) == min(clicks, int(cfg["serving"]["requests"]))
+
+
 def _thread_count(pid):
     import subprocess
 
@@ -415,48 +436,128 @@ def _thread_count(pid):
     return len(ps.stdout.strip().splitlines()) - 1  # one line per thread after the header
 
 
+class _Serve:
+    """A `serve` process on a free local port, stopped on exit."""
+
+    def __init__(self, out, *extra):
+        import os
+        import socket
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.cmd = [str(Path(os.environ["SERVING_BIN"]) / "serve"), "--model", str(out)]
+        self.cmd += ["--host", "127.0.0.1", "--port", str(self.port), *extra]
+
+    def __enter__(self):
+        import subprocess
+        import time
+        import urllib.request
+
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"{self.url}/health", timeout=1)
+                return self
+            except OSError:
+                assert self.proc.poll() is None, "serve exited"
+                time.sleep(0.1)
+        raise TimeoutError("serve did not start")
+
+    def __exit__(self, *exc):
+        self.proc.terminate()
+        self.proc.wait(timeout=10)
+
+    def post(self, body: bytes) -> tuple[int, dict]:
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request(f"{self.url}/recommend", data=body, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+
+    def recommend(self, clicks) -> list[int]:
+        status, answer = self.post(json.dumps({"clicks": clicks}).encode())
+        assert status == 200, (status, clicks)
+        return answer["items"]
+
+
 @needs_serving_bin
 def test_cpp_batch_workers_survive_concurrent_requests(cfg, tmp_path):
     # Several idle batch workers wake for the same queued requests; the ones that find the queue
-    # already taken must wait again, not exit (an empty batch used to stop a worker).
-    import os
-    import socket
-    import subprocess
+    # already taken must wait again, not exit (an empty batch used to stop a worker). Every
+    # answer must still be the offline model's list.
     import time
-    import urllib.request
     from concurrent.futures import ThreadPoolExecutor
 
-    out = _tiny_serving_export(cfg, tmp_path)
-    aids = [json.loads(line)["clicks"] for line in (out / "parity.jsonl").read_text().splitlines()]
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    serve = Path(os.environ["SERVING_BIN"]) / "serve"
-    args = ["--model", str(out), "--host", "127.0.0.1", "--port", str(port), "--threads", "16"]
-    args += ["--batch-workers", "4", "--max-wait-us", "5000"]
-    server = subprocess.Popen([str(serve), *args], stdout=subprocess.DEVNULL)
-    try:
-        url = f"http://127.0.0.1:{port}"
-        for _ in range(100):
-            try:
-                urllib.request.urlopen(f"{url}/health", timeout=1)
-                break
-            except OSError:
-                time.sleep(0.1)
-        before = _thread_count(server.pid)
+    _, out = _tiny_serving_export(cfg, tmp_path)
+    rows = [json.loads(line) for line in (out / "parity.jsonl").read_text().splitlines()]
+    extra = ["--threads", "16", "--batch-workers", "4", "--max-wait-us", "5000"]
+    with _Serve(out, *extra) as srv, ThreadPoolExecutor(16) as pool:
+        before = _thread_count(srv.proc.pid)
+        for _ in range(5):  # bursts with the workers idle in between
+            results = list(pool.map(srv.recommend, [r["clicks"] for r in rows]))
+            assert results == [r["ann"] for r in rows]
+            time.sleep(0.05)
+        assert _thread_count(srv.proc.pid) == before
 
-        def recommend(clicks):
-            body = json.dumps({"clicks": clicks}).encode()
-            req = urllib.request.Request(f"{url}/recommend", data=body, method="POST")
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return json.loads(resp.read())["items"]
 
-        with ThreadPoolExecutor(16) as pool:
-            for _ in range(5):  # bursts with the workers idle in between
-                results = list(pool.map(recommend, aids))
-                assert all(len(items) == 20 for items in results)
-                time.sleep(0.05)
-        assert _thread_count(server.pid) == before
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
+@needs_serving_bin
+def test_cpp_service_handles_long_and_empty_sessions_and_rejects_bad_input(cfg, tmp_path):
+    import torch
+
+    from gvcr.runs import load_tower, tower_checkpoint_name
+
+    small, out = _tiny_serving_export(cfg, tmp_path)
+    manifest = json.loads((out / "manifest.json").read_text())
+    window, n_items, k = manifest["window"], manifest["n_items"], manifest["k"]
+    clicks = json.loads((out / "parity.jsonl").read_text().splitlines()[0])["clicks"]
+    sc = small["serving"]
+    seed = int(sc["model_seed"])
+    name = tower_checkpoint_name(small, seed, sc["model_data"])
+    model = load_tower(small, tmp_path / "ckpt" / name, seed)
+    with torch.no_grad():
+        scores = model.item_vectors() @ model.empty_session()
+    scores[0] = float("-inf")  # padding slot
+    empty_expected = (scores.topk(k).indices - 1).tolist()
+
+    with _Serve(out) as srv:
+        long = (clicks * (window // len(clicks) + 2))[: window + 9]
+        assert srv.recommend(long) == srv.recommend(long[-window:])  # only the last `window`
+        assert srv.recommend([]) == empty_expected  # the empty-session vector, as offline
+        bad = [
+            b"not json",
+            b"{}",
+            b'{"clicks": 3}',
+            b'{"clicks": ["1"]}',
+            b'{"clicks": [1.5]}',  # would be read as aid 1
+            b'{"clicks": [-1]}',
+            json.dumps({"clicks": [n_items - 1]}).encode(),  # slot n_items is past the end
+            b'{"clicks": [9223372036854775807]}',  # aid + 1 overflows
+            b'{"clicks": [18446744073709551615]}',  # above INT64_MAX
+        ]
+        for body in bad:
+            assert srv.post(body)[0] == 400, body
+        assert srv.post(json.dumps({"clicks": [0] * 30000}).encode())[0] == 413  # over 64 KiB
+        assert srv.recommend([n_items - 2])  # the last item is served
+
+
+@needs_serving_bin
+def test_cpp_service_refuses_bad_options_and_a_taken_port(cfg, tmp_path):
+    import subprocess
+
+    _, out = _tiny_serving_export(cfg, tmp_path)
+    for extra in (["--batch-worker", "4"], ["--max-batch", "0"], ["--batch-workers", "0"]):
+        srv = _Serve(out, *extra)
+        done = subprocess.run(srv.cmd, check=False, capture_output=True, text=True, timeout=60)
+        assert done.returncode != 0, extra
+    with _Serve(out) as first:
+        second = _Serve(out)
+        second.cmd[second.cmd.index("--port") + 1] = str(first.port)
+        done = subprocess.run(second.cmd, check=False, capture_output=True, text=True, timeout=60)
+        assert done.returncode != 0 and "cannot listen" in done.stderr
+        assert first.recommend([0])  # the first server still answers

@@ -100,7 +100,8 @@ model_seed = 0
 ef_search = 64                    # HNSW search breadth (section 6.3 table)
 parity_sessions = 2000            # validation sessions in the offline/online parity fixture
 parity_seed = 0
-request_sessions = 100000          # validation sessions (visible clicks) replayed by the load test
+requests = 100000                 # requests in each load-test file (click- or session-weighted; 6.4-f)
+request_seed = 0
 
 [kaggle]
 competition = "otto-recommender-system"

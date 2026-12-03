@@ -1,8 +1,9 @@
-"""Load test of the C++ online path (serving/; docs/design.md, 6.4): the request file it replays,
-and the parsing of wrk2's raw output into a result file.
+"""Load test of the C++ online path (serving/; docs/design.md, 6.4): the request files it replays,
+and the parsing of a run's raw output into a result file.
 
-The test itself runs serving/loadtest/run.sh on the load-test machine; it keeps wrk2's raw output
-per rate and the machine description, which `summarize` turns into
+The test itself runs serving/loadtest/run.sh (or campaign.sh, which repeats it for several
+builds) on the load-test machine; it keeps wrk2's raw output per rate, the kernel's TCP counters
+around each rate, the build and the machine description, which `summarize` turns into
 results/m1/serving/loadtest-<label>.json.
 """
 
@@ -13,28 +14,77 @@ import re
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
+from gvcr.data import TYPE_CODES
 from gvcr.paths import Paths
 from gvcr.provenance import provenance, write_result
-from gvcr.runs import tower_sequences
+from gvcr.runs import _sequence_events, tower_sequences
 
 UNITS_MS = {"us": 1e-3, "ms": 1.0, "s": 1e3, "m": 6e4}
 PERCENTILES = ("50.000", "75.000", "90.000", "99.000", "99.900", "99.990", "100.000")
+WEIGHTINGS = ("click", "session")
+# Kernel TCP counters kept per rate (differences over the rate's run). The first two count
+# connection attempts the listen queue had no room for; their retries come about a second later.
+TCP_COUNTERS = (
+    "TcpExt.ListenOverflows",
+    "TcpExt.ListenDrops",
+    "TcpExt.TCPSynRetrans",
+    "TcpExt.TCPReqQFullDoCookies",
+    "Tcp.ActiveOpens",
+    "Tcp.RetransSegs",
+)
 
 
-def make_requests(cfg: dict) -> Path:
-    """Request bodies {"clicks": [aid, ...]} for a seeded sample of validation sessions, as far
-    as they are visible (the sessions the recommender serves), last `window` clicks, one per
-    line."""
-    sc = cfg["serving"]
+def click_requests(
+    events: pl.DataFrame | pl.LazyFrame, window: int, n: int, seed: int
+) -> list[np.ndarray]:
+    """Requests as live traffic sends them: one after every click, carrying the session's clicks
+    up to and including it (the last `window`), for `n` clicks drawn uniformly from all clicks,
+    in random order. A session with more clicks sends more requests, and its later requests
+    carry more context."""
+    clicks = (
+        events.lazy()
+        .filter(pl.col("type") == TYPE_CODES["clicks"])
+        .sort("session", "pos")
+        .select("session", "aid")
+        .collect()
+    )
+    aids = clicks["aid"].to_numpy().astype(np.int64)
+    session = clicks["session"].to_numpy()
+    first = np.ones(len(session), dtype=bool)
+    first[1:] = session[1:] != session[:-1]
+    start = np.maximum.accumulate(np.where(first, np.arange(len(session)), 0))  # session's 1st row
+    rows = np.random.default_rng(seed).choice(len(aids), min(n, len(aids)), replace=False)
+    return [aids[max(start[i], i - window + 1) : i + 1] for i in rows]
+
+
+def session_requests(cfg: dict, n: int, seed: int) -> list[np.ndarray]:
+    """One request per sampled validation session at the point where its visible part ends (the
+    competition's cut), carrying its last `window` clicks."""
     seq = tower_sequences(cfg, "valid_visible")
-    n = min(int(sc["request_sessions"]), len(seq))
-    rows = np.random.default_rng(int(sc["parity_seed"])).choice(len(seq), n, replace=False)
-    path = Paths.from_config(cfg).data / "serving" / "requests.jsonl"
+    rows = np.random.default_rng(seed).choice(len(seq), min(n, len(seq)), replace=False)
+    return [seq.items[i, : seq.lengths[i]].astype(np.int64) - 1 for i in rows]
+
+
+def make_requests(cfg: dict, weighting: str = "click") -> Path:
+    """Request bodies {"clicks": [aid, ...]}, one per line, from the validation week:
+    data/serving/requests-<weighting>.jsonl. `click` (one request per click, as live traffic) is
+    the main load-test workload; `session` (one per session) the comparison
+    (docs/design.md, 6.4-f)."""
+    if weighting not in WEIGHTINGS:
+        raise ValueError(f"weighting must be one of {WEIGHTINGS}")
+    sc = cfg["serving"]
+    n, seed = int(sc["requests"]), int(sc["request_seed"])
+    if weighting == "click":
+        window = int(cfg["two_tower"]["window"])
+        requests = click_requests(_sequence_events(cfg, "valid_eval"), window, n, seed)
+    else:
+        requests = session_requests(cfg, n, seed)
+    path = Paths.from_config(cfg).data / "serving" / f"requests-{weighting}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as f:
-        for i in rows:
-            clicks = seq.items[i, : seq.lengths[i]].astype(np.int64) - 1
+        for clicks in requests:
             f.write(json.dumps({"clicks": clicks.tolist()}) + "\n")
     return path
 
@@ -64,21 +114,71 @@ def parse_wrk2(text: str) -> dict:
     return out
 
 
+def parse_proc_net(text: str) -> dict[str, int]:
+    """Counters from /proc/net/netstat and /proc/net/snmp: each section is a line of names and a
+    line of values with the same prefix ("TcpExt: ListenOverflows ..."). Keys are
+    "<prefix>.<name>"."""
+    lines = [line.split() for line in text.splitlines() if line.strip()]
+    out: dict[str, int] = {}
+    i = 0
+    while i + 1 < len(lines):
+        names, values = lines[i], lines[i + 1]
+        if (
+            names[0] == values[0]
+            and len(names) == len(values)
+            and not names[1].lstrip("-").isdigit()
+        ):
+            prefix = names[0].rstrip(":")
+            out.update({f"{prefix}.{k}": int(v) for k, v in zip(names[1:], values[1:])})
+            i += 2
+        else:
+            i += 1
+    return out
+
+
+def tcp_deltas(before: str, after: str) -> dict[str, int]:
+    b, a = parse_proc_net(before), parse_proc_net(after)
+    return {k: a[k] - b[k] for k in TCP_COUNTERS}
+
+
+def parse_fields(text: str) -> dict[str, str]:
+    """`key: value` lines (build.txt, the head of machine.txt)."""
+    return {
+        k.strip(): v.strip()
+        for k, v in (line.split(":", 1) for line in text.splitlines() if ":" in line)
+    }
+
+
 def summarize(cfg: dict, raw_dir: Path, label: str) -> Path:
-    """Result file from a run.sh output folder: one entry per offered rate."""
+    """Result file from a run.sh output folder: one entry per offered rate, with the kernel's
+    TCP counters over that rate; the build the server came from (commit, -march=native or not,
+    compiler) and the run's inputs (SHA-256 of serve, the model's manifest and index, and the
+    request file). The git state recorded under `summarized_by` is that of the parsing code."""
     rates = {}
     for f in sorted(raw_dir.glob("rate-*.txt"), key=lambda f: int(f.stem.split("-")[1])):
-        rates[f.stem.split("-")[1]] = parse_wrk2(f.read_text())
+        rate = f.stem.split("-")[1]
+        rates[rate] = parse_wrk2(f.read_text())
+        before, after = raw_dir / f"tcp-{rate}-before.txt", raw_dir / f"tcp-{rate}-after.txt"
+        rates[rate]["offered_per_s"] = float(rate)
+        rates[rate]["tcp"] = tcp_deltas(before.read_text(), after.read_text())
+    if not rates:
+        raise ValueError(f"no rate-*.txt in {raw_dir}")
     machine = (raw_dir / "machine.txt").read_text()
+    build = parse_fields((raw_dir / "build.txt").read_text())
+    if build.get("commit", "unknown") == "unknown":
+        raise ValueError("build.txt names no commit: build the image with --build-arg GIT_COMMIT")
+    head = parse_fields(machine.split("Architecture:", 1)[0])
     model = re.search(r"^Model name:\s+(.+)$", machine, re.MULTILINE)
     result = {
         "experiment": "serving_loadtest",
         "label": label,
+        "build": build,  # the server's code: the commit the image was built from
+        "run": head,  # date, hashes of serve, the model and the requests, serve and wrk2 options
         "cpu": model.group(1).strip() if model else None,
         "machine": machine,
         "serve_log": (raw_dir / "serve.log").read_text(),
         "by_offered_rate": rates,
-        **provenance(cfg, seed=None),
+        "summarized_by": provenance(cfg, seed=None),  # the code that parsed the raw output
     }
     return write_result(
         Paths.from_config(cfg).results / "serving" / f"loadtest-{label}.json", result
