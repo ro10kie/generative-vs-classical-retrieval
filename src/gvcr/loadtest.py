@@ -95,7 +95,8 @@ def _ms(value: str, unit: str) -> float:
 
 def parse_wrk2(text: str) -> dict:
     """Latency percentiles (ms, from the HdrHistogram of recorded latency, which wrk2 corrects
-    for coordinated omission), achieved throughput and errors from one wrk2 --latency run."""
+    for coordinated omission), achieved throughput, errors and each thread's calibration mean
+    from one wrk2 --latency run."""
     out: dict = {"latency_ms": {}}
     section = text.split("Latency Distribution (HdrHistogram - Recorded Latency)", 1)
     if len(section) != 2:
@@ -105,6 +106,11 @@ def parse_wrk2(text: str) -> dict:
         if m is None:
             raise ValueError(f"no {pct}% line in wrk2 output")
         out["latency_ms"][f"p{pct.rstrip('0').rstrip('.')}"] = _ms(*m.groups())
+    # Each wrk2 thread's mean latency over its first 10 s. Threads that differ several-fold mean
+    # one of them started out of step with its schedule (docs/design.md, 6.4-g).
+    out["calibration_mean_ms"] = [
+        _ms(*m) for m in re.findall(r"Thread calibration: mean lat\.: ([\d.]+)(us|ms|s|m),", text)
+    ]
     out["requests_per_s"] = float(re.search(r"Requests/sec:\s+([\d.]+)", text).group(1))
     out["requests"] = int(re.search(r"(\d+) requests in", text).group(1))
     non2xx = re.search(r"Non-2xx or 3xx responses:\s+(\d+)", text)

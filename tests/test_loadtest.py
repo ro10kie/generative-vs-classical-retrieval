@@ -7,6 +7,8 @@ from gvcr.loadtest import parse_wrk2
 # The layout wrk2 --latency prints (abridged).
 WRK2 = """Running 1m test @ http://localhost:8080/recommend
   2 threads and 64 connections
+  Thread calibration: mean lat.: 5.736ms, rate sampling interval: 18ms
+  Thread calibration: mean lat.: 812.00us, rate sampling interval: 10ms
   Thread Stats   Avg      Stdev     Max   +/- Stdev
     Latency   812.34us  401.22us   9.87ms   88.12%
   Latency Distribution (HdrHistogram - Recorded Latency)
@@ -37,6 +39,7 @@ def test_parse_wrk2_reads_percentiles_in_ms_throughput_and_errors():
     assert lat["p99.9"] == pytest.approx(5.1) and lat["p100"] == pytest.approx(1200.0)
     assert out["requests_per_s"] == pytest.approx(1999.78) and out["requests"] == 119987
     assert out["non_2xx"] == 4 and out["socket_errors"] == 3
+    assert out["calibration_mean_ms"] == pytest.approx([5.736, 0.812])
 
 
 def test_parse_wrk2_refuses_output_without_the_latency_distribution():
