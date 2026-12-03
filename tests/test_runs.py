@@ -356,14 +356,13 @@ def test_serving_export_round_trips_and_matches_a_plain_gru(cfg, tmp_path):
         assert row["ann"] == row["exact"]  # ef above the catalogue size: exact
 
 
-@pytest.mark.skipif(
+needs_serving_bin = pytest.mark.skipif(
     not __import__("os").environ.get("SERVING_BIN"),
     reason="set SERVING_BIN to the C++ build folder (serving/build) to run",
 )
-def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
-    import os
-    import subprocess
 
+
+def _tiny_serving_export(cfg, tmp_path):
     from gvcr.config import _merge
     from gvcr.runs import run_two_tower_valid
     from gvcr.serving_export import export_serving
@@ -383,7 +382,15 @@ def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
     }
     cfg = _merge(cfg, small)
     run_two_tower_valid(cfg, 0, "cpu", tmp_path / "ckpt")
-    out = export_serving(cfg, tmp_path / "ckpt")
+    return export_serving(cfg, tmp_path / "ckpt")
+
+
+@needs_serving_bin
+def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
+    import os
+    import subprocess
+
+    out = _tiny_serving_export(cfg, tmp_path)
     check = Path(os.environ["SERVING_BIN"]) / "parity_check"
     done = subprocess.run(
         [str(check), "--model", str(out), "--batch", "7"],
@@ -394,3 +401,60 @@ def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     summary = json.loads(done.stdout)
     assert summary["sessions"] == 50 and summary["identical_ann_lists"] == 1.0
+
+
+def _thread_count(pid):
+    import subprocess
+
+    task = Path(f"/proc/{pid}/task")
+    if task.exists():
+        return len(list(task.iterdir()))
+    ps = subprocess.run(["ps", "-M", "-p", str(pid)], check=True, capture_output=True, text=True)
+    return len(ps.stdout.strip().splitlines()) - 1  # one line per thread after the header
+
+
+@needs_serving_bin
+def test_cpp_batch_workers_survive_concurrent_requests(cfg, tmp_path):
+    # Several idle batch workers wake for the same queued requests; the ones that find the queue
+    # already taken must wait again, not exit (an empty batch used to stop a worker).
+    import os
+    import socket
+    import subprocess
+    import time
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+
+    out = _tiny_serving_export(cfg, tmp_path)
+    aids = [json.loads(line)["clicks"] for line in (out / "parity.jsonl").read_text().splitlines()]
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    serve = Path(os.environ["SERVING_BIN"]) / "serve"
+    args = ["--model", str(out), "--host", "127.0.0.1", "--port", str(port), "--threads", "16"]
+    args += ["--batch-workers", "4", "--max-wait-us", "5000"]
+    server = subprocess.Popen([str(serve), *args], stdout=subprocess.DEVNULL)
+    try:
+        url = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"{url}/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        before = _thread_count(server.pid)
+
+        def recommend(clicks):
+            body = json.dumps({"clicks": clicks}).encode()
+            req = urllib.request.Request(f"{url}/recommend", data=body, method="POST")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read())["items"]
+
+        with ThreadPoolExecutor(16) as pool:
+            for _ in range(5):  # bursts with the workers idle in between
+                results = list(pool.map(recommend, aids))
+                assert all(len(items) == 20 for items in results)
+                time.sleep(0.05)
+        assert _thread_count(server.pid) == before
+    finally:
+        server.terminate()
+        server.wait(timeout=10)

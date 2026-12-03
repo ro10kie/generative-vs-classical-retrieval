@@ -12,6 +12,10 @@ WARMUP=${WARMUP:-15}           # seconds at the first rate before measuring
 THREADS=${WRK_THREADS:-2}
 CONNECTIONS=${WRK_CONNECTIONS:-64}
 PORT=${PORT:-8080}
+# cpp-httplib keeps one pool thread on one keep-alive connection (up to 100 requests or 5 s
+# idle), so fewer HTTP threads than connections leaves connections unserved. The HTTP threads
+# mostly wait on the batcher; the CPU work is in the batch workers.
+HTTP_THREADS=${HTTP_THREADS:-$CONNECTIONS}
 mkdir -p "$OUT"
 
 # Physical core of each logical CPU; wrk2 gets the last core's CPUs, the server the rest.
@@ -19,18 +23,17 @@ mapfile -t PAIRS < <(lscpu -p=CPU,CORE | grep -v '^#')
 LAST_CORE=$(printf '%s\n' "${PAIRS[@]}" | cut -d, -f2 | sort -n | tail -1)
 CLIENT_CPUS=$(printf '%s\n' "${PAIRS[@]}" | awk -F, -v c="$LAST_CORE" '$2 == c {print $1}' | paste -sd, -)
 SERVER_CPUS=$(printf '%s\n' "${PAIRS[@]}" | awk -F, -v c="$LAST_CORE" '$2 != c {print $1}' | paste -sd, -)
-SERVER_THREADS=$(echo "$SERVER_CPUS" | tr ',' '\n' | wc -l)
 
 {
   echo "date: $(date -u +%FT%TZ)"
   echo "server_cpus: $SERVER_CPUS"
   echo "client_cpus: $CLIENT_CPUS"
-  echo "serve_options: --threads $SERVER_THREADS $*"
+  echo "serve_options: --threads $HTTP_THREADS $*"
   echo "wrk2: -t$THREADS -c$CONNECTIONS -d${DURATION}s"
   lscpu
 } > "$OUT/machine.txt"
 
-taskset -c "$SERVER_CPUS" serve --model "$MODEL" --port "$PORT" --threads "$SERVER_THREADS" "$@" \
+taskset -c "$SERVER_CPUS" serve --model "$MODEL" --port "$PORT" --threads "$HTTP_THREADS" "$@" \
   > "$OUT/serve.log" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
