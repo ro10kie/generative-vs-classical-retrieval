@@ -4,7 +4,7 @@ records its configuration, seed, commit and environment (gvcr.provenance)."""
 from __future__ import annotations
 
 import time
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import polars as pl
@@ -493,7 +493,8 @@ def load_tower(cfg: dict, checkpoint: Path, seed: int):
 
     params = TowerParams.from_config(cfg["two_tower"], seed)
     state = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    if state["params"] != asdict(params):
+    # Compared as TowerParams, so a setting added later reads as its default in older checkpoints.
+    if TowerParams(**state["params"]) != params:
         raise ValueError(f"{checkpoint} was trained with other settings")
     if state["epoch"] != params.epochs or state["step"] != 0:
         raise ValueError(f"{checkpoint} is not fully trained")
