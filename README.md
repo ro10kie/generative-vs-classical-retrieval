@@ -74,10 +74,28 @@ context's distinct items, most recent first; `history_then_model` puts those ite
 fills the remaining places with the model's predictions. The last two are reference lines, not
 rungs of the ladder. `recall_sd` is the spread between seeds on this one sample and leaves out
 the sample's own error, which is larger: compare the `all` row with `recall_mean` of the same
-configuration over the whole validation week in the table above.
+configuration over the whole validation week in the table above. The first five rows are the
+frozen configuration over its seeds; the rows with one seed are two models of the ablation
+(8,192 uniform negatives, without and with logQ), for comparison.
 
 <!-- results:m1-slices:start -->
-*(no results yet)*
+| logq | n_uniform | config | kind | seeds | share | recall_mean | recall_sd | history | history_then_model | targets | commits |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| True | 32768 | 6fc903d320 | all | 3 | 1.0000 | 0.4077 | 0.0018 | 0.3318 | 0.4809 | 123744 | 1116021 |
+| True | 32768 | 6fc903d320 | repeat | 3 | 0.3334 | 0.6943 | 0.0036 | 0.9952 | 0.9952 | 41255 | 1116021 |
+| True | 32768 | 6fc903d320 | last | 3 | 0.1484 | 0.7695 | 0.0046 | 1.0000 | 1.0000 | 18359 | 1116021 |
+| True | 32768 | 6fc903d320 | earlier | 3 | 0.1850 | 0.6340 | 0.0028 | 0.9914 | 0.9914 | 22896 | 1116021 |
+| True | 32768 | 6fc903d320 | new | 3 | 0.6666 | 0.2644 | 0.0009 | 0.0000 | 0.2236 | 82489 | 1116021 |
+| False | 8192 | 342a0a50b8 | all | 1 | 1.0000 | 0.3979 | None | 0.3318 | 0.4655 | 123744 | 1116021 |
+| False | 8192 | 342a0a50b8 | repeat | 1 | 0.3334 | 0.7119 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
+| False | 8192 | 342a0a50b8 | last | 1 | 0.1484 | 0.8154 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
+| False | 8192 | 342a0a50b8 | earlier | 1 | 0.1850 | 0.6290 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
+| False | 8192 | 342a0a50b8 | new | 1 | 0.6666 | 0.2409 | None | 0.0000 | 0.2005 | 82489 | 1116021 |
+| True | 8192 | 80871d72d4 | all | 1 | 1.0000 | 0.4014 | None | 0.3318 | 0.4795 | 123744 | 1116021 |
+| True | 8192 | 80871d72d4 | repeat | 1 | 0.3334 | 0.6791 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
+| True | 8192 | 80871d72d4 | last | 1 | 0.1484 | 0.7517 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
+| True | 8192 | 80871d72d4 | earlier | 1 | 0.1850 | 0.6210 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
+| True | 8192 | 80871d72d4 | new | 1 | 0.6666 | 0.2624 | None | 0.0000 | 0.2216 | 82489 | 1116021 |
 <!-- results:m1-slices:end -->
 
 Feature delay: the query for a click at time T is the session state after its last click at or
