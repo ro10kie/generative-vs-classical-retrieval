@@ -127,3 +127,69 @@ def test_summarize_records_the_build_requests_and_tcp_counters(tmp_path):
     assert rate["offered_per_s"] == 2000 and rate["tcp"]["TcpExt.ListenOverflows"] == 4
     with pytest.raises(ValueError, match="GIT_COMMIT"):
         summarize(cfg, _raw_run(tmp_path / "nobuild", build="commit: unknown\n"), "y")
+
+
+def _campaign_result(results, label, rates, requests=None):
+    """A minimal summarize() output: {offered rate: (achieved, p99 ms)}."""
+    import json
+
+    workload = label.split("-")[0]
+    by_rate = {
+        str(rate): {
+            "latency_ms": {"p50": p99 / 2, "p99": p99, "p99.9": p99 * 2},
+            "requests_per_s": achieved,
+            "non_2xx": 0,
+            "socket_errors": 0,
+            "tcp": {"TcpExt.ListenOverflows": 0},
+        }
+        for rate, (achieved, p99) in rates.items()
+    }
+    r = {
+        "label": label,
+        "build": {"commit": "abcdef0123"},
+        "run": {"requests": requests or f"requests-{workload}.jsonl"},
+        "by_offered_rate": by_rate,
+    }
+    (results / "serving").mkdir(parents=True, exist_ok=True)
+    (results / "serving" / f"loadtest-{label}.json").write_text(json.dumps(r))
+
+
+def test_serving_target_applies_the_rules_of_the_protocol(tmp_path):
+    from gvcr.report import serving_table, serving_target
+
+    for k in (1, 2, 3):
+        # baseline: sustains 4,000 (p99 8 ms) but not 6,000; within 10 ms up to 4,000
+        _campaign_result(tmp_path, f"click-base-r{k}", {4000: (4000, 8 + k), 6000: (5000, 900)})
+        # optimised: within 10 ms at 6,000; p99 3 ms at 4,000
+        _campaign_result(tmp_path, f"click-opt-r{k}", {4000: (4000, 3), 6000: (6000, 6 + k / 10)})
+        # without the row-by-row path: ranges overlap with opt at 6,000
+        _campaign_result(tmp_path, f"click-opt-g1-r{k}", {4000: (4000, 3.5), 6000: (6000, 6.2)})
+    _campaign_result(tmp_path / "other", "smoke", {4000: (4000, 1.0)})  # not a campaign label
+    assert (
+        serving_table(tmp_path / "other").is_empty()
+        and serving_target(tmp_path / "other").is_empty()
+    )
+    _campaign_result(tmp_path, "smoke", {4000: (4000, 1.0)})  # ignored next to campaign runs
+    table = serving_table(tmp_path)
+    assert table.height == 6 and set(table["rounds"]) == {3}
+    base4000 = table.filter((table["config"] == "base") & (table["offered"] == 4000))
+    assert base4000["p99_ms"].item() == "10.0 (9.0-11.0)" and base4000["within_10ms"].item() == "no"
+
+    t = {r["check"]: r for r in serving_target(tmp_path).to_dicts()}
+    target = t["target"]
+    # base's highest rate within 10 ms in every round: none (round 2 and 3 are above 10 ms at
+    # 4,000); opt's: 6,000. p99 compared at base's highest sustained rate, 4,000: 3 / 10.
+    assert target["capacity_10ms_a"] == 0 and target["capacity_10ms_b"] == 6000
+    assert target["p99_rate"] == 4000 and target["p99_ratio"] == 0.3 and target["met"]
+    row = t["row-by-row path"]
+    assert row["p99_rate"] == 6000 and not row["met"]  # 6.1-6.3 against 6.2: ranges overlap
+
+
+def test_serving_runs_refuse_a_label_that_contradicts_the_request_file(tmp_path):
+    from gvcr.report import serving_runs
+
+    _campaign_result(
+        tmp_path, "click-base-r1", {4000: (4000, 3)}, requests="requests-session.jsonl"
+    )
+    with pytest.raises(ValueError, match="label says click"):
+        serving_runs(tmp_path)

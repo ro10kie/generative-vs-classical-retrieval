@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import polars as pl
@@ -187,6 +188,181 @@ def test_week_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFr
     return pl.DataFrame(rows) if rows else pl.DataFrame()
 
 
+# The load-test comparison (docs/design.md, 6.4-g).
+SLO_P99_MS = 10.0  # capacity: the highest rate whose p99 stays within this in every round
+SUSTAINED = 0.99  # a rate is sustained when the achieved rate is at least this share of it
+SERVING_BASE, SERVING_OPT, SERVING_OPT_NO_GEMV = "base", "opt", "opt-g1"
+
+
+def serving_runs(results_dir: Path) -> pl.DataFrame:
+    """One row per campaign run and offered rate: result files labelled
+    <workload>-<config>-r<round>, from images that record their commit."""
+    rows = []
+    for f in sorted((results_dir / "serving").glob("loadtest-*.json")):
+        r = json.loads(f.read_text())
+        m = re.fullmatch(r"(?P<workload>[a-z]+)-(?P<config>.+)-r(?P<round>\d+)", r["label"])
+        if m is None or "build" not in r:
+            continue  # not a campaign run
+        if r["run"]["requests"] != f"requests-{m['workload']}.jsonl":
+            raise ValueError(
+                f"{f.name}: label says {m['workload']}, run used {r['run']['requests']}"
+            )
+        for rate, v in r["by_offered_rate"].items():
+            lat = v["latency_ms"]
+            rows.append(
+                {
+                    "workload": m["workload"],
+                    "config": m["config"],
+                    "round": int(m["round"]),
+                    "commit": r["build"]["commit"][:7],
+                    "offered": int(rate),
+                    "achieved": v["requests_per_s"],
+                    "p50": lat["p50"],
+                    "p99": lat["p99"],
+                    "p99_9": lat["p99.9"],
+                    "overflows": v["tcp"]["TcpExt.ListenOverflows"],
+                    "errors": v["non_2xx"] + v["socket_errors"],
+                }
+            )
+    return pl.DataFrame(rows)
+
+
+def _by_rate(runs: pl.DataFrame) -> pl.DataFrame:
+    """Per workload, configuration and offered rate: medians and ranges over the rounds."""
+    return (
+        runs.with_columns(sustained=pl.col("achieved") >= SUSTAINED * pl.col("offered"))
+        .group_by("workload", "config", "offered")
+        .agg(
+            pl.len().alias("rounds"),
+            pl.col("commit").unique().sort().str.join(","),
+            pl.col("p50").median().alias("p50"),
+            pl.col("p99").median().alias("p99"),
+            pl.col("p99").min().alias("p99_min"),
+            pl.col("p99").max().alias("p99_max"),
+            pl.col("p99_9").median().alias("p99_9"),
+            pl.col("achieved").median().alias("achieved"),
+            pl.col("sustained").all().alias("sustained"),
+            (pl.col("sustained") & (pl.col("p99") <= SLO_P99_MS)).all().alias("within_slo"),
+            (pl.col("overflows") > 0).sum().alias("overflow_runs"),
+            pl.col("errors").sum().alias("errors"),
+        )
+        .sort("workload", "config", "offered")
+    )
+
+
+def _campaign(results_dir: Path) -> pl.DataFrame | None:
+    runs = serving_runs(results_dir) if (results_dir / "serving").exists() else pl.DataFrame()
+    return None if runs.is_empty() else _by_rate(runs)
+
+
+def serving_table(results_dir: Path) -> pl.DataFrame:
+    """The README's load-test table: latency in ms as median (min-max) over the rounds."""
+    t = _campaign(results_dir)
+    if t is None or t.is_empty():
+        return pl.DataFrame()
+    return t.select(
+        "workload",
+        "config",
+        "commit",
+        "offered",
+        "rounds",
+        pl.col("achieved").round(0).cast(pl.Int64).alias("achieved"),
+        pl.col("p50").round(2).cast(pl.Utf8).alias("p50_ms"),
+        pl.format(
+            "{} ({}-{})",
+            pl.col("p99").round(2),
+            pl.col("p99_min").round(2),
+            pl.col("p99_max").round(2),
+        ).alias("p99_ms"),
+        pl.col("p99_9").round(1).cast(pl.Utf8).alias("p99.9_ms"),
+        pl.when(pl.col("within_slo"))
+        .then(pl.lit("yes"))
+        .otherwise(pl.lit("no"))
+        .alias("within_10ms"),
+        "overflow_runs",
+        "errors",
+    )
+
+
+def serving_target(results_dir: Path) -> pl.DataFrame:
+    """The checks of docs/design.md 6.4-g, from the campaign results, each comparing a build `b`
+    with a build `a`: capacity at 10 ms (the highest rate within 10 ms in every round) and median
+    p99 at one rate, with the ratios b / a.
+    - opt against base, met (checkpoint 4's target) if the capacity ratio is at least 2 or the
+      p99 ratio at most 0.5, p99 taken at the highest rate the baseline sustains in every round
+      (on the session workload at 9,000/s, the comparison point fixed before);
+    - opt against opt-g1 (the row-by-row state products), met (the path stays) if opt's p99 range
+      lies below opt-g1's at the two highest rates both sustain."""
+    t = _campaign(results_dir)
+    if t is None or t.is_empty():
+        return pl.DataFrame()
+
+    def at(workload: str, config: str) -> pl.DataFrame:
+        return t.filter((pl.col("workload") == workload) & (pl.col("config") == config))
+
+    def capacity(rates: pl.DataFrame) -> int:
+        within = rates.filter(pl.col("within_slo"))["offered"]
+        return int(within.max()) if len(within) else 0
+
+    def p99(rates: pl.DataFrame, rate: int | None) -> float | None:
+        row = rates.filter(pl.col("offered") == rate)
+        return row["p99"].item() if len(row) else None
+
+    def row(workload, check, a, b, ra, rb, rate, met):
+        ca, cb, pa, pb = capacity(ra), capacity(rb), p99(ra, rate), p99(rb, rate)
+        return {
+            "workload": workload,
+            "check": check,
+            "a": a,
+            "b": b,
+            "capacity_10ms_a": ca,
+            "capacity_10ms_b": cb,
+            "capacity_ratio": round(cb / ca, 2) if ca else None,
+            "p99_rate": rate,
+            "p99_a_ms": None if pa is None else round(pa, 2),
+            "p99_b_ms": None if pb is None else round(pb, 2),
+            "p99_ratio": None if pa is None or pb is None else round(pb / pa, 2),
+            "met": met,
+        }
+
+    rows = []
+    for workload in t["workload"].unique().sort():
+        base, opt, g1 = (at(workload, c) for c in (SERVING_BASE, SERVING_OPT, SERVING_OPT_NO_GEMV))
+        if not base.is_empty() and not opt.is_empty():
+            if workload == "session":
+                rate = 9000
+            else:
+                sustained = base.filter(pl.col("sustained"))["offered"]
+                rate = int(sustained.max()) if len(sustained) else None
+            r = row(workload, "target", SERVING_BASE, SERVING_OPT, base, opt, rate, False)
+            r["met"] = (r["capacity_ratio"] or 0) >= 2 or (
+                r["p99_ratio"] is not None and r["p99_ratio"] <= 0.5
+            )
+            rows.append(r)
+        if not g1.is_empty() and not opt.is_empty():
+            both = (
+                opt.filter(pl.col("sustained"))
+                .join(g1.filter(pl.col("sustained")), on="offered", suffix="_g1")
+                .sort("offered")
+                .tail(2)
+            )
+            met = len(both) == 2 and bool((both["p99_max"] < both["p99_min_g1"]).all())
+            rate = int(both["offered"].max()) if len(both) else None
+            rows.append(
+                row(
+                    workload,
+                    "row-by-row path",
+                    SERVING_OPT_NO_GEMV,
+                    SERVING_OPT,
+                    g1,
+                    opt,
+                    rate,
+                    met,
+                )
+            )
+    return pl.DataFrame(rows)
+
+
 def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]:
     """All M1 result tables, keyed by their README block."""
     from gvcr.config import config_hash
@@ -201,4 +377,6 @@ def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]
         "m1-delay": delay_table(results, frozen, include_dirty),
         "m1-ann": ann_table(results, include_dirty),
         "m1-test": test_week_table(results, include_dirty),
+        "m1-serving": serving_table(results),
+        "m1-serving-target": serving_target(results),
     }

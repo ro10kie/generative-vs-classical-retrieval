@@ -94,6 +94,35 @@ it (in the result file).
 | 256 | 0.9847 | 0.3989 | 0.4075 | 12762.7540 | 344.6040 | 819.5050 | 123744 | e0d8f0e |
 <!-- results:m1-ann:end -->
 
+### Online retrieval path (C++)
+
+The frozen two-tower session tower and its HNSW index served by a C++ service (`serving/`): a
+session's recent clicks in, the top 20 items out. Load test on one AWS EC2 c7i.2xlarge (Intel
+Xeon Platinum 8488C, 4 cores, 8 threads): the server on 3 cores, wrk2 (open loop) on the fourth;
+60 s per offered rate, three rounds per configuration, the configurations interleaved
+(protocol: `docs/design.md`, 6.4-g). Builds: `base`, the first version; `opt`, the profiled
+optimisation (the GRU's input half for all clicks of a batch in one matrix product, and
+row-by-row state products below 8 running sessions); `opt-g1`, the same without the row-by-row
+products. Workloads: `click`, one request after every click of the validation week carrying the
+session's clicks so far (as live traffic arrives; the main workload); `session`, one request per
+session where its visible part ends. Latency in ms, the median of the three rounds with the
+range; `within_10ms`: at least 99% of the offered rate achieved with p99 at most 10 ms in every
+round; `overflow_runs`: runs in which the kernel dropped connection attempts.
+
+<!-- results:m1-serving:start -->
+*(no results yet)*
+<!-- results:m1-serving:end -->
+
+The checks fixed before the measurements (`docs/design.md`, 6.4-g), `b` against `a`: capacity at
+10 ms (the highest rate within 10 ms in every round) and median p99 at one rate. `target`:
+checkpoint 4's target, met if `opt` doubles the capacity or halves p99 at the highest rate `base`
+sustains (9,000/s on the session workload). `row-by-row path`: kept only if it lowers p99 by more
+than the rounds' range at the two highest rates both builds sustain.
+
+<!-- results:m1-serving-target:start -->
+*(no results yet)*
+<!-- results:m1-serving-target:end -->
+
 ## How results are verified
 
 - The validation split, labels and competition metric are tested for exact agreement with
@@ -103,6 +132,12 @@ it (in the result file).
   reproduced notebook's logic (`tests/test_covisit_rules.py`).
 - Held-out data with public labels is used only as described in `docs/design.md`, section 4.5;
   every use is logged in `results/m1/heldout_log.jsonl`.
+- The C++ service computes the same session vectors as the PyTorch model (within 1e-4; observed
+  below 5e-7) and the same HNSW lists, on 2,000 validation sessions of the full export and on a
+  tiny export in CI, where its HTTP answers under concurrent requests are also compared with the
+  offline lists (`serving/src/parity_check.cc`, `tests/test_runs.py -k cpp`). Each load-test result
+  names the commit its server image was built from and the SHA-256 of the server binary, the
+  model and the request file.
 
 ## Reproducing
 
@@ -120,6 +155,10 @@ uv run python scripts/run_two_tower.py valid        # frozen configuration, all 
 uv run python scripts/run_ann.py                    # HNSW against exact search (local CPU)
 uv run python scripts/run_two_tower.py topk --mode valid
 uv run python scripts/run_gbdt.py valid --modal --set gbdt.n_tower=20
+uv run python scripts/export_serving.py             # model and index for the C++ service
+uv run python scripts/loadtest.py requests --weighting click     # load-test request files
+uv run python scripts/loadtest.py requests --weighting session
+# the load test runs on the load-test machine: serving/README.md
 uv run python scripts/make_results_table.py         # this README's tables
 ```
 
