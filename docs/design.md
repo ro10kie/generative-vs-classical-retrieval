@@ -254,6 +254,7 @@ After the change (commit `0fce923`, the same setting, single runs): packing fell
 - Capacity at 10 ms: the highest grid rate at which all three rounds achieve at least 99% of the offered rate with p99 at most 10 ms.
 - Target (checkpoint 4: halve p99 or double throughput), on the main workload: met if the optimised capacity at 10 ms is at least twice the baseline's, or if, at the highest grid rate the baseline sustains in all rounds (at least 99% of the offered rate achieved), the optimised median p99 is at most half the baseline's. On the session workload the earlier comparison point, 9,000/s, is kept.
 - The row-by-row path stays only if `--gru-gemv-rows 8` beats `1` by more than the rounds' range near capacity; otherwise it is removed as code that does not pay for itself.
+- Outcome (2026-12-03, patched wrk2; README, "Online retrieval path"). Click workload: capacity at 10 ms 3,000/s for the baseline and 8,000/s optimised (2.67×), and at 5,000/s, the highest rate the baseline sustains, median p99 91.1 ms against 5.0 ms: the target is met. The row-by-row path stays: without it capacity is 7,000/s, and at 7,000 and 8,000/s its p99 range lies above the optimised build's. Session workload: 8,000 against 11,000/s (1.38×), p99 at 9,000/s 21.1 against 5.4 ms. No run had listen-queue overflows, errors or threads out of step.
 
 Modal is not needed for this checkpoint: the model and index are built from existing checkpoints on the local CPU.
 
