@@ -1,0 +1,35 @@
+wrk2 at 44a94c17d8e6a0bac8559b53da76848e430cb7a7, src/ae.c, aeProcessEvents: the wait until the
+nearest timer. When that timer is already due within the current second (when_ms < now_ms and
+when_sec == now_sec), the original code computes tv_sec = -1, clamps it to 0, and keeps
+tv_usec = (when_ms + 1000 - now_ms) * 1000, so epoll_wait sleeps up to a second instead of not
+at all. At a thread's start there is no socket yet to wake it, so all of that thread's connect
+timers fire about a second late, together, and its connections then send in lockstep for the
+whole run: about 0.46 s of the schedule is never sent, and that thread's latency is higher
+(docs/design.md, 6.4-g). The fix computes the signed time left and waits 0 when it is not
+positive, as later versions of Redis's ae.c do.
+
+--- a/src/ae.c
++++ b/src/ae.c
+@@ -345,15 +345,15 @@
+              * timer to fire. */
+             aeGetTime(&now_sec, &now_ms);
+             tvp = &tv;
+-            tvp->tv_sec = shortest->when_sec - now_sec;
+-            if (shortest->when_ms < now_ms) {
+-                tvp->tv_usec = ((shortest->when_ms+1000) - now_ms)*1000;
+-                tvp->tv_sec --;
++            /* Time left, signed: a timer that is already due waits 0, not up to 1 s. */
++            long long ms = (shortest->when_sec - now_sec)*1000LL + (shortest->when_ms - now_ms);
++            if (ms > 0) {
++                tvp->tv_sec = ms/1000;
++                tvp->tv_usec = (ms%1000)*1000;
+             } else {
+-                tvp->tv_usec = (shortest->when_ms - now_ms)*1000;
++                tvp->tv_sec = 0;
++                tvp->tv_usec = 0;
+             }
+-            if (tvp->tv_sec < 0) tvp->tv_sec = 0;
+-            if (tvp->tv_usec < 0) tvp->tv_usec = 0;
+         } else {
+             /* If we have to check for events but need to return
+              * ASAP because of AE_DONT_WAIT we need to se the timeout
