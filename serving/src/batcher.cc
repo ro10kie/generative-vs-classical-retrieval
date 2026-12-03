@@ -32,13 +32,20 @@ std::future<std::vector<int64_t>> Batcher::submit(std::vector<int64_t> clicks) {
 
 std::vector<Batcher::Request> Batcher::take_batch() {
   std::unique_lock lock(mutex_);
-  cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-  if (queue_.empty()) return {};  // stopping, nothing left
-  // Wait for more requests until the batch is full or the oldest request has waited long enough.
-  const auto deadline = queue_.front().arrived + std::chrono::microseconds(options_.max_wait_us);
-  cv_.wait_until(lock, deadline, [this] {
-    return stopping_ || static_cast<int>(queue_.size()) >= options_.max_batch;
-  });
+  for (;;) {
+    cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+    if (queue_.empty()) return {};  // stopping, nothing left
+    // Wait for more requests until the batch is full or the oldest request has waited long
+    // enough.
+    const auto deadline = queue_.front().arrived + std::chrono::microseconds(options_.max_wait_us);
+    cv_.wait_until(lock, deadline, [this] {
+      return stopping_ || static_cast<int>(queue_.size()) >= options_.max_batch;
+    });
+    // Several idle workers can wait on the same requests; the first one takes them. The others
+    // find the queue empty and wait again: an empty batch tells work() to stop, so it may only
+    // be returned when stopping.
+    if (!queue_.empty()) break;
+  }
   const size_t n = std::min(queue_.size(), static_cast<size_t>(options_.max_batch));
   std::vector<Request> batch;
   batch.reserve(n);
