@@ -69,26 +69,56 @@ RowMatrix Model::session_vectors(const std::vector<std::span<const int64_t>>& se
     return clipped(x).size() > clipped(y).size();
   });
 
-  RowMatrix state = RowMatrix::Zero(batch, h);  // GRU state per (sorted) row, zero before any click
-  RowMatrix x(batch, dim_);
   const int64_t steps = batch ? static_cast<int64_t>(clipped(order[0]).size()) : 0;
-  int64_t active = batch;
+  // Sessions still running at each step, and where each step's rows start in the time-major
+  // input block below.
+  std::vector<int64_t> active_at(steps), offset(steps + 1, 0);
+  {
+    int64_t active = batch;
+    for (int64_t t = 0; t < steps; ++t) {
+      while (active > 0 && static_cast<int64_t>(clipped(order[active - 1]).size()) <= t) --active;
+      active_at[t] = active;
+      offset[t + 1] = offset[t] + active;
+    }
+  }
+
+  // The input half of the gates depends on the clicks only, not on the state, so it is computed
+  // for every click of the batch in one product before the recurrence (as cuDNN does). A product
+  // per step would pack W_ih again at every step. Rows are time-major: step t's rows are
+  // offset[t] .. offset[t + 1], one per running session in sorted order.
+  RowMatrix x(offset[steps], dim_);
   for (int64_t t = 0; t < steps; ++t) {
-    while (active > 0 && static_cast<int64_t>(clipped(order[active - 1]).size()) <= t) --active;
-    for (int64_t r = 0; r < active; ++r) {
+    for (int64_t r = 0; r < active_at[t]; ++r) {
       const int64_t aid = clipped(order[r])[t];
       if (aid < 0 || aid + 1 >= n_items_) throw std::out_of_range("aid out of range");
-      x.row(r) = embedding_.row(aid + 1);
+      x.row(offset[t] + r) = embedding_.row(aid + 1);
     }
-    auto xs = x.topRows(active);
+  }
+  RowMatrix gi_all(offset[steps], 3 * h);
+  gi_all.noalias() = x * w_ih_t_;
+  gi_all.rowwise() += b_ih_;
+
+  RowMatrix state = RowMatrix::Zero(batch, h);  // GRU state per (sorted) row, zero before any click
+  RowMatrix gh_all(batch, 3 * h);
+  for (int64_t t = 0; t < steps; ++t) {
+    const int64_t active = active_at[t];
+    auto gi = gi_all.middleRows(offset[t], active);
     auto hs = state.topRows(active);
+    auto gh = gh_all.topRows(active);
+    // The state half has to wait for the previous step. A matrix product packs W_hh first, which
+    // pays off only over enough rows; below gemv_rows_ each row is a vector-matrix product, which
+    // reads W_hh as it is. (Eigen already does this for a single row.)
+    if (active >= gemv_rows_) {
+      gh.noalias() = hs * w_hh_t_;
+    } else {
+      for (int64_t r = 0; r < active; ++r) gh.row(r).noalias() = hs.row(r) * w_hh_t_;
+    }
+    gh.rowwise() += b_hh_;
     // PyTorch GRU, gate order (reset r, update z, new n):
     //   r = sigmoid(x W_ir^T + b_ir + h W_hr^T + b_hr)
     //   z = sigmoid(x W_iz^T + b_iz + h W_hz^T + b_hz)
     //   n = tanh(x W_in^T + b_in + r * (h W_hn^T + b_hn))
     //   h = (1 - z) * n + z * h
-    RowMatrix gi = (xs * w_ih_t_).rowwise() + b_ih_;
-    RowMatrix gh = (hs * w_hh_t_).rowwise() + b_hh_;
     const RowMatrix r = sigmoid(gi.leftCols(h) + gh.leftCols(h));
     const RowMatrix z = sigmoid(gi.middleCols(h, h) + gh.middleCols(h, h));
     const RowMatrix n = (gi.rightCols(h).array() + r.array() * gh.rightCols(h).array()).tanh();

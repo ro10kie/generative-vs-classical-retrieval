@@ -2,6 +2,7 @@
 //
 //   serve --model data/serving/<export> [--port 8080] [--threads 8] [--max-batch 32]
 //         [--max-wait-us 200] [--batch-workers 1] [--ef <manifest ef_search>] [--tcp-nodelay 1]
+//         [--gru-gemv-rows <model default>]
 //
 //   POST /recommend  {"clicks": [aid, ...]}  (oldest first)  ->  {"items": [aid x k]}
 //   GET  /health     -> "ok"
@@ -26,7 +27,8 @@ int main(int argc, char** argv) {
   const json manifest = json::parse(mf);
 
   const auto t0 = std::chrono::steady_clock::now();
-  const serving::Model model(dir);
+  serving::Model model(dir);
+  model.set_gemv_rows(opt.integer("gru-gemv-rows", model.gemv_rows()));
   const int ef = opt.integer("ef", manifest.at("ef_search").get<int>());
   const serving::Index index(dir + "/" + manifest.at("index").at("file").get<std::string>(),
                              model.dim(), ef);
@@ -81,9 +83,10 @@ int main(int argc, char** argv) {
   const std::string host = opt.str("host", "0.0.0.0");
   const int port = opt.integer("port", 8080);
   std::printf("loaded %s in %.1f s (ef %d); http threads %d, max batch %d, max wait %d us, "
-              "batch workers %d, tcp nodelay %d; listening on %s:%d\n",
+              "batch workers %d, tcp nodelay %d, gru gemv rows %d; listening on %s:%d\n",
               manifest.at("checkpoint").get<std::string>().c_str(), load_s, ef, threads,
-              bo.max_batch, bo.max_wait_us, bo.workers, nodelay ? 1 : 0, host.c_str(), port);
+              bo.max_batch, bo.max_wait_us, bo.workers, nodelay ? 1 : 0, model.gemv_rows(),
+              host.c_str(), port);
   std::fflush(stdout);
   return server.listen(host, port) ? 0 : 1;
 }

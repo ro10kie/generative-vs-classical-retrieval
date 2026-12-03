@@ -30,8 +30,14 @@ class Model {
   // outside 0 .. n_items - 2.
   RowMatrix session_vectors(const std::vector<std::span<const int64_t>>& sessions) const;
 
+  // Below this many running sessions, a GRU step multiplies the state by W_hh row by row
+  // (vector-matrix products) instead of as one matrix product. Set before any call.
+  void set_gemv_rows(int rows) { gemv_rows_ = rows; }
+  int gemv_rows() const { return gemv_rows_; }
+
  private:
   int dim_ = 0, hidden_ = 0, window_ = 0;
+  int gemv_rows_ = 8;  // load test, docs/design.md 6.4-f: 4, 8 and 16 alike, all above 1 and 2
   int64_t n_items_ = 0;
   RowMatrix embedding_;   // [n_items, dim]; row aid + 1 is the item's GRU input
   RowMatrix w_ih_t_;      // [dim, 3 * hidden]: W_ih transposed, gates (reset, update, new)
