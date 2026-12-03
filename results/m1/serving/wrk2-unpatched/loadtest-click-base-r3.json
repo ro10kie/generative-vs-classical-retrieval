@@ -1,0 +1,269 @@
+{
+  "experiment": "serving_loadtest",
+  "label": "click-base-r3",
+  "build": {
+    "commit": "1c05bcde9e00aacd39f3567f1a1eacea4b6fc60f",
+    "native": "ON",
+    "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+  },
+  "run": {
+    "date": "2026-12-03T05:03:39Z",
+    "serve_sha256": "04d9a2722183ddf600e60f542b7c2de85c3ad410b26156249c436866d3f65c1e",
+    "model": "two_tower-train-53fd3d19fc-seed0",
+    "model_manifest_sha256": "8061d6888dfc85222079eeecc4d87cb4a244ac20e52ad68faab932ca9a0db750",
+    "model_index_sha256": "2c8a50d6912c81bf75672c4deb9c1f42ba2b55b3b70d22723b0aa69c3fdaf07c",
+    "requests": "requests-click.jsonl",
+    "requests_sha256": "e13018a6f7e0906ec23c2cb676a0a1da9774acc4535564b241978891fd9497bf",
+    "server_cpus": "0,1,2,4,5,6",
+    "client_cpus": "3,7",
+    "serve_options": "--threads 64 --batch-workers 6",
+    "wrk2": "-t2 -c64 -d60s",
+    "warmup_s": "15"
+  },
+  "cpu": "Intel(R) Xeon(R) Platinum 8488C",
+  "machine": "date: 2026-12-03T05:03:39Z\nserve_sha256: 04d9a2722183ddf600e60f542b7c2de85c3ad410b26156249c436866d3f65c1e\nmodel: two_tower-train-53fd3d19fc-seed0\nmodel_manifest_sha256: 8061d6888dfc85222079eeecc4d87cb4a244ac20e52ad68faab932ca9a0db750\nmodel_index_sha256: 2c8a50d6912c81bf75672c4deb9c1f42ba2b55b3b70d22723b0aa69c3fdaf07c\nrequests: requests-click.jsonl\nrequests_sha256: e13018a6f7e0906ec23c2cb676a0a1da9774acc4535564b241978891fd9497bf\nserver_cpus: 0,1,2,4,5,6\nclient_cpus: 3,7\nserve_options: --threads 64 --batch-workers 6\nwrk2: -t2 -c64 -d60s\nwarmup_s: 15\nArchitecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           46 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  8\nOn-line CPU(s) list:                     0-7\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Platinum 8488C\nCPU family:                              6\nModel:                                   143\nThread(s) per core:                      2\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                8\nBogoMIPS:                                4800.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc arch_perfmon rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq monitor ssse3 fma cx16 pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd ida arat avx512vbmi umip pku ospke waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq rdpid cldemote movdiri movdir64b md_clear serialize amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                105 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-7\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "serve_log": "loaded two_tower-train-53fd3d19fc-seed0.pt in 1.8 s (ef 64); http threads 64, max batch 32, max wait 200 us, batch workers 6, tcp nodelay 1, keep-alive max 1000000, listen backlog 1024; listening on 0.0.0.0:8080\n",
+  "by_offered_rate": {
+    "2000": {
+      "latency_ms": {
+        "p50": 2.05,
+        "p75": 2.77,
+        "p90": 3.75,
+        "p99": 7.21,
+        "p99.9": 9.6,
+        "p99.99": 10.91,
+        "p100": 11.72
+      },
+      "calibration_mean_ms": [
+        2.271,
+        2.345
+      ],
+      "requests_per_s": 1998.67,
+      "requests": 119732,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 2000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 0
+      }
+    },
+    "3000": {
+      "latency_ms": {
+        "p50": 2.59,
+        "p75": 3.67,
+        "p90": 5.25,
+        "p99": 9.61,
+        "p99.9": 12.26,
+        "p99.99": 15.13,
+        "p100": 17.3
+      },
+      "calibration_mean_ms": [
+        2.975,
+        3.079
+      ],
+      "requests_per_s": 2997.67,
+      "requests": 179578,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 3000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 2
+      }
+    },
+    "4000": {
+      "latency_ms": {
+        "p50": 3.37,
+        "p75": 5.05,
+        "p90": 7.43,
+        "p99": 13.26,
+        "p99.9": 17.07,
+        "p99.99": 20.29,
+        "p100": 24.98
+      },
+      "calibration_mean_ms": [
+        3.931,
+        3.927
+      ],
+      "requests_per_s": 3996.79,
+      "requests": 239424,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 4000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 2
+      }
+    },
+    "5000": {
+      "latency_ms": {
+        "p50": 15.23,
+        "p75": 24.05,
+        "p90": 36.64,
+        "p99": 75.2,
+        "p99.9": 117.82,
+        "p99.99": 158.85,
+        "p100": 196.86
+      },
+      "calibration_mean_ms": [
+        14.641,
+        14.442
+      ],
+      "requests_per_s": 4994.25,
+      "requests": 299174,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 5000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 7
+      }
+    },
+    "6000": {
+      "latency_ms": {
+        "p50": 5230.0,
+        "p75": 7000.0,
+        "p90": 8140.000000000001,
+        "p99": 9080.0,
+        "p99.9": 9510.0,
+        "p99.99": 9810.0,
+        "p100": 9900.0
+      },
+      "calibration_mean_ms": [
+        726.938,
+        752.226
+      ],
+      "requests_per_s": 5105.51,
+      "requests": 305832,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 6000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 12
+      }
+    },
+    "7000": {
+      "latency_ms": {
+        "p50": 9490.0,
+        "p75": 12760.0,
+        "p90": 14660.0,
+        "p99": 15930.0,
+        "p99.9": 16420.0,
+        "p99.99": 16570.0,
+        "p100": 16680.0
+      },
+      "calibration_mean_ms": [
+        1317.848,
+        1352.145
+      ],
+      "requests_per_s": 5136.35,
+      "requests": 307683,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 7000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 12
+      }
+    },
+    "8000": {
+      "latency_ms": {
+        "p50": 12510.0,
+        "p75": 16970.0,
+        "p90": 19640.0,
+        "p99": 21330.0,
+        "p99.9": 21790.0,
+        "p99.99": 21970.0,
+        "p100": 22090.0
+      },
+      "calibration_mean_ms": [
+        1737.746,
+        1726.762
+      ],
+      "requests_per_s": 5135.18,
+      "requests": 307615,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 8000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 68,
+        "Tcp.RetransSegs": 5
+      }
+    },
+    "9000": {
+      "latency_ms": {
+        "p50": 14990.0,
+        "p75": 20350.0,
+        "p90": 23560.0,
+        "p99": 25560.0,
+        "p99.9": 26020.0,
+        "p99.99": 26570.0,
+        "p100": 26720.0
+      },
+      "calibration_mean_ms": [
+        2113.189,
+        2160.384
+      ],
+      "requests_per_s": 5130.59,
+      "requests": 307334,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 9000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 65,
+        "Tcp.RetransSegs": 9
+      }
+    }
+  },
+  "summarized_by": {
+    "commit": "8144084",
+    "dirty": false,
+    "started_at": "2026-12-03T15:46:57+00:00",
+    "seed": null,
+    "config_source": [
+      "configs/m1.toml"
+    ],
+    "smoke": false,
+    "environment": {
+      "machine": "arm64 Darwin 27.2.0",
+      "processor": "arm",
+      "python": "3.12.14",
+      "polars": "2.2.0",
+      "numpy": "2.5.5"
+    }
+  }
+}
