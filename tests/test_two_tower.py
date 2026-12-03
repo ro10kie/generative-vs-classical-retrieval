@@ -1,6 +1,7 @@
 """The two-tower objective, session tower and training loop (gvcr.two_tower)."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -13,21 +14,30 @@ from gvcr.two_tower import (
     TwoTower,
     batch_loss,
     log_sampling_rates,
+    own_session_only,
     sampled_softmax_loss,
     train,
 )
 
 N_ITEMS = 40
+# Positions of the loss tests: their true items and the batch row (session) of each.
+POSITIVES = [3, 5, 3, 9, 1, 5]
+SESSIONS = [0, 0, 0, 1, 1, 2]
 
 
-def reference_loss(queries, positives, model, log_p, p, uniform):
+def reference_loss(queries, positives, model, log_p, p, uniform, sessions=None):
     """Per-position softmax written out term by term."""
     table = F.normalize(model.item.weight, dim=-1)
-    candidates = sorted(set(positives.tolist()))
+    targets = positives.tolist()
+    candidates = sorted(set(targets))
     total = 0.0
-    for q, pos in zip(queries, positives.tolist(), strict=True):
+    for i, (q, pos) in enumerate(zip(queries, targets, strict=True)):
         terms = {}
         for c in candidates:
+            if p.reject_session_targets and c != pos:
+                found_in = {sessions[j] for j, t in enumerate(targets) if t == c}
+                if found_in == {sessions[i]}:
+                    continue  # reached the batch only through this position's own session
             logit = float(q @ table[c]) / p.temperature
             if p.logq:
                 logit -= math.log(len(positives)) + float(log_p[c])
@@ -46,16 +56,26 @@ def reference_loss(queries, positives, model, log_p, p, uniform):
 
 @pytest.mark.parametrize("logq", [False, True])
 @pytest.mark.parametrize("n_uniform", [0, 7])
-def test_loss_matches_term_by_term_reference(logq, n_uniform):
+@pytest.mark.parametrize("reject", [False, True])
+def test_loss_matches_term_by_term_reference(logq, n_uniform, reject):
     torch.manual_seed(0)
     model = TwoTower(N_ITEMS, 8, 8)
-    p = TowerParams(dim=8, hidden=8, logq=logq, n_uniform=n_uniform, temperature=0.5)
+    p = TowerParams(
+        dim=8,
+        hidden=8,
+        logq=logq,
+        n_uniform=n_uniform,
+        temperature=0.5,
+        reject_session_targets=reject,
+    )
     queries = F.normalize(torch.randn(6, 8), dim=-1)
-    positives = torch.tensor([3, 5, 3, 9, 1, 5])
+    positives = torch.tensor(POSITIVES)
     counts = np.arange(N_ITEMS) % 7
     log_p = log_sampling_rates(counts)
     gen = torch.Generator().manual_seed(4)
-    got = sampled_softmax_loss(queries, positives, model, log_p, p, gen)
+    got = sampled_softmax_loss(
+        queries, positives, model, log_p, p, gen, sessions=torch.tensor(SESSIONS)
+    )
     uniform = (
         torch.randint(1, N_ITEMS, (n_uniform,), generator=torch.Generator().manual_seed(4))
         if n_uniform
@@ -64,8 +84,40 @@ def test_loss_matches_term_by_term_reference(logq, n_uniform):
     if n_uniform:  # the draw must contain an accidental hit for the mask to be exercised
         assert set(uniform.tolist()) & set(positives.tolist())
     assert float(got.detach()) == pytest.approx(
-        reference_loss(queries, positives, model, log_p, p, uniform), rel=1e-5
+        reference_loss(queries, positives, model, log_p, p, uniform, SESSIONS), rel=1e-5
     )
+
+
+def test_own_session_only_masks_items_that_reach_the_batch_through_the_session_alone():
+    candidates, target = torch.unique(torch.tensor(POSITIVES), return_inverse=True)
+    assert candidates.tolist() == [1, 3, 5, 9]
+    mask = own_session_only(torch.tensor(SESSIONS), target, len(candidates))
+    assert mask.tolist() == [
+        # item 1, 3, 5, 9
+        [False, False, False, False],  # session 0, true item 3: its own item, not masked
+        [False, True, False, False],  # session 0, true item 5: 3 occurs in session 0 only
+        [False, False, False, False],  # session 0, true item 3; 5 occurs in session 2 too
+        [True, False, False, False],  # session 1, true item 9: 1 occurs in session 1 only
+        [False, False, False, True],  # session 1, true item 1: 9 occurs in session 1 only
+        [False, False, False, False],  # session 2, true item 5: no other target of its own
+    ]
+
+
+def test_rejecting_session_targets_changes_the_loss_and_needs_the_sessions():
+    torch.manual_seed(0)
+    model = TwoTower(N_ITEMS, 8, 8)
+    p = TowerParams(dim=8, hidden=8, n_uniform=0, temperature=0.5)
+    queries = F.normalize(torch.randn(6, 8), dim=-1)
+    positives, sessions = torch.tensor(POSITIVES), torch.tensor(SESSIONS)
+    log_p = log_sampling_rates(np.ones(N_ITEMS, dtype=np.int64))
+    off = sampled_softmax_loss(queries, positives, model, log_p, p)
+    off_with_sessions = sampled_softmax_loss(queries, positives, model, log_p, p, sessions=sessions)
+    assert torch.equal(off, off_with_sessions)  # off: the sessions are not used
+    on = replace(p, reject_session_targets=True)
+    fewer = sampled_softmax_loss(queries, positives, model, log_p, on, sessions=sessions)
+    assert float(fewer) < float(off)  # rows that lose negatives have a smaller denominator
+    with pytest.raises(ValueError, match="session of every position"):
+        sampled_softmax_loss(queries, positives, model, log_p, on)
 
 
 def test_session_tower_is_causal_and_ignores_right_padding():
@@ -95,7 +147,8 @@ def pattern_sequences(n=300, window=8, seed=0):
     return Sequences(np.arange(n, dtype=np.int32), items, np.zeros_like(items), lengths)
 
 
-def test_training_learns_a_simple_pattern():
+@pytest.mark.parametrize("reject", [False, True])
+def test_training_learns_a_simple_pattern(reject):
     seq = pattern_sequences()
     p = TowerParams(
         dim=16,
@@ -106,6 +159,7 @@ def test_training_learns_a_simple_pattern():
         n_uniform=8,
         temperature=0.1,
         checkpoint_every=10_000,
+        reject_session_targets=reject,
     )
     counts = np.ones(N_ITEMS, dtype=np.int64)
     model, losses = train(seq, N_ITEMS, counts, p, "cpu", log=lambda *_: None)
@@ -147,6 +201,21 @@ def test_resumed_training_equals_uninterrupted(tmp_path, monkeypatch):
     assert resumed_losses == pytest.approx(full_losses)
 
 
+def test_checkpoint_from_before_the_session_setting_reads_as_off(tmp_path):
+    seq = pattern_sequences(n=40)
+    p = TowerParams(dim=8, hidden=8, epochs=1, batch_sessions=16, n_uniform=4)
+    counts = np.ones(N_ITEMS, dtype=np.int64)
+    ckpt = tmp_path / "ckpt.pt"
+    train(seq, N_ITEMS, counts, p, "cpu", checkpoint=ckpt, log=lambda *_: None)
+    state = torch.load(ckpt, weights_only=False)
+    del state["params"]["reject_session_targets"]  # as stored before the setting existed
+    torch.save(state, ckpt)
+    train(seq, N_ITEMS, counts, p, "cpu", checkpoint=ckpt, log=lambda *_: None)  # accepted
+    with pytest.raises(ValueError, match="different parameters"):
+        on = replace(p, reject_session_targets=True)
+        train(seq, N_ITEMS, counts, on, "cpu", checkpoint=ckpt, log=lambda *_: None)
+
+
 def test_batch_loss_uses_only_real_targets():
     torch.manual_seed(2)
     model = TwoTower(N_ITEMS, 8, 8)
@@ -156,3 +225,24 @@ def test_batch_loss_uses_only_real_targets():
     loss = batch_loss(model, short, log_p, p)
     # One real target (4 after 3), so the loss is a single softmax over one candidate: zero.
     assert float(loss) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_batch_loss_gives_every_position_the_session_of_its_row():
+    torch.manual_seed(3)
+    model = TwoTower(N_ITEMS, 8, 8)
+    p = TowerParams(dim=8, hidden=8, n_uniform=0, logq=False, reject_session_targets=True)
+    log_p = log_sampling_rates(np.ones(N_ITEMS, dtype=np.int64))
+    items = torch.tensor([[1, 3, 4, 0], [2, 4, 6, 0]])  # targets: 3, 4 and 4, 6
+    inputs, targets = items[:, :-1], items[:, 1:]
+    mask = targets != 0
+    queries = F.normalize(model.session_states(inputs)[mask], dim=-1)
+    positives = targets[mask]
+    by_row = sampled_softmax_loss(
+        queries, positives, model, log_p, p, sessions=torch.tensor([0, 0, 1, 1])
+    )
+    one_session = sampled_softmax_loss(
+        queries, positives, model, log_p, p, sessions=torch.zeros(4, dtype=torch.long)
+    )
+    got = batch_loss(model, items, log_p, p)
+    assert float(got) == pytest.approx(float(by_row), rel=1e-6)
+    assert float(got) != pytest.approx(float(one_session), rel=1e-3)

@@ -14,6 +14,9 @@ Objective, per target position, softmax over the true next item and a set of neg
   click frequency p_i, so log(P * p_i) for P target positions; uniform ones log(K / (N - 1)).
   Without it, popular items are pushed down simply for being frequent negatives.
 - a uniform negative equal to the position's true item is masked out.
+- reject_session_targets (off by default; docs/design.md, 6.1-f): an in-batch candidate whose
+  every occurrence among the batch's targets is in the position's own session is not one of
+  its negatives; an item that another session of the batch also has as a target stays.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ class TowerParams:
     temperature: float = 0.05
     logq: bool = True
     n_uniform: int = 8192
+    reject_session_targets: bool = False
     epochs: int = 3
     batch_sessions: int = 512
     lr: float = 1e-3
@@ -83,6 +87,23 @@ def log_sampling_rates(counts: np.ndarray) -> torch.Tensor:
     return torch.from_numpy(np.log(counts / counts.sum())).float()
 
 
+def own_session_only(
+    sessions: torch.Tensor, target: torch.Tensor, n_candidates: int
+) -> torch.Tensor:
+    """[P, U]: True where in-batch candidate u reached the batch only through position p's own
+    session (all of the item's occurrences among the batch's targets are in that session), except
+    p's own true item. sessions: [P] the batch row of each position; target: [P] the candidate
+    index of each position's true item."""
+    n_sessions = int(sessions.max()) + 1
+    counts = torch.bincount(
+        sessions * n_candidates + target, minlength=n_sessions * n_candidates
+    ).view(n_sessions, n_candidates)  # occurrences of each candidate in each session
+    only_here = counts == counts.sum(dim=0, keepdim=True)  # False where the session has none
+    mask = only_here[sessions]
+    mask[torch.arange(len(target), device=target.device), target] = False
+    return mask
+
+
 def sampled_softmax_loss(
     queries: torch.Tensor,
     positives: torch.Tensor,
@@ -90,13 +111,20 @@ def sampled_softmax_loss(
     log_p: torch.Tensor,
     p: TowerParams,
     generator: torch.Generator | None = None,
+    sessions: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Mean cross-entropy over P positions. queries: [P, dim] normalised; positives: [P]."""
+    """Mean cross-entropy over P positions. queries: [P, dim] normalised; positives: [P];
+    sessions: [P] the batch row of each position, needed with reject_session_targets."""
     n_items = model.item.num_embeddings
     candidates, target = torch.unique(positives, return_inverse=True)
     logits = queries @ model.item_vectors(candidates).T / p.temperature  # [P, U]
     if p.logq:
         logits = logits - (math.log(len(positives)) + log_p[candidates])[None, :]
+    if p.reject_session_targets:
+        if sessions is None:
+            raise ValueError("reject_session_targets needs the session of every position")
+        own = own_session_only(sessions, target, len(candidates))
+        logits = logits.masked_fill(own, float("-inf"))
     parts = [logits]
     if p.n_uniform:
         uniform = torch.randint(
@@ -120,11 +148,14 @@ def batch_loss(
     """Loss for a batch of right-padded sequences [B, T]: position j predicts item j + 1."""
     inputs, targets = items[:, :-1], items[:, 1:]
     mask = targets != 0
+    rows = torch.arange(items.shape[0], device=items.device)[:, None].expand_as(targets)
     autocast = items.device.type == "cuda"
     with torch.autocast("cuda", dtype=torch.bfloat16, enabled=autocast):
         states = model.session_states(inputs)
     queries = F.normalize(states[mask].float(), dim=-1)
-    return sampled_softmax_loss(queries, targets[mask], model, log_p, p, generator)
+    return sampled_softmax_loss(
+        queries, targets[mask], model, log_p, p, generator, sessions=rows[mask]
+    )
 
 
 def _save(path: Path, state: dict) -> None:
@@ -156,7 +187,8 @@ def train(
     epoch, step, epoch_losses, running = 0, 0, [], []
     if checkpoint is not None and checkpoint.exists():
         state = torch.load(checkpoint, map_location=device, weights_only=False)
-        if state["params"] != asdict(p):
+        # Compared as TowerParams: a setting added later reads as its default in older checkpoints.
+        if TowerParams(**state["params"]) != p:
             raise ValueError(f"{checkpoint} was written with different parameters")
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
