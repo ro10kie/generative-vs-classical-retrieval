@@ -159,17 +159,22 @@ def prepare_sequences(config: str, smoke: bool = False) -> dict:
 
 
 def run_validation(
-    config: str, variants: list[str], seeds: list[int] | None = None, smoke: bool = False
+    config: str,
+    variants: list[str],
+    seeds: list[int] | None = None,
+    smoke: bool = False,
+    extra: dict | None = None,
 ) -> list[Path]:
     """Train and score variants on the validation split: on Modal GPUs, or for the smoke sample
-    locally (writing results under the smoke results folder, never reported)."""
+    locally (writing results under the smoke results folder, never reported). `extra`: further
+    overrides, as --set gives them."""
     if not smoke:
-        return train_and_score(config, variants, seeds)
+        return train_and_score(config, variants, seeds, extra)
     from gvcr.runs import run_two_tower_valid
 
     paths = []
     for name in variants:
-        cfg = load_config(config, smoke=True, overrides=variant_overrides(name))
+        cfg = load_config(config, smoke=True, overrides=variant_overrides(name, extra))
         p = Paths.from_config(cfg)
         for seed in seeds if seeds is not None else list(cfg["two_tower"]["seeds"]):
             out = run_two_tower_valid(cfg, seed, _device(), p.data / "checkpoints")
@@ -205,15 +210,17 @@ def run_click_slices(
     variant: str = "final",
     seeds: list[int] | None = None,
     checkpoint: Path | None = None,
+    extra: dict | None = None,
 ) -> list[Path]:
     """Click recall by kind of target on the local CPU (gvcr.runs.run_click_slices_valid), one
     result file per seed, on validation checkpoints copied from the volume (or, for the smoke
     sample, trained by run_validation). `checkpoint` names one file directly, for a model stored
-    under another name; it needs `variant` to give that model's settings and exactly one seed."""
+    under another name; it needs `variant` to give that model's settings and exactly one seed.
+    `extra`: further overrides, as --set gives them."""
     from gvcr.modal_app import VOLUME
     from gvcr.runs import run_click_slices_valid, tower_checkpoint_name
 
-    cfg = load_config(config, smoke=smoke, overrides=variant_overrides(variant))
+    cfg = load_config(config, smoke=smoke, overrides=variant_overrides(variant, extra))
     p = Paths.from_config(cfg)
     seeds = seeds if seeds is not None else list(cfg["two_tower"]["seeds"])
     if checkpoint is not None and len(seeds) != 1:

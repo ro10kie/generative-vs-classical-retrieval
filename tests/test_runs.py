@@ -189,6 +189,27 @@ def test_tower_checkpoint_key_ignores_scoring_only_settings():
     assert tower_train_key(other_split) != tower_train_key(base)
 
 
+def test_frozen_tower_keys_stay_and_the_session_setting_gives_new_ones():
+    """The frozen configuration's checkpoint key, result hash and breakdown key, as its files
+    are named; with reject_session_targets on (docs/design.md, 6.1-f) all three change."""
+    from gvcr.config import config_hash, parse_overrides
+    from gvcr.runs import TOWER_SECTIONS, click_slices_key, tower_train_key
+
+    def keys(cfg):
+        result = config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS})
+        return tower_train_key(cfg), result, click_slices_key(cfg)
+
+    frozen = load_config(REPO / "configs/m1.toml")
+    assert "reject_session_targets" not in frozen["two_tower"]  # absent means off
+    assert keys(frozen) == ("53fd3d19fc", "bd89483d8b", "6fc903d320")
+    on = load_config(
+        REPO / "configs/m1.toml",
+        overrides=parse_overrides(["two_tower.reject_session_targets=true"]),
+    )
+    assert on["two_tower"]["reject_session_targets"] is True
+    assert all(a != b for a, b in zip(keys(on), keys(frozen), strict=True))
+
+
 def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
     from gvcr.config import _merge
     from gvcr.runs import run_ann_valid, run_two_tower_valid, tower_checkpoint_name

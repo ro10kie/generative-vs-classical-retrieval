@@ -71,6 +71,7 @@ def _tower_runs(results_dir: Path, include_dirty: bool) -> pl.DataFrame:
                     "config": r["config_hash"],
                     "logq": tc["logq"],
                     "n_uniform": tc["n_uniform"],
+                    "reject_session": tc.get("reject_session_targets", False),
                     "epochs": tc["epochs"],
                     "temperature": tc["temperature"],
                     "delay_s": int(delay.removeprefix("delay_").removesuffix("s")),
@@ -107,7 +108,7 @@ def click_protocol_table(results_dir: Path, include_dirty: bool = False) -> pl.D
     runs = _tower_runs(results_dir, include_dirty)
     if runs.is_empty():
         return runs
-    keys = ["logq", "n_uniform", "epochs", "temperature", "config"]
+    keys = ["logq", "n_uniform", "reject_session", "epochs", "temperature", "config"]
     return _seed_summary(runs.filter(pl.col("delay_s") == 0), keys).sort(
         "seeds", "recall_mean", descending=[True, False]
     )
@@ -164,6 +165,7 @@ def click_slices_table(results_dir: Path, include_dirty: bool = False) -> pl.Dat
                 {
                     "logq": tc["logq"],
                     "n_uniform": tc["n_uniform"],
+                    "reject_session": tc.get("reject_session_targets", False),
                     "config": r["config_hash"],
                     "kind": kind,
                     "seed": r["seed"],
@@ -180,7 +182,7 @@ def click_slices_table(results_dir: Path, include_dirty: bool = False) -> pl.Dat
     order = {kind: i for i, kind in enumerate(SLICE_KINDS)}
     return (
         pl.DataFrame(rows)
-        .group_by("logq", "n_uniform", "config", "kind")
+        .group_by("logq", "n_uniform", "reject_session", "config", "kind")
         .agg(
             seeds=pl.col("seed").n_unique(),
             share=pl.col("share").mean(),
@@ -192,7 +194,10 @@ def click_slices_table(results_dir: Path, include_dirty: bool = False) -> pl.Dat
             commits=pl.col("commit").unique().sort().str.join(" "),
         )
         .with_columns(_o=pl.col("kind").replace_strict(order))
-        .sort(["seeds", "n_uniform", "logq", "config", "_o"], descending=[True, *[False] * 4])
+        .sort(
+            ["seeds", "n_uniform", "logq", "reject_session", "config", "_o"],
+            descending=[True, *[False] * 5],
+        )
         .drop("_o")
     )
 

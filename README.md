@@ -39,20 +39,22 @@ candidates from the two-tower retriever (0: none).
 Validation week, every click after a session's first predicted from the clicks before it (last
 51 clicks), exact top 20 over the full catalogue (1.86M items); no feature delay. One row per
 configuration, mean and spread over its seeds. The organizers' published Recall@20 on their test
-week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2).
+week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2). `reject_session`: a
+position's in-batch negatives leave out the items that reached the batch only through its own
+session (`docs/design.md`, 6.1-f).
 
 <!-- results:m1-click:start -->
-| logq | n_uniform | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| False | 0 | 3 | 0.0500 | 6625ae0e6b | 3 | 0.3030 | 0.0008 | 0.3022 | 0.3038 | 0.1218 | None | 6d19b51 |
-| True | 0 | 3 | 0.0500 | 86a4a4a9f8 | 3 | 0.3662 | 0.0004 | 0.3659 | 0.3666 | 0.1466 | None | 6d19b51 |
-| False | 8192 | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | None | 6d19b51 |
-| True | 8192 | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | None | 6d19b51 |
-| True | 32768 | 3 | 0.0500 | bd89483d8b | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 |
-| True | 8192 | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | None | 87db674 |
-| True | 8192 | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | None | 87db674 |
-| True | 8192 | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | None | 39a0eea |
-| True | 32768 | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | None | 782f611 |
+| logq | n_uniform | reject_session | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| False | 0 | False | 3 | 0.0500 | 6625ae0e6b | 3 | 0.3030 | 0.0008 | 0.3022 | 0.3038 | 0.1218 | None | 6d19b51 |
+| True | 0 | False | 3 | 0.0500 | 86a4a4a9f8 | 3 | 0.3662 | 0.0004 | 0.3659 | 0.3666 | 0.1466 | None | 6d19b51 |
+| False | 8192 | False | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | None | 6d19b51 |
+| True | 8192 | False | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | None | 6d19b51 |
+| True | 32768 | False | 3 | 0.0500 | bd89483d8b | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 |
+| True | 8192 | False | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | None | 87db674 |
+| True | 8192 | False | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | None | 87db674 |
+| True | 8192 | False | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | None | 39a0eea |
+| True | 32768 | False | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | None | 782f611 |
 <!-- results:m1-click:end -->
 
 The frozen configuration (32,768 uniform negatives) trained on all four training weeks and
@@ -79,23 +81,23 @@ frozen configuration over its seeds; the rows with one seed are two models of th
 (8,192 uniform negatives, without and with logQ), for comparison.
 
 <!-- results:m1-slices:start -->
-| logq | n_uniform | config | kind | seeds | share | recall_mean | recall_sd | history | history_then_model | targets | commits |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| True | 32768 | 6fc903d320 | all | 3 | 1.0000 | 0.4077 | 0.0018 | 0.3318 | 0.4809 | 123744 | 1116021 |
-| True | 32768 | 6fc903d320 | repeat | 3 | 0.3334 | 0.6943 | 0.0036 | 0.9952 | 0.9952 | 41255 | 1116021 |
-| True | 32768 | 6fc903d320 | last | 3 | 0.1484 | 0.7695 | 0.0046 | 1.0000 | 1.0000 | 18359 | 1116021 |
-| True | 32768 | 6fc903d320 | earlier | 3 | 0.1850 | 0.6340 | 0.0028 | 0.9914 | 0.9914 | 22896 | 1116021 |
-| True | 32768 | 6fc903d320 | new | 3 | 0.6666 | 0.2644 | 0.0009 | 0.0000 | 0.2236 | 82489 | 1116021 |
-| False | 8192 | 342a0a50b8 | all | 1 | 1.0000 | 0.3979 | None | 0.3318 | 0.4655 | 123744 | 1116021 |
-| False | 8192 | 342a0a50b8 | repeat | 1 | 0.3334 | 0.7119 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
-| False | 8192 | 342a0a50b8 | last | 1 | 0.1484 | 0.8154 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
-| False | 8192 | 342a0a50b8 | earlier | 1 | 0.1850 | 0.6290 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
-| False | 8192 | 342a0a50b8 | new | 1 | 0.6666 | 0.2409 | None | 0.0000 | 0.2005 | 82489 | 1116021 |
-| True | 8192 | 80871d72d4 | all | 1 | 1.0000 | 0.4014 | None | 0.3318 | 0.4795 | 123744 | 1116021 |
-| True | 8192 | 80871d72d4 | repeat | 1 | 0.3334 | 0.6791 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
-| True | 8192 | 80871d72d4 | last | 1 | 0.1484 | 0.7517 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
-| True | 8192 | 80871d72d4 | earlier | 1 | 0.1850 | 0.6210 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
-| True | 8192 | 80871d72d4 | new | 1 | 0.6666 | 0.2624 | None | 0.0000 | 0.2216 | 82489 | 1116021 |
+| logq | n_uniform | reject_session | config | kind | seeds | share | recall_mean | recall_sd | history | history_then_model | targets | commits |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| True | 32768 | False | 6fc903d320 | all | 3 | 1.0000 | 0.4077 | 0.0018 | 0.3318 | 0.4809 | 123744 | 1116021 |
+| True | 32768 | False | 6fc903d320 | repeat | 3 | 0.3334 | 0.6943 | 0.0036 | 0.9952 | 0.9952 | 41255 | 1116021 |
+| True | 32768 | False | 6fc903d320 | last | 3 | 0.1484 | 0.7695 | 0.0046 | 1.0000 | 1.0000 | 18359 | 1116021 |
+| True | 32768 | False | 6fc903d320 | earlier | 3 | 0.1850 | 0.6340 | 0.0028 | 0.9914 | 0.9914 | 22896 | 1116021 |
+| True | 32768 | False | 6fc903d320 | new | 3 | 0.6666 | 0.2644 | 0.0009 | 0.0000 | 0.2236 | 82489 | 1116021 |
+| False | 8192 | False | 342a0a50b8 | all | 1 | 1.0000 | 0.3979 | None | 0.3318 | 0.4655 | 123744 | 1116021 |
+| False | 8192 | False | 342a0a50b8 | repeat | 1 | 0.3334 | 0.7119 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
+| False | 8192 | False | 342a0a50b8 | last | 1 | 0.1484 | 0.8154 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
+| False | 8192 | False | 342a0a50b8 | earlier | 1 | 0.1850 | 0.6290 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
+| False | 8192 | False | 342a0a50b8 | new | 1 | 0.6666 | 0.2409 | None | 0.0000 | 0.2005 | 82489 | 1116021 |
+| True | 8192 | False | 80871d72d4 | all | 1 | 1.0000 | 0.4014 | None | 0.3318 | 0.4795 | 123744 | 1116021 |
+| True | 8192 | False | 80871d72d4 | repeat | 1 | 0.3334 | 0.6791 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
+| True | 8192 | False | 80871d72d4 | last | 1 | 0.1484 | 0.7517 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
+| True | 8192 | False | 80871d72d4 | earlier | 1 | 0.1850 | 0.6210 | None | 0.9914 | 0.9914 | 22896 | 1116021 |
+| True | 8192 | False | 80871d72d4 | new | 1 | 0.6666 | 0.2624 | None | 0.0000 | 0.2216 | 82489 | 1116021 |
 <!-- results:m1-slices:end -->
 
 Feature delay: the query for a click at time T is the session state after its last click at or

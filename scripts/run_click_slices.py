@@ -4,6 +4,7 @@ local CPU, a few minutes per model.
 
     uv run python scripts/run_click_slices.py              # the frozen configuration, every seed
     uv run python scripts/run_click_slices.py --variant mixed --seeds 0 --checkpoint <file>.pt
+    uv run python scripts/run_click_slices.py --seeds 0 --set two_tower.reject_session_targets=true
 
 The second form scores one model stored under another name (an ablation run's checkpoint).
 
@@ -16,6 +17,7 @@ import argparse
 import json
 from pathlib import Path
 
+from gvcr.config import parse_overrides
 from gvcr.tower_launch import VARIANTS, run_click_slices
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -23,13 +25,18 @@ parser.add_argument("--config", default="configs/m1.toml")
 parser.add_argument("--variant", choices=list(VARIANTS), default="final")
 parser.add_argument("--seeds", type=int, nargs="+")
 parser.add_argument("--checkpoint", type=Path)
+parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE")
 args = parser.parse_args()
 if args.checkpoint is not None and len(args.seeds or []) != 1:
     parser.error("--checkpoint is one model: name its seed with --seeds")
 
 try:
     paths = run_click_slices(
-        args.config, variant=args.variant, seeds=args.seeds, checkpoint=args.checkpoint
+        args.config,
+        variant=args.variant,
+        seeds=args.seeds,
+        checkpoint=args.checkpoint,
+        extra=parse_overrides(args.set),
     )
 except (FileNotFoundError, ValueError) as e:
     raise SystemExit(str(e)) from None
