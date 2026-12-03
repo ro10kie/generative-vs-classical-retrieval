@@ -1,7 +1,7 @@
 // Offline/online parity (docs/design.md, 6.4): the C++ session vectors and HNSW results against
 // the offline model's, on the fixture written by gvcr.serving_export (parity.jsonl).
 //
-//   parity_check --model data/serving/<export> [--batch 64]
+//   parity_check --model data/serving/<export> [--batch 64] [--gru-gemv-rows <model default>]
 //
 // Prints a JSON summary; exits 1 if a session vector differs by more than 1e-4 in any
 // coordinate or fewer than 99% of the HNSW top-k items agree with the offline HNSW results.
@@ -26,7 +26,8 @@ int main(int argc, char** argv) {
   const int batch_size = opt.integer("batch", 64);
   std::ifstream mf(dir + "/manifest.json");
   const json manifest = json::parse(mf);
-  const serving::Model model(dir);
+  serving::Model model(dir);
+  model.set_gemv_rows(opt.integer("gru-gemv-rows", model.gemv_rows()));
   const serving::Index index(dir + "/" + manifest.at("index").at("file").get<std::string>(),
                              model.dim(), manifest.at("ef_search").get<int>());
   const int k = manifest.at("k").get<int>();
@@ -61,6 +62,7 @@ int main(int argc, char** argv) {
   }
   const double n = static_cast<double>(rows.size());
   const json summary = {{"sessions", rows.size()},
+                        {"gru_gemv_rows", model.gemv_rows()},
                         {"max_abs_diff_session_vector", max_diff},
                         {"identical_ann_lists", identical_ann / n},
                         {"overlap_with_offline_ann", overlap_ann / n},

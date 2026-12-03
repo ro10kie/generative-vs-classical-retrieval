@@ -392,15 +392,17 @@ def test_cpp_service_matches_the_offline_model_on_a_tiny_export(cfg, tmp_path):
 
     out = _tiny_serving_export(cfg, tmp_path)
     check = Path(os.environ["SERVING_BIN"]) / "parity_check"
-    done = subprocess.run(
-        [str(check), "--model", str(out), "--batch", "7"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    summary = json.loads(done.stdout)
-    assert summary["sessions"] == 50 and summary["identical_ann_lists"] == 1.0
+    # GRU state products as matrix products at every step, and as row-by-row vector products
+    for gemv_rows in ("1", "1000"):
+        done = subprocess.run(
+            [str(check), "--model", str(out), "--batch", "7", "--gru-gemv-rows", gemv_rows],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        summary = json.loads(done.stdout)
+        assert summary["sessions"] == 50 and summary["identical_ann_lists"] == 1.0
 
 
 def _thread_count(pid):
