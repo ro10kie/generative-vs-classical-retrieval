@@ -2,6 +2,34 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-03 (two-tower: a session's own targets left out of its in-batch negatives)
+
+**Tried.** One change to the two-tower objective, for the first of the two candidate causes named in the previous entry (`docs/design.md`, 6.1-e and 6.1-f, option B): a position no longer takes as an in-batch negative an item that reached the batch only through its own session's targets. Setting `two_tower.reject_session_targets`, off by default; the frozen configuration's names and hashes are unchanged and a test pins them. Trained the frozen configuration (6.1-d) with the setting on, on the validation training weeks: seed 0 first, then seeds 1 and 2 because seed 0 passed the threshold set before the run (0.4029). Scored at delay 0 on the validation week, and the breakdown of 4.6 on each seed.
+
+**Found.**
+- Click-only protocol, validation week, Recall@20 (Modal L40S; commit fa1fb62; `results/m1/valid/two_tower-edfd70ab10-seed*.json`; README, two-tower table): 0.4720 ± 0.0006 over seeds 0-2 (0.4713-0.4725), against 0.4008 ± 0.0012 for the frozen configuration; MRR 0.2323 against 0.1689. Seed 0 alone: 0.4721 against 0.4005.
+- Training time unchanged: 5,298 s for seed 0, against 5,271 s for the same settings without the switch (`two_tower-59edd59f1a-seed0.json`).
+- Breakdown (the 4.6 sample: 20,000 validation sessions, 123,744 targets, sample seed 0, exact search on the CPU of an Apple M4; commit fa1fb62; `click_slices-acc2428476-seed*.json`; README, "Where the recall is lost"), mean over seeds 0-2 against the frozen configuration's:
+  - repeat targets 0.8636 ± 0.0020 against 0.6943 (the click just before 0.9652 against 0.7695, an earlier one 0.7821 against 0.6340), which closes 56% of the gap to the history list's 0.9952;
+  - new items 0.2878 ± 0.0006 against 0.2644;
+  - all targets 0.4797 ± 0.0005 against 0.4077.
+  Of that gain over all targets on the sample (0.0720), 0.0564 comes from repeat targets and 0.0156 from new items (each kind's share of the targets times its change in recall).
+- Recall on new items rose too, at every context length (by 0.019-0.027). The expectation written into 6.1-f before the run, that it might fall, did not hold.
+- Recall on repeat targets still falls with the length of the context, less steeply: 0.980 with one context click, 0.728 with 21 or more (frozen: 0.930 and 0.557; `by_context_clicks` in the result files, mean of the three seeds). Removing the first of the two candidate causes named in the previous entry closes 56% of the gap on repeat targets; the rest is not explained, and the second candidate (one query vector per position) is untested.
+- The model alone now scores about what the frozen configuration reached with the history list in front of it (0.4797 against 0.4809 on the sample); with the history list in front of the new model, 0.4968. The history list still finds 0.9952 of the repeat targets.
+- The sample overestimates the whole validation week by about the same amount for both models: 0.4797 against 0.4720 with the setting on, 0.4077 against 0.4008 without.
+- The new setting has no test-week number (`docs/design.md`, 4.5), so it is not compared with the organizers' published test-week numbers.
+
+**Failed.**
+- The first launch of seeds 1 and 2 stopped after about five minutes (step 3,000 of the first epoch): the machine that launched them lost its network connection for about two minutes (DNS lookups failed; the client's heartbeats to the app failed for those two minutes), and Modal stopped the app ("Stopping app - local client disconnected" in the app's log). `wait_for` retries a dropped connection while it polls; that does not keep the app running. Relaunched; both seeds resumed from their state at step 2,000 (saved every 2,000 steps). Their `seconds_train` (5,060 and 5,036 s) covers only the resumed part. `tests/test_two_tower.py::test_resumed_training_equals_uninterrupted` checks on the CPU that a resumed run ends with the same weights and losses as an uninterrupted one; it ran with the setting off only, and now runs with it on too.
+- A local copy of the seed 1 checkpoint was damaged. It came from a copy from the volume (`modal volume get`) that stalled while the connection was failing and never exited; the file had its full size and no unwritten blocks, but loading it stopped with "invalid header or archive is corrupted". A second copy differed from it from byte 5,554,678 on. The copies used for the breakdown (seeds 0-2) each pass a CRC-32 check of every member of the archive (Python's `zipfile.testzip`), which the damaged copy fails. No result was written from the damaged copy.
+
+**Technical decisions.**
+- For now the frozen configuration (6.1-d) stays as it is; the setting is not part of it, and the results that use the frozen models (feature-delay study, HNSW comparison, GBDT candidate source, serving export, test week) stay as they are.
+- The test week is not scored for the new setting (4.5).
+
+**Next.** Checkpoint 5: replay the sessions into Kafka, Flink session features, the service reading session state. Open: whether the setting becomes part of the frozen configuration; that would change the models behind the feature-delay study, the HNSW comparison, the GBDT candidate source and the serving export.
+
 ## 2026-12-03 (where the two-tower loses click recall)
 
 **Tried.** An error analysis of the frozen two-tower configuration on the click protocol: Recall@20 by kind of target (the click just before it, an earlier click of its context, a new item), next to two reference lists built from the session alone (`docs/design.md`, 4.6; `gvcr.click_slices`). Read the reference repository's training configurations and negative sampling (otto-de/TRON at `8fb625f`), which had been read for the evaluation protocol only. Ran the breakdown on the frozen configuration's three validation models and on two models of the ablation (seed 0, 8,192 uniform negatives, without and with logQ).
