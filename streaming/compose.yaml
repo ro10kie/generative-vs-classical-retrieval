@@ -24,6 +24,7 @@ x-flink: &flink
       execution.checkpointing.dir: file:///checkpoints
       execution.checkpointing.savepoint-dir: file:///savepoints
       python.executable: /opt/venv/bin/python
+      python.execution-mode: process
       python.client.executable: /opt/venv/bin/python
 
 services:
@@ -43,6 +44,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+      # The image's JDK (25.0.4.1) is in the range of CVE-2026-114938 on x86-64 CPUs with AVX-512
+      # VBMI; this turns the affected intrinsic off (docs/design.md, 6.5-j).
+      KAFKA_OPTS: -XX:-UseBASE64Intrinsics
     volumes:
       - kafka:/var/lib/kafka/data
 
@@ -65,6 +69,8 @@ services:
   tools:
     image: gvcr-flink
     entrypoint: ["sleep", "infinity"]
+    # Files written to ../data belong to the host user, not root.
+    user: "${GVCR_UID:-1000}:${GVCR_GID:-1000}"
     volumes:
       - ../data:/data
 

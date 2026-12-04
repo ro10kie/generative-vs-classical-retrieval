@@ -29,35 +29,46 @@ SCHEMA = pa.schema(
 
 def dump(client: valkey.Valkey, out: str, chunk: int = 10_000) -> int:
     """Write every `s:<session>` window to a Parquet file with the columns of
-    gvcr.stream_data.offline_windows; returns the number of sessions."""
-    rows = {name: [] for name in SCHEMA.names}
-    keys = []
+    gvcr.stream_data.offline_windows, one chunk of keys at a time; returns the number of
+    sessions. SCAN may return a key more than once (while the keyspace resizes), so keys already
+    written are skipped. Meant for a store no job is writing to."""
+    seen: set[bytes] = set()
+    written = 0
+    keys: list[bytes] = []
+    with pq.ParquetWriter(out, SCHEMA) as writer:
 
-    def flush_keys():
-        for key, value in zip(keys, client.mget(keys), strict=True):
-            if value is None:  # deleted between the scan and the read
+        def flush_keys():
+            nonlocal written
+            rows = {name: [] for name in SCHEMA.names}
+            for key, value in zip(keys, client.mget(keys), strict=True):
+                if value is None:  # deleted between the scan and the read
+                    continue
+                w = decode(value)
+                rows["session"].append(int(key[2:]))
+                rows["count"].append(w.count)
+                rows["last_ts"].append(w.last_ts)
+                rows["aids"].append(list(w.aids))
+            if rows["session"]:
+                writer.write_table(pa.table(rows, schema=SCHEMA))
+                written += len(rows["session"])
+            keys.clear()
+
+        for key in client.scan_iter(match="s:*", count=chunk):
+            if key in seen:
                 continue
-            w = decode(value)
-            rows["session"].append(int(key[2:]))
-            rows["count"].append(w.count)
-            rows["last_ts"].append(w.last_ts)
-            rows["aids"].append(list(w.aids))
-        keys.clear()
-
-    for key in client.scan_iter(match="s:*", count=chunk):
-        keys.append(key)
-        if len(keys) >= chunk:
-            flush_keys()
-    flush_keys()
-    pq.write_table(pa.table(rows, schema=SCHEMA), out)
-    return len(rows["session"])
+            seen.add(key)
+            keys.append(key)
+            if len(keys) >= chunk:
+                flush_keys()
+        flush_keys()
+    return written
 
 
 def run_stats(client: valkey.Valkey, run: str) -> dict:
     """Merge the statistics of a run's writers."""
     hist, writers, clicks = Histogram(), 0, 0
     first, last = [], []
-    for key in client.scan_iter(match=f"stats:{run}:*"):
+    for key in set(client.scan_iter(match=f"stats:{run}:*")):  # SCAN may repeat a key
         h = client.hgetall(key)
         hist.merge(Histogram(json.loads(h[b"hist"]), int(h[b"negative"])))
         clicks += int(h[b"clicks"])
