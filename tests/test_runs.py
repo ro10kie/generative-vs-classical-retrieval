@@ -673,3 +673,177 @@ def test_cpp_service_refuses_bad_options_and_a_taken_port(cfg, tmp_path):
         done = subprocess.run(second.cmd, check=False, capture_output=True, text=True, timeout=60)
         assert done.returncode != 0 and "cannot listen" in done.stderr
         assert first.recommend([0])  # the first server still answers
+
+
+needs_valkey = pytest.mark.skipif(
+    not __import__("os").environ.get("VALKEY_ADDR"),
+    reason="set VALKEY_ADDR (host:port of a Valkey server the test may write to) to run",
+)
+
+
+class _Valkey:
+    """Just enough of the Valkey protocol to set and delete keys (RESP2, one reply per call)."""
+
+    def __init__(self, addr):
+        import socket
+
+        host, port = addr.rsplit(":", 1)
+        self.addr = addr
+        self.sock = socket.create_connection((host, int(port)), timeout=5)
+        self.file = self.sock.makefile("rb")
+
+    def call(self, *args: bytes) -> bytes:
+        out = b"*%d\r\n" % len(args) + b"".join(b"$%d\r\n%s\r\n" % (len(a), a) for a in args)
+        self.sock.sendall(out)
+        line = self.file.readline()
+        assert line[:1] in (b"+", b":"), line
+        return line
+
+    def set_window(self, session, last_ts, count, aids):
+        import struct
+
+        value = struct.pack(f"<qi{len(aids)}i", last_ts, count, *aids)
+        self.call(b"SET", b"s:%d" % session, value)
+
+    def set_raw(self, session, value: bytes):
+        self.call(b"SET", b"s:%d" % session, value)
+
+    def delete(self, *sessions):
+        self.call(b"DEL", *[b"s:%d" % s for s in sessions])
+
+
+def _post(srv, path, payload) -> tuple[int, dict]:
+    import urllib.error
+    import urllib.request
+
+    body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+    req = urllib.request.Request(f"{srv.url}{path}", data=body, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return e.code, {}
+
+
+@needs_serving_bin
+@needs_valkey
+def test_cpp_requests_by_session_read_the_store_and_merge_the_click(cfg, tmp_path):
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, out = _tiny_serving_export(cfg, tmp_path)
+    manifest = json.loads((out / "manifest.json").read_text())
+    window, n_items = manifest["window"], manifest["n_items"]
+    rows = [json.loads(line) for line in (out / "parity.jsonl").read_text().splitlines()]
+    store = _Valkey(os.environ["VALKEY_ADDR"])
+    base = 900_000_000  # session ids of this test, far above OTTO's
+    sessions = [base + i for i in range(len(rows))]
+    extra_ids = [base - i for i in range(1, 8)]
+    store.delete(*sessions, *extra_ids)
+
+    def by_session(session, click=None):
+        payload = {"session": session} | ({"click": click} if click else {})
+        status, answer = _post(srv, "/recommend/session", payload)
+        assert status == 200, (status, payload)
+        return answer["items"]
+
+    extra = ["--valkey", store.addr, "--batch-workers", "3", "--max-wait-us", "2000"]
+    try:
+        with _Serve(out, *extra) as srv:
+            # The store lacks the request's click: it is appended; the answer is the offline list.
+            for s, r in zip(sessions, rows, strict=True):
+                c = r["clicks"]
+                store.set_window(s, 1_000 * (len(c) - 1), len(c) - 1, c[:-1])
+            clicks = [{"aid": r["clicks"][-1], "count": len(r["clicks"])} for r in rows]
+            with ThreadPoolExecutor(16) as pool:  # mixed into batches with each other
+                got = list(pool.map(by_session, sessions, clicks))
+            assert got == [r["ann"] for r in rows]
+            r, s = rows[0], sessions[0]
+            c = r["clicks"]
+            # The store already counts the click: the stored window as it is.
+            store.set_window(s, 5_000, len(c), c)
+            assert by_session(s, {"aid": c[-1], "count": len(c)}) == r["ann"]
+            # The store counts later clicks too (it is newer): the stored window as it is.
+            assert by_session(s, {"aid": c[-2], "count": len(c) - 1}) == r["ann"]
+            # The same item clicked twice in a row (the same time, too): the second is appended.
+            store.set_window(extra_ids[0], 7_000, 2, [c[0], c[1]])
+            assert by_session(extra_ids[0], {"aid": c[1], "count": 3}) == srv.recommend(
+                [c[0], c[1], c[1]]
+            )
+            # A long session: the stored window holds the last `window` clicks; one more added.
+            long = (c * (window // len(c) + 2))[:window]
+            store.set_window(extra_ids[1], 9_000, window + 30, long)
+            got = by_session(extra_ids[1], {"aid": c[0], "count": window + 31})
+            assert got == srv.recommend(long[1:] + [c[0]])
+            # No window stored: the click alone; without a click, the empty session.
+            assert by_session(extra_ids[2], {"aid": c[0], "count": 1}) == srv.recommend([c[0]])
+            assert by_session(extra_ids[2]) == srv.recommend([])
+            # A request by clicks still works next to requests by session.
+            assert srv.recommend(c) == r["ann"]
+            # Bad bodies.
+            for bad in (
+                b"{}",
+                b'{"session": "1"}',
+                b'{"session": -1}',
+                b'{"session": 1, "click": {"aid": 1}}',
+                b'{"session": 1, "click": {"aid": 1.5, "count": 1}}',
+                b'{"session": 1, "click": {"aid": 1, "count": 0}}',
+                json.dumps({"session": 1, "click": {"aid": n_items - 1, "count": 1}}).encode(),
+            ):
+                assert _post(srv, "/recommend/session", bad)[0] == 400, bad
+            # Malformed stored values fail that request only.
+            import struct
+
+            malformed = [
+                b"\x00" * 13,  # not 12 + 4k bytes
+                struct.pack("<qi1i", 5, 2, 0),  # count 2 but one aid
+                struct.pack("<qi1i", -1, 1, 0),  # clicks without a time
+                struct.pack("<qi1i", 5, 1, n_items - 1),  # an aid outside the catalogue
+            ]
+            for value in malformed:
+                store.set_raw(extra_ids[3], value)
+                assert _post(srv, "/recommend/session", {"session": extra_ids[3]})[0] == 500
+            assert by_session(sessions[1]) == srv.recommend(rows[1]["clicks"][:-1])
+            # The store closes the service's connections (as on a restart): the next requests
+            # are answered on new ones.
+            store.call(b"CLIENT", b"KILL", b"TYPE", b"normal", b"SKIPME", b"yes")
+            assert (
+                [by_session(s) for s in sessions[1:6]]
+                == [  # windows written above
+                    srv.recommend(x["clicks"][:-1]) for x in rows[1:6]
+                ]
+            )
+            with urllib_request_open(f"{srv.url}/stats") as resp:
+                stats = json.loads(resp.read())
+            assert stats["store_batches"] > 0 and stats["store_keys"] >= len(rows)
+            assert stats["store_failures"] == 0 and stats["store_read_us"]["p50"] > 0
+    finally:
+        store.delete(*sessions, *extra_ids)
+
+
+def urllib_request_open(url):
+    import urllib.request
+
+    return urllib.request.urlopen(url, timeout=10)
+
+
+@needs_serving_bin
+def test_cpp_requests_by_session_need_a_reachable_store(cfg, tmp_path):
+    import socket
+    import subprocess
+
+    _, out = _tiny_serving_export(cfg, tmp_path)
+    with _Serve(out) as srv:  # no --valkey
+        assert _post(srv, "/recommend/session", {"session": 1})[0] == 503
+    with socket.socket() as s:  # a port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+    with _Serve(out, "--valkey", f"127.0.0.1:{closed}", "--valkey-timeout-ms", "200") as srv:
+        assert _post(srv, "/recommend/session", {"session": 1})[0] == 503
+        assert srv.recommend([0])  # requests by clicks are unaffected
+        with urllib_request_open(f"{srv.url}/stats") as resp:
+            assert json.loads(resp.read())["store_failures"] == 1  # the connection failed
+    for bad in ("nohost", ":6379", "h:0", "h:70000", "h:63x"):
+        srv = _Serve(out, "--valkey", bad)
+        done = subprocess.run(srv.cmd, check=False, capture_output=True, text=True, timeout=60)
+        assert done.returncode != 0 and "--valkey" in done.stderr, bad

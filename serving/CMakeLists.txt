@@ -12,8 +12,8 @@ endif()
 option(SERVING_NATIVE "Optimise for the build machine's CPU (-march=native)" ON)
 
 include(FetchContent)
-# Pinned third-party headers (licences: Eigen MPL-2.0, cpp-httplib MIT, nlohmann/json MIT,
-# hnswlib Apache-2.0).
+# Pinned third-party code (licences: Eigen MPL-2.0, cpp-httplib MIT, nlohmann/json MIT,
+# hnswlib Apache-2.0, hiredis BSD-3-Clause).
 FetchContent_Declare(eigen
   URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
   URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72)
@@ -37,13 +37,25 @@ if(NOT hnswlib_POPULATED)
   FetchContent_Populate(hnswlib)
 endif()
 
+# hiredis, the C client for the online store (docs/design.md, 6.5-h): a static library, no SSL,
+# no tests.
+FetchContent_Declare(hiredis
+  URL https://github.com/redis/hiredis/archive/refs/tags/v1.5.1.tar.gz
+  URL_HASH SHA256=f5ec19151c0f4f15ca018c22b17b6f6739a672a4fc0c085b692aef69a154ebef)
+# Plain variables: hiredis's option() calls keep them (policy CMP0077, hiredis needs CMake 3.15).
+set(BUILD_SHARED_LIBS OFF)
+set(DISABLE_TESTS ON)
+set(ENABLE_SSL OFF)
+set(ENABLE_NUGET OFF)
+FetchContent_MakeAvailable(hiredis)
+
 find_package(Threads REQUIRED)
 
-add_library(serving_core STATIC src/model.cc src/index.cc src/batcher.cc)
+add_library(serving_core STATIC src/model.cc src/index.cc src/batcher.cc src/store.cc)
 target_include_directories(serving_core
   PUBLIC src
   SYSTEM PUBLIC ${eigen_SOURCE_DIR} ${hnswlib_SOURCE_DIR} ${httplib_SOURCE_DIR})
-target_link_libraries(serving_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(serving_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads hiredis::hiredis)
 target_compile_options(serving_core PUBLIC -Wall -Wextra)
 if(SERVING_NATIVE)
   target_compile_options(serving_core PUBLIC -march=native)
