@@ -1,0 +1,155 @@
+{
+  "experiment": "ann",
+  "split": "valid",
+  "config_hash": "713af398c2",
+  "config": {
+    "ann": {
+      "m": 32,
+      "ef_construction": 200,
+      "ef_search": [
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "sample_sessions": 20000,
+      "latency_queries": 2000,
+      "seed": 0,
+      "threads": 0,
+      "model_seed": 0
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "reject_session_targets": true,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0
+    }
+  },
+  "checkpoint": "two_tower-train-ecec1e59bf-seed0.pt",
+  "code_digest": "b80c730b901d1e3a",
+  "items": 1855603,
+  "sample_sessions": 20000,
+  "sample_targets": 123744,
+  "seconds_build": 161.2,
+  "index_bytes": 1462645264,
+  "exact": {
+    "click_protocol": {
+      "recall": 0.47982932505818465,
+      "mrr": 0.23533844438523913,
+      "targets": 123744
+    },
+    "seconds": 214.7
+  },
+  "by_ef_search": {
+    "16": {
+      "overlap_at_k": 0.9139125937419188,
+      "click_protocol": {
+        "recall": 0.44572666149469875,
+        "mrr": 0.21961882533857255,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 85783.09086509664,
+      "single_query": {
+        "p50_us": 44.81250653043389,
+        "p99_us": 112.51209245529024
+      }
+    },
+    "32": {
+      "overlap_at_k": 0.9450745086630462,
+      "click_protocol": {
+        "recall": 0.4541553529868115,
+        "mrr": 0.2233289136321962,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 75965.68271364161,
+      "single_query": {
+        "p50_us": 62.020510085858405,
+        "p99_us": 142.9829862900078
+      }
+    },
+    "64": {
+      "overlap_at_k": 0.9672703322989398,
+      "click_protocol": {
+        "recall": 0.46074961210240495,
+        "mrr": 0.22643287408576246,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 49584.031209798115,
+      "single_query": {
+        "p50_us": 96.62499360274523,
+        "p99_us": 217.5274971523322
+      }
+    },
+    "128": {
+      "overlap_at_k": 0.9767604893974656,
+      "click_protocol": {
+        "recall": 0.463820468063098,
+        "mrr": 0.22784065935430756,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 30768.533085423976,
+      "single_query": {
+        "p50_us": 161.43750690389425,
+        "p99_us": 346.5379099361598
+      }
+    },
+    "256": {
+      "overlap_at_k": 0.9805655223687614,
+      "click_protocol": {
+        "recall": 0.4650811352469615,
+        "mrr": 0.2284350971705144,
+        "targets": 123744
+      },
+      "batch_queries_per_s": 18039.601491536156,
+      "single_query": {
+        "p50_us": 255.43801893945783,
+        "p99_us": 606.6337416996248
+      }
+    }
+  },
+  "commit": "ac0f454",
+  "dirty": false,
+  "started_at": "2026-12-04T05:25:25+00:00",
+  "seed": 0,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

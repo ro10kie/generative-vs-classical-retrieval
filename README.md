@@ -17,14 +17,15 @@ Recall@20 with the competition weights 0.10 clicks + 0.30 carts + 0.60 orders. G
 records its configuration, seed, commit and environment.
 
 <!-- results:m1:start -->
-| rung | pad | two_tower | setting | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| popularity | None | 0 | competition | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
-| covisit_rules | True | 0 | competition | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
-| covisit_rules | False | 0 | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
-| gbdt | True | 0 | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
-| gbdt | True | 0 | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
-| gbdt | True | 20 | competition | 0.5809 | 0.5473 | 0.4273 | 0.6632 | 0.6780 | 1783737 | be9e0c0 | e2e9fd0d6a |
+| rung | pad | two_tower | reject_session | setting | score | recall_clicks | recall_carts | recall_orders | ndcg_orders | sessions | commit | config |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| popularity | None | 0 | None | competition | 0.0113 | 0.0136 | 0.0135 | 0.0099 | 0.0077 | 1783737 | 8557950 | d3219a0f5d |
+| covisit_rules | True | 0 | None | competition | 0.5647 | 0.5251 | 0.4075 | 0.6500 | 0.6035 | 1783737 | 8557950 | 18dc1c175f |
+| covisit_rules | False | 0 | None | competition | 0.5646 | 0.5251 | 0.4073 | 0.6499 | 0.6035 | 1783737 | 8557950 | 84db1a4ace |
+| gbdt | True | 0 | None | competition | 0.5770 | 0.5366 | 0.4222 | 0.6612 | 0.6767 | 1783737 | c96daa1 | 478ccf9a6b |
+| gbdt | True | 0 | None | strict | 0.5728 | 0.5255 | 0.4170 | 0.6586 | 0.6751 | 1783737 | fab4040 | eec33c892e |
+| gbdt | True | 20 | False | competition | 0.5809 | 0.5473 | 0.4273 | 0.6632 | 0.6780 | 1783737 | be9e0c0 | e2e9fd0d6a |
+| gbdt | True | 20 | True | competition | 0.5833 | 0.5508 | 0.4304 | 0.6651 | 0.6788 | 1783737 | c57ed73 | 087b1fcd9e |
 <!-- results:m1:end -->
 
 `pad`: short candidate lists filled with the most popular items of the evaluation week, as the
@@ -32,7 +33,8 @@ reproduced notebook intends (`pad = false` reproduces what it actually ran). `se
 `competition` statistics may use the visible events of all evaluation sessions, as the published
 methods do; `strict` uses training events only (`docs/design.md`, section 4.3). `gbdt` is scored
 out of fold over 5 folds of validation sessions; `two_tower`: items per session added as
-candidates from the two-tower retriever (0: none).
+candidates from the two-tower retriever (0: none); `reject_session`: whether that two-tower model
+left a session's own targets out of its in-batch negatives (`docs/design.md`, 6.1-f).
 
 ### Two-tower retriever, organizers' click-only protocol
 
@@ -40,9 +42,12 @@ Validation week, every click after a session's first predicted from the clicks b
 51 clicks), exact top 20 over the full catalogue (1.86M items); no feature delay. One row per
 configuration, mean and spread over its seeds. The organizers' published Recall@20 on their test
 week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2). The numbers in this
-table are on the validation week and are not compared with those; only the frozen configuration
-has a test-week number (below). `reject_session`: a position's in-batch negatives leave out the
-items that reached the batch only through its own session (`docs/design.md`, 6.1-f).
+table are on the validation week and are not compared with those; only the configuration frozen
+on 2026-12-02 has a test-week number (below). `reject_session`: a position's in-batch negatives
+leave out the items that reached the batch only through its own session (`docs/design.md`,
+6.1-f); part of the frozen configuration since 2026-12-04. The configuration frozen on 2026-12-02
+is the row `bd89483d8b`. `edfd70ab10` (delay 0 only) and `f5650a3345` (every delay) are the frozen
+configuration's checkpoints scored twice, hence their identical rows.
 
 <!-- results:m1-click:start -->
 | logq | n_uniform | reject_session | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits |
@@ -53,14 +58,16 @@ items that reached the batch only through its own session (`docs/design.md`, 6.1
 | True | 8192 | False | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | None | 6d19b51 |
 | True | 32768 | False | 3 | 0.0500 | bd89483d8b | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 |
 | True | 32768 | True | 3 | 0.0500 | edfd70ab10 | 3 | 0.4720 | 0.0006 | 0.4713 | 0.4725 | 0.2323 | 0.0000 | fa1fb62 |
+| True | 32768 | True | 3 | 0.0500 | f5650a3345 | 3 | 0.4720 | 0.0006 | 0.4713 | 0.4725 | 0.2323 | 0.0000 | 2fda287 |
 | True | 8192 | False | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | None | 87db674 |
 | True | 8192 | False | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | None | 87db674 |
 | True | 8192 | False | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | None | 39a0eea |
 | True | 32768 | False | 3 | 0.0500 | 59edd59f1a | 1 | 0.4005 | None | 0.4005 | 0.4005 | 0.1689 | None | 782f611 |
 <!-- results:m1-click:end -->
 
-The frozen configuration (32,768 uniform negatives) trained on all four training weeks and
-scored once on the organizers' test week, same protocol (`docs/design.md`, section 4.5):
+The configuration frozen on 2026-12-02 (32,768 uniform negatives, `reject_session` False) trained
+on all four training weeks and scored once on the organizers' test week, same protocol
+(`docs/design.md`, section 4.5). The configuration frozen on 2026-12-04 is not scored there:
 
 <!-- results:m1-test:start -->
 | rung | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | targets | commit |
@@ -79,9 +86,9 @@ fills the remaining places with the model's predictions. The last two are refere
 rungs of the ladder. `recall_sd` is the spread between seeds on this one sample and leaves out
 the sample's own error, which is larger: compare the `all` row with `recall_mean` of the same
 configuration over the whole validation week in the table above. The first five rows are the
-frozen configuration over its seeds, the next five the same configuration with `reject_session`
-over its seeds; the rows with one seed are two models of the ablation (8,192 uniform negatives,
-without and with logQ), for comparison.
+configuration frozen on 2026-12-02 over its seeds, the next five the frozen configuration
+(`reject_session`) over its seeds; the rows with one seed are two models of the ablation (8,192
+uniform negatives, without and with logQ), for comparison.
 
 <!-- results:m1-slices:start -->
 | logq | n_uniform | reject_session | config | kind | seeds | share | recall_mean | recall_sd | history | history_then_model | targets | commits |
@@ -109,39 +116,47 @@ without and with logQ), for comparison.
 <!-- results:m1-slices:end -->
 
 Feature delay: the query for a click at time T is the session state after its last click at or
-before T - delay, in milliseconds (the frozen configuration). `no_context_share`: targets with no
-click visible yet, scored with the empty-session vector.
+before T - delay, in milliseconds (the frozen configuration; for the configuration frozen on
+2026-12-02, `results/m1/valid/two_tower-bd89483d8b-seed*.json`). `no_context_share`: targets with
+no click visible yet, scored with the empty-session vector.
 
 <!-- results:m1-delay:start -->
 | delay_s | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits | vs_no_delay |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 | 0.0000 |
-| 1 | 3 | 0.4001 | 0.0012 | 0.3990 | 0.4014 | 0.1684 | 0.0005 | ecbf2c0 | -0.0008 |
-| 5 | 3 | 0.3979 | 0.0012 | 0.3969 | 0.3992 | 0.1665 | 0.0020 | ecbf2c0 | -0.0029 |
-| 30 | 3 | 0.3553 | 0.0011 | 0.3544 | 0.3566 | 0.1455 | 0.0397 | ecbf2c0 | -0.0455 |
-| 60 | 3 | 0.3089 | 0.0010 | 0.3082 | 0.3100 | 0.1263 | 0.0903 | ecbf2c0 | -0.0919 |
-| 300 | 3 | 0.1778 | 0.0005 | 0.1773 | 0.1784 | 0.0742 | 0.3039 | ecbf2c0 | -0.2230 |
-| 1800 | 3 | 0.0926 | 0.0005 | 0.0921 | 0.0931 | 0.0410 | 0.5837 | ecbf2c0 | -0.3082 |
+| 0 | 3 | 0.4720 | 0.0006 | 0.4713 | 0.4725 | 0.2323 | 0.0000 | 2fda287 | 0.0000 |
+| 1 | 3 | 0.4710 | 0.0006 | 0.4703 | 0.4715 | 0.2313 | 0.0005 | 2fda287 | -0.0010 |
+| 5 | 3 | 0.4698 | 0.0006 | 0.4691 | 0.4703 | 0.2342 | 0.0020 | 2fda287 | -0.0022 |
+| 30 | 3 | 0.4231 | 0.0005 | 0.4225 | 0.4235 | 0.2202 | 0.0397 | 2fda287 | -0.0489 |
+| 60 | 3 | 0.3673 | 0.0004 | 0.3668 | 0.3677 | 0.1921 | 0.0903 | 2fda287 | -0.1048 |
+| 300 | 3 | 0.2083 | 0.0002 | 0.2082 | 0.2084 | 0.1100 | 0.3039 | 2fda287 | -0.2637 |
+| 1800 | 3 | 0.1071 | 0.0003 | 0.1068 | 0.1073 | 0.0603 | 0.5837 | 2fda287 | -0.3649 |
 <!-- results:m1-delay:end -->
 
 HNSW index (hnswlib, M 32, ef_construction 200) against exact search, on a seeded sample of
-validation sessions, seed-0 model of the frozen configuration; latencies on the machine that ran
-it (in the result file).
+validation sessions, the seed-0 models of the configuration frozen on 2026-12-02
+(`reject_session` False) and of the frozen configuration (True); `config` is the HNSW run's own
+configuration hash; latencies on the machine that ran it (in the result file).
 
 <!-- results:m1-ann:start -->
-| ef_search | overlap@20 | recall_ann | recall_exact | queries_per_s | p50_us | p99_us | targets | commit |
-|---|---|---|---|---|---|---|---|---|
-| 16 | 0.9197 | 0.3901 | 0.4075 | 83341.3146 | 52.8125 | 159.1970 | 123744 | e0d8f0e |
-| 32 | 0.9530 | 0.3946 | 0.4075 | 61608.8667 | 72.1665 | 187.3023 | 123744 | e0d8f0e |
-| 64 | 0.9747 | 0.3973 | 0.4075 | 36815.0068 | 125.2080 | 308.9672 | 123744 | e0d8f0e |
-| 128 | 0.9821 | 0.3983 | 0.4075 | 23097.5516 | 221.7705 | 516.0096 | 123744 | e0d8f0e |
-| 256 | 0.9847 | 0.3989 | 0.4075 | 12762.7540 | 344.6040 | 819.5050 | 123744 | e0d8f0e |
+| reject_session | config | ef_search | overlap@20 | recall_ann | recall_exact | queries_per_s | p50_us | p99_us | targets | commit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| False | b8e696ea6d | 16 | 0.9197 | 0.3901 | 0.4075 | 83341.3146 | 52.8125 | 159.1970 | 123744 | e0d8f0e |
+| False | b8e696ea6d | 32 | 0.9530 | 0.3946 | 0.4075 | 61608.8667 | 72.1665 | 187.3023 | 123744 | e0d8f0e |
+| False | b8e696ea6d | 64 | 0.9747 | 0.3973 | 0.4075 | 36815.0068 | 125.2080 | 308.9672 | 123744 | e0d8f0e |
+| False | b8e696ea6d | 128 | 0.9821 | 0.3983 | 0.4075 | 23097.5516 | 221.7705 | 516.0096 | 123744 | e0d8f0e |
+| False | b8e696ea6d | 256 | 0.9847 | 0.3989 | 0.4075 | 12762.7540 | 344.6040 | 819.5050 | 123744 | e0d8f0e |
+| True | 713af398c2 | 16 | 0.9139 | 0.4457 | 0.4798 | 85783.0909 | 44.8125 | 112.5121 | 123744 | ac0f454 |
+| True | 713af398c2 | 32 | 0.9451 | 0.4542 | 0.4798 | 75965.6827 | 62.0205 | 142.9830 | 123744 | ac0f454 |
+| True | 713af398c2 | 64 | 0.9673 | 0.4607 | 0.4798 | 49584.0312 | 96.6250 | 217.5275 | 123744 | ac0f454 |
+| True | 713af398c2 | 128 | 0.9768 | 0.4638 | 0.4798 | 30768.5331 | 161.4375 | 346.5379 | 123744 | ac0f454 |
+| True | 713af398c2 | 256 | 0.9806 | 0.4651 | 0.4798 | 18039.6015 | 255.4380 | 606.6337 | 123744 | ac0f454 |
 <!-- results:m1-ann:end -->
 
 ### Online retrieval path (C++)
 
 The frozen two-tower session tower and its HNSW index served by a C++ service (`serving/`): a
-session's recent clicks in, the top 20 items out. Load test on one AWS EC2 c7i.2xlarge (Intel
+session's recent clicks in, the top 20 items out. The model served is the frozen configuration's
+seed-0 validation model (`two_tower-train-ecec1e59bf-seed0`). Load test on one AWS EC2 c7i.2xlarge (Intel
 Xeon Platinum 8488C, 4 cores, 8 threads): the server on 3 cores, wrk2 (open loop) on the fourth;
 60 s per offered rate, three rounds per configuration, the configurations interleaved
 (protocol: `docs/design.md`, 6.4-g). Builds: `base`, the first version; `opt`, the profiled
@@ -154,63 +169,69 @@ range; `within_10ms`: at least 99% of the offered rate achieved with p99 at most
 round; `overflow_runs`: runs in which the kernel dropped connection attempts; `lockstep_runs`:
 runs whose two wrk2 threads' calibration means differ more than 1.5-fold, the mark of a thread
 started out of step (the unpatched wrk2's fault that spoilt a first campaign: `docs/design.md`,
-6.4-g; WORKLOG, 2026-12-03). Measured 2026-12-03; the hardware, the build and the inputs of
-each run are in `results/m1/serving/`.
+6.4-g; WORKLOG, 2026-12-03). Measured 2026-12-04; the hardware, the build and the inputs of
+each run are in `results/m1/serving/`. `opt` stays within 10 ms at the top of both rate grids, so
+its capacity is at least that. The same protocol and builds with the model frozen on 2026-12-02,
+measured 2026-12-03 on another c7i.2xlarge, are in `results/m1/serving/model-53fd3d19fc/`
+(`docs/design.md`, 6.4-g).
 
 <!-- results:m1-serving:start -->
 | workload | config | commit | offered | rounds | achieved | p50_ms | p99_ms | p99.9_ms | within_10ms | overflow_runs | lockstep_runs | errors |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| click | base | bbab2e4 | 2000 | 3 | 1999 | 2.09 | 7.13 (7.07-7.35) | 9.6 | yes | 0 | 0 | 0 |
-| click | base | bbab2e4 | 3000 | 3 | 2998 | 2.62 | 9.7 (9.64-9.76) | 12.4 | yes | 0 | 0 | 0 |
-| click | base | bbab2e4 | 4000 | 3 | 3997 | 3.43 | 13.45 (13.32-13.54) | 17.4 | no | 0 | 0 | 0 |
-| click | base | bbab2e4 | 5000 | 3 | 4994 | 17.71 | 91.14 (86.59-104.83) | 134.8 | no | 0 | 0 | 0 |
-| click | base | bbab2e4 | 6000 | 3 | 5073 | 5370.0 | 9420.0 (9370.0-9500.0) | 9950.0 | no | 0 | 0 | 0 |
-| click | base | bbab2e4 | 7000 | 3 | 5071 | 9620.0 | 16450.0 (16430.0-16490.0) | 16960.0 | no | 0 | 0 | 0 |
-| click | base | bbab2e4 | 8000 | 3 | 5064 | 12830.0 | 21840.0 (21730.0-21860.0) | 22280.0 | no | 0 | 0 | 0 |
-| click | base | bbab2e4 | 9000 | 3 | 5066 | 15290.0 | 25970.0 (25770.0-26000.0) | 26460.0 | no | 0 | 0 | 0 |
-| click | opt | db55b61 | 2000 | 3 | 1999 | 1.78 | 3.47 (3.39-3.48) | 4.1 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 3000 | 3 | 2998 | 1.88 | 3.91 (3.88-3.95) | 4.7 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 4000 | 3 | 3997 | 2.08 | 4.3 (4.21-4.33) | 5.2 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 5000 | 3 | 4996 | 2.28 | 4.96 (4.93-4.97) | 6.2 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 6000 | 3 | 5995 | 2.49 | 5.59 (5.56-5.66) | 7.3 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 7000 | 3 | 6994 | 2.84 | 6.72 (6.59-6.75) | 8.8 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 8000 | 3 | 7993 | 3.43 | 8.3 (8.1-8.32) | 10.6 | yes | 0 | 0 | 0 |
-| click | opt | db55b61 | 9000 | 3 | 8991 | 8.36 | 39.36 (27.09-40.83) | 58.7 | no | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 2000 | 3 | 1999 | 1.86 | 4.05 (4.01-4.1) | 5.1 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 3000 | 3 | 2998 | 2.08 | 4.75 (4.72-4.82) | 5.8 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 4000 | 3 | 3997 | 2.27 | 5.21 (5.19-5.32) | 6.5 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 5000 | 3 | 4996 | 2.63 | 6.26 (6.24-6.26) | 7.8 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 6000 | 3 | 5995 | 2.98 | 7.32 (7.2-7.34) | 9.3 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 7000 | 3 | 6994 | 3.67 | 9.02 (8.99-9.1) | 11.5 | yes | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 8000 | 3 | 7993 | 6.59 | 21.14 (18.67-21.39) | 31.0 | no | 0 | 0 | 0 |
-| click | opt-g1 | db55b61 | 9000 | 3 | 8364 | 2490.0 | 4420.0 (4170.0-4520.0) | 4750.0 | no | 0 | 0 | 0 |
-| session | base | bbab2e4 | 6000 | 3 | 6000 | 2.41 | 6.19 (6.12-6.25) | 9.5 | yes | 0 | 0 | 0 |
-| session | base | bbab2e4 | 8000 | 3 | 7999 | 3.28 | 9.22 (9.12-9.27) | 13.2 | yes | 0 | 0 | 0 |
-| session | base | bbab2e4 | 9000 | 3 | 8999 | 5.13 | 21.1 (20.72-25.65) | 33.3 | no | 0 | 0 | 0 |
-| session | base | bbab2e4 | 10000 | 3 | 9392 | 2130.0 | 3890.0 (3850.0-4490.0) | 4250.0 | no | 0 | 0 | 0 |
-| session | base | bbab2e4 | 11000 | 3 | 9363 | 5180.0 | 9030.0 (8770.0-9110.0) | 9390.0 | no | 0 | 0 | 0 |
-| session | base | bbab2e4 | 12000 | 3 | 9329 | 7770.0 | 13300.0 (12890.0-13510.0) | 13620.0 | no | 0 | 0 | 0 |
-| session | opt | db55b61 | 6000 | 3 | 6000 | 1.91 | 4.17 (4.1-4.28) | 5.2 | yes | 0 | 0 | 0 |
-| session | opt | db55b61 | 8000 | 3 | 8000 | 2.22 | 4.97 (4.88-5.09) | 6.2 | yes | 0 | 0 | 0 |
-| session | opt | db55b61 | 9000 | 3 | 9000 | 2.38 | 5.44 (5.44-5.48) | 6.9 | yes | 0 | 0 | 0 |
-| session | opt | db55b61 | 10000 | 3 | 10000 | 2.62 | 6.22 (6.18-6.26) | 8.2 | yes | 0 | 0 | 0 |
-| session | opt | db55b61 | 11000 | 3 | 11000 | 3.01 | 7.25 (6.91-7.28) | 9.4 | yes | 0 | 0 | 0 |
-| session | opt | db55b61 | 12000 | 3 | 11999 | 4.14 | 14.5 (13.5-18.56) | 22.1 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 2000 | 3 | 1999 | 2.04 | 6.93 (6.76-6.93) | 9.2 | yes | 0 | 0 | 0 |
+| click | base | bbab2e4 | 3000 | 3 | 2998 | 2.52 | 9.1 (9.08-9.34) | 11.8 | yes | 0 | 0 | 0 |
+| click | base | bbab2e4 | 4000 | 3 | 3997 | 3.18 | 12.18 (11.91-12.18) | 15.5 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 5000 | 3 | 4996 | 6.56 | 24.48 (24.43-26.82) | 37.2 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 6000 | 3 | 5409 | 3540.0 | 6220.0 (5600.0-6410.0) | 6700.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 7000 | 3 | 5456 | 7730.0 | 13310.0 (13090.0-13460.0) | 13770.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 8000 | 3 | 5447 | 11040.0 | 19010.0 (18630.0-19200.0) | 19450.0 | no | 0 | 0 | 0 |
+| click | base | bbab2e4 | 9000 | 3 | 5460 | 13890.0 | 23400.0 (23100.0-23610.0) | 23860.0 | no | 0 | 0 | 0 |
+| click | opt | db55b61 | 2000 | 3 | 1999 | 1.72 | 3.34 (3.3-3.35) | 3.9 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 3000 | 3 | 2998 | 1.85 | 3.86 (3.84-3.87) | 4.7 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 4000 | 3 | 3997 | 1.97 | 4.09 (4.05-4.24) | 5.0 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 5000 | 3 | 4996 | 2.15 | 4.72 (4.68-4.72) | 5.9 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 6000 | 3 | 5995 | 2.34 | 5.18 (5.17-5.26) | 6.6 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 7000 | 3 | 6994 | 2.61 | 5.96 (5.94-6.09) | 7.8 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 8000 | 3 | 7993 | 2.94 | 7.11 (6.96-7.18) | 9.3 | yes | 0 | 0 | 0 |
+| click | opt | db55b61 | 9000 | 3 | 8992 | 3.5 | 8.61 (8.46-8.63) | 11.2 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 2000 | 3 | 1999 | 1.82 | 3.95 (3.92-4.01) | 5.0 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 3000 | 3 | 2998 | 2.02 | 4.61 (4.58-4.64) | 5.6 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 4000 | 3 | 3997 | 2.19 | 5.01 (4.92-5.05) | 6.1 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 5000 | 3 | 4996 | 2.5 | 5.83 (5.81-5.86) | 7.1 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 6000 | 3 | 5995 | 2.77 | 6.62 (6.57-6.66) | 8.3 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 7000 | 3 | 6994 | 3.2 | 7.79 (7.74-7.88) | 9.9 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 8000 | 3 | 7993 | 3.95 | 9.57 (9.55-9.85) | 12.2 | yes | 0 | 0 | 0 |
+| click | opt-g1 | db55b61 | 9000 | 3 | 8992 | 7.54 | 31.26 (26.35-45.92) | 47.1 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 6000 | 3 | 6000 | 2.27 | 5.77 (5.73-5.79) | 8.6 | yes | 0 | 0 | 0 |
+| session | base | bbab2e4 | 8000 | 3 | 7999 | 2.8 | 7.7 (7.62-7.79) | 11.1 | yes | 0 | 0 | 0 |
+| session | base | bbab2e4 | 9000 | 3 | 8999 | 3.27 | 9.3 (9.26-9.51) | 13.3 | yes | 0 | 0 | 0 |
+| session | base | bbab2e4 | 10000 | 3 | 9999 | 5.22 | 26.29 (19.98-26.46) | 46.4 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 11000 | 3 | 10388 | 1860.0 | 3640.0 (2940.0-3650.0) | 3860.0 | no | 0 | 0 | 0 |
+| session | base | bbab2e4 | 12000 | 3 | 10490 | 4290.0 | 7630.0 (7510.0-8070.0) | 8010.0 | no | 0 | 0 | 0 |
+| session | opt | db55b61 | 6000 | 3 | 6000 | 1.85 | 4.07 (3.98-4.11) | 5.0 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 8000 | 3 | 8000 | 2.01 | 4.59 (4.56-4.59) | 5.8 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 9000 | 3 | 9000 | 2.19 | 4.94 (4.67-5.03) | 6.3 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 10000 | 3 | 10000 | 2.35 | 5.43 (5.22-5.45) | 7.0 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 11000 | 3 | 11000 | 2.57 | 6.0 (5.89-6.13) | 7.8 | yes | 0 | 0 | 0 |
+| session | opt | db55b61 | 12000 | 3 | 11999 | 2.78 | 6.63 (6.44-6.94) | 8.5 | yes | 0 | 0 | 0 |
 <!-- results:m1-serving:end -->
 
 The checks fixed before the measurements (`docs/design.md`, 6.4-g), `b` against `a`: capacity at
 10 ms (the highest rate within 10 ms in every round) and median p99 at one rate. `target`:
 checkpoint 4's target, met if `opt` doubles the capacity or halves p99 at the highest rate `base`
-sustains (9,000/s on the session workload, a comparison: the target is judged on `click`).
-`row-by-row path`: kept only if it lowers p99 by more
-than the rounds' range at the two highest rates both builds sustain.
+sustains (9,000/s on the session workload, a comparison: the target is judged on `click`). In
+this campaign `base` sustains 10,000/s on the session workload too; the comparison point stays
+at the 9,000/s fixed before, where the session check misses the p99 rule, and its capacity rule
+cannot be decided because `opt` stays within 10 ms at the top of the grid (`docs/design.md`,
+6.4-g). `row-by-row path`: kept only if it lowers p99 by more than the rounds' range at the two
+highest rates both builds sustain.
 
 <!-- results:m1-serving-target:start -->
 | workload | check | a | b | capacity_10ms_a | capacity_10ms_b | capacity_ratio | p99_rate | p99_a_ms | p99_b_ms | p99_ratio | met |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| click | target | base | opt | 3000 | 8000 | 2.6700 | 5000 | 91.1400 | 4.9600 | 0.0500 | True |
-| click | row-by-row path | opt-g1 | opt | 7000 | 8000 | 1.1400 | 8000 | 21.1400 | 8.3000 | 0.3900 | True |
-| session | target | base | opt | 8000 | 11000 | 1.3800 | 9000 | 21.1000 | 5.4400 | 0.2600 | True |
+| click | target | base | opt | 3000 | 9000 | 3.0000 | 5000 | 24.4800 | 4.7200 | 0.1900 | True |
+| click | row-by-row path | opt-g1 | opt | 8000 | 9000 | 1.1200 | 9000 | 31.2600 | 8.6100 | 0.2800 | True |
+| session | target | base | opt | 9000 | 12000 | 1.3300 | 9000 | 9.3000 | 4.9400 | 0.5300 | False |
 <!-- results:m1-serving-target:end -->
 
 ## How results are verified
@@ -245,14 +266,14 @@ uv run python scripts/run_gbdt.py valid --modal --strict
 uv run python scripts/run_two_tower.py sequences    # click sequences (Modal CPU container)
 uv run python scripts/run_two_tower.py valid --all-variants --set 'two_tower.delays_s=[0]'
 uv run python scripts/run_two_tower.py valid        # frozen configuration, all delays (Modal GPU)
+uv run python scripts/run_two_tower.py valid --set 'two_tower.delays_s=[0]'   # the same, delay 0
 uv run python scripts/run_ann.py                    # HNSW against exact search (local CPU)
 uv run python scripts/run_click_slices.py           # click recall by kind of target (local CPU)
-# the same without a session's own targets as in-batch negatives (docs/design.md, 6.1-f)
-uv run python scripts/run_two_tower.py valid --set two_tower.reject_session_targets=true --set 'two_tower.delays_s=[0]'
-uv run python scripts/run_click_slices.py --set two_tower.reject_session_targets=true
 uv run python scripts/run_two_tower.py topk --mode valid
 uv run python scripts/run_gbdt.py valid --modal --set gbdt.n_tower=20
 uv run python scripts/export_serving.py             # model and index for the C++ service
+# the configuration frozen on 2026-12-02 (docs/design.md, 6.1-d): the commands above that take
+# --set, with --set two_tower.reject_session_targets=false; the others at the commit in its row
 uv run python scripts/loadtest.py requests --weighting click     # load-test request files
 uv run python scripts/loadtest.py requests --weighting session
 # the load test runs on the load-test machine: serving/README.md
