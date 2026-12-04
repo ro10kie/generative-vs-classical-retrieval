@@ -31,12 +31,16 @@ def results_table(
         if r.get("rung") not in COMPETITION_RUNGS:
             continue
         rec, ndcg = r["metrics"]["recall@20"], r["metrics"]["ndcg@20"]
+        n_tower = int(r["config"].get("gbdt", {}).get("n_tower", 0))
         rows.append(
             {
                 "rung": r["rung"],
                 "pad": r["config"].get("rules", {}).get("pad"),  # None: the rung does not pad
                 # two-tower items added per session as GBDT candidates (0: none)
-                "two_tower": int(r["config"].get("gbdt", {}).get("n_tower", 0)),
+                "two_tower": n_tower,
+                # whether that two-tower model left a session's own targets out of its in-batch
+                # negatives (docs/design.md, 6.1-f); None without two-tower candidates
+                "reject_session": _reject_session(r["config"]) if n_tower else None,
                 "setting": r["config"].get("eval", {}).get("setting", "competition"),
                 "score": rec["total"],
                 "recall_clicks": rec["clicks"],
@@ -54,9 +58,22 @@ def results_table(
     return (
         pl.DataFrame(rows)
         .with_columns(_o=pl.col("rung").replace_strict(order, default=len(order)))
-        .sort("_o", "pad", "two_tower", descending=[False, True, False])
+        .sort(
+            "_o",
+            "pad",
+            "two_tower",
+            "reject_session",
+            descending=[False, True, False, False],
+            nulls_last=True,
+        )
         .drop("_o")
     )
+
+
+def _reject_session(config: dict) -> bool:
+    """The two-tower setting of docs/design.md, 6.1-f, as a result file's configuration has it
+    (absent: off)."""
+    return bool(config.get("two_tower", {}).get("reject_session_targets", False))
 
 
 def _tower_runs(results_dir: Path, include_dirty: bool) -> pl.DataFrame:
@@ -125,7 +142,7 @@ def delay_table(results_dir: Path, config_hash: str, include_dirty: bool = False
 
 
 def ann_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
-    """HNSW against exact search, per ef_search (gvcr.ann)."""
+    """HNSW against exact search, per model and ef_search (gvcr.ann)."""
     rows = []
     for r in load_results(results_dir, "valid", include_dirty):
         if r.get("experiment") != "ann":
@@ -133,6 +150,8 @@ def ann_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
         for ef, m in r["by_ef_search"].items():
             rows.append(
                 {
+                    "reject_session": _reject_session(r["config"]),
+                    "config": r["config_hash"],
                     "ef_search": int(ef),
                     "overlap@20": m["overlap_at_k"],
                     "recall_ann": m["click_protocol"]["recall"],
@@ -144,7 +163,7 @@ def ann_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
                     "commit": r["commit"],
                 }
             )
-    return pl.DataFrame(rows).sort("ef_search") if rows else pl.DataFrame()
+    return pl.DataFrame(rows).sort("reject_session", "ef_search") if rows else pl.DataFrame()
 
 
 SLICE_KINDS = ["all", "repeat", "last", "earlier", "new"]  # row order (gvcr.click_slices)
