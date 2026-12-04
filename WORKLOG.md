@@ -2,6 +2,23 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-04 (online path: requests by session)
+
+**Tried.** The C++ service of 6.4 reads a session's window from the online store (`docs/design.md`, 6.5-h): `POST /recommend/session` with the session id and the click that triggered the request; each batch worker reads its batch's sessions from Valkey with one MGET over its own hiredis connection, merges the click and runs the GRU and the search as before.
+
+**Found.**
+- On a tiny export, a request by session gives the same list as the same clicks sent in the request: with the store lacking the click, already counting it, counting later clicks, a long session, a repeated item and no stored window (`tests/test_runs.py`, against a Valkey container; Apple M4). A malformed stored value fails only its own request; requests by clicks keep working when the store is down.
+
+**Failed.**
+- The first version merged the click by item and time, appending it unless the stored window ended with the same item at the same time. A review found two cases it gets wrong: two clicks in the same millisecond, where the stored window may already hold a later one, and the same item clicked twice in the same millisecond. The request now carries the click's position (the session's click count with it), and the click is appended only when the stored window counts fewer.
+- The first version also failed the first request after the store closed the connection (as on a restart), and against a store that does not answer it made every batch with a request by session wait for the full timeout. A closed connection is now reopened and the read sent once more, and after a failed connection a worker fails at once for a second.
+
+**Technical decisions.**
+- An unreachable store answers 503, a malformed stored window 500; `GET /stats` reports the store reads (batches, keys, failures, time per read).
+- The service checks at startup that the model's window is the streaming job's (51).
+
+**Next.** The measured runs on the AWS host, once the vCPU quota allows a c7i.4xlarge (the account's limit is 8 vCPUs; an increase to 16 is requested).
+
 ## 2026-12-04 (streaming path: the job on the laptop, parity and a pilot)
 
 **Tried.** Built the streaming path and ran it on the laptop (Apple M4; Docker with 10 CPUs and 9.7 GB) on the 1% smoke sample: a Flink 2.3.0 image with PyFlink, Kafka 4.4 (KRaft), Valkey 9.2 and a tools container in Docker Compose; the PyFlink job that keeps each session's window in keyed state and writes it to Valkey after every click; an open-loop producer; a driver that replays the events before the cut, stops the job with a savepoint, checks the store, replays the validation week from the savepoint on a fresh topic and checks the store again, optionally killing the task manager in the first part. Then a pilot of throughput and latency, to plan the measured runs. Pilot numbers are from the smoke sample on the laptop and are not results.
