@@ -1,0 +1,145 @@
+import numpy as np
+import polars as pl
+
+from gvcr.data import TYPE_CODES
+from gvcr.stream_data import (
+    CLICK,
+    compare_windows,
+    offline_windows,
+    replay_order,
+    replay_stats,
+)
+
+CART = TYPE_CODES["carts"]
+
+
+def events(rows):
+    return pl.DataFrame(
+        rows,
+        schema={
+            "session": pl.Int32,
+            "pos": pl.Int16,
+            "aid": pl.Int32,
+            "ts": pl.Int64,
+            "type": pl.Int8,
+        },
+        orient="row",
+    )
+
+
+def random_events(seed=0, sessions=200, window_hits=True):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for s in range(sessions):
+        n = int(rng.integers(1, 120 if window_hits else 10))
+        t = int(rng.integers(0, 10_000))
+        for pos in range(n):
+            t += int(rng.choice([0, 0, 1, 500, 70_000]))  # equal times within a session too
+            rows.append((s, pos, int(rng.integers(0, 50)), t, int(rng.choice([0, 0, 0, 1, 2]))))
+    return events(rows)
+
+
+def fold_windows(df, window, before_ts=None):
+    """What the stream does: walk the events in replay order and keep each session's window."""
+    state = {}
+    for s, aid, ts, typ in replay_order(df.lazy()).collect().iter_rows():
+        if typ != CLICK or (before_ts is not None and ts >= before_ts):
+            continue
+        count, _, aids = state.get(s, (0, -1, []))
+        state[s] = (count + 1, ts, (aids + [aid])[-window:])
+    return pl.DataFrame(
+        [(s, c, t, a) for s, (c, t, a) in state.items()],
+        schema={
+            "session": pl.Int32,
+            "count": pl.Int32,
+            "last_ts": pl.Int64,
+            "aids": pl.List(pl.Int32),
+        },
+        orient="row",
+    ).sort("session")
+
+
+def test_replay_order_is_by_time_and_keeps_each_sessions_file_order():
+    df = events(
+        [
+            (2, 0, 20, 100, CLICK),
+            (2, 1, 21, 100, CLICK),  # same time as the event before: file order kept
+            (1, 0, 10, 50, CLICK),
+            (1, 1, 11, 100, CART),
+            (1, 2, 12, 300, CLICK),
+        ]
+    )
+    out = replay_order(df.lazy()).collect()
+    assert out.columns == ["session", "aid", "ts", "type"]
+    assert out["aid"].to_list() == [10, 11, 20, 21, 12]
+
+
+def test_offline_windows_by_hand():
+    df = events(
+        [
+            (1, 0, 10, 50, CLICK),
+            (1, 1, 11, 60, CART),
+            (1, 2, 12, 70, CLICK),
+            (1, 3, 13, 80, CLICK),
+            (2, 0, 20, 90, CART),  # no click: no window
+        ]
+    )
+    w = offline_windows(df.lazy(), window=2)
+    assert w.to_dicts() == [{"session": 1, "count": 3, "last_ts": 80, "aids": [12, 13]}]
+    cut = offline_windows(df.lazy(), window=2, before_ts=80)
+    assert cut.to_dicts() == [{"session": 1, "count": 2, "last_ts": 70, "aids": [10, 12]}]
+
+
+def test_offline_windows_equal_the_stream_fold():
+    df = random_events()
+    middle = int(df["ts"].median())
+    for before in (None, middle):
+        expected = offline_windows(df.lazy(), window=51, before_ts=before)
+        result = compare_windows(expected, fold_windows(df, 51, before))
+        assert result["equal"], result
+    assert offline_windows(df.lazy(), window=51)["count"].max() > 51  # long sessions covered
+
+
+def test_compare_windows_reports_each_kind_of_difference():
+    df = random_events(seed=1, window_hits=False)
+    expected = offline_windows(df.lazy(), window=51)
+    stored = expected.filter(pl.col("session") != 3)  # missing
+    stored = pl.concat(
+        [
+            stored,
+            pl.DataFrame(
+                {"session": [999], "count": [1], "last_ts": [0], "aids": [[1]]},
+                schema=stored.schema,
+            ),
+        ]
+    )  # extra
+    stored = stored.with_columns(
+        aids=pl.when(pl.col("session") == 5).then(pl.col("aids").list.reverse()).otherwise("aids"),
+        last_ts=pl.when(pl.col("session") == 7).then(pl.col("last_ts") + 1).otherwise("last_ts"),
+    )
+    r = compare_windows(expected, stored)
+    assert not r["equal"]
+    assert (r["missing"], r["extra"]) == (1, 1)
+    assert r["examples"]["missing"] == [3] and r["examples"]["extra"] == [999]
+    assert 7 in r["examples"]["differ"]
+    assert compare_windows(expected, expected)["equal"]
+
+
+def test_replay_stats_small():
+    df = events(
+        [
+            (1, 0, 10, 0, CLICK),
+            (1, 1, 11, 1_000, CLICK),
+            (1, 2, 12, 3_000, CLICK),
+            (2, 0, 20, 2_000, CART),
+            (2, 1, 21, 2_000, CLICK),
+        ]
+    )
+    ordered = replay_order(df.lazy()).collect()
+    r = replay_stats(df.lazy(), 2, ordered["ts"].to_numpy(), ordered["session"].to_numpy())
+    assert r["events"] == 5 and r["sessions"] == 2 and r["clicks"] == 4
+    assert r["events_busiest_second"] == 2  # ts 2,000 twice
+    assert r["window_clicks"] == 3  # min(3, 2) + min(1, 2)
+    assert r["share_sessions_over_window"] == 0.5
+    assert r["share_clicks_after_window"] == 0.25
+    assert r["click_gap_s"]["share_le_1s"] == 0.5  # gaps 1 s and 2 s

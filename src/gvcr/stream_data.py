@@ -1,0 +1,212 @@
+"""Offline side of the streaming path (docs/design.md, 6.5): the time-ordered replay files, the
+replay's sizes, and the session windows the online store must hold, for the parity check.
+
+Replay order is (ts, session, pos): within a session, time never decreases in file order, so
+every session keeps its file order. The replay is split at the local validation split's cut
+(section 4.1): events before it, then the validation week.
+
+A window is what the Flink job keeps per session (streaming/src/gvcr_stream/window.py): for a
+session with at least one click before a time, its click count, the time of its last click and
+its last `window` clicks in file order (the order of gvcr.click_protocol).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+
+from gvcr.data import TYPE_CODES
+from gvcr.paths import Paths
+from gvcr.provenance import provenance, write_result
+from gvcr.split import compute_split_ts
+
+REPLAY_COLUMNS = ["session", "aid", "ts", "type"]
+PARTS = ("before_cut", "from_cut")
+CLICK = TYPE_CODES["clicks"]
+
+
+def stream_dir(cfg: dict) -> Path:
+    return Paths.from_config(cfg).data / "stream"
+
+
+def replay_path(cfg: dict, part: str) -> Path:
+    return stream_dir(cfg) / f"replay-{part}.parquet"
+
+
+def replay_cut(cfg: dict) -> int:
+    """The validation split's cut (ms): the first replay part has the events before it."""
+    return compute_split_ts(
+        pl.scan_parquet(Paths.from_config(cfg).train), int(cfg["split"]["days"])
+    )
+
+
+def replay_order(events: pl.LazyFrame) -> pl.LazyFrame:
+    return events.sort("ts", "session", "pos").select(REPLAY_COLUMNS)
+
+
+def offline_windows(
+    events: pl.LazyFrame, window: int, before_ts: int | None = None
+) -> pl.DataFrame:
+    """One row per session with a click before `before_ts` (all clicks if None): session,
+    count, last_ts, aids (the last `window` clicks, oldest first), sorted by session."""
+    clicks = events.filter(pl.col("type") == CLICK)
+    if before_ts is not None:
+        clicks = clicks.filter(pl.col("ts") < before_ts)
+    return (
+        clicks.sort("session", "pos")
+        .group_by("session", maintain_order=True)
+        .agg(
+            pl.len().cast(pl.Int32).alias("count"),
+            pl.col("ts").last().alias("last_ts"),
+            pl.col("aid").tail(window).cast(pl.Int32).alias("aids"),
+        )
+        .collect()
+    )
+
+
+def compare_windows(expected: pl.DataFrame, stored: pl.DataFrame, examples: int = 5) -> dict:
+    """Exact comparison of two window tables (columns of `offline_windows`)."""
+    j = expected.join(stored, on="session", how="full", suffix="_stored", coalesce=True)
+    missing = j.filter(pl.col("count_stored").is_null())
+    extra = j.filter(pl.col("count").is_null())
+    both = j.filter(pl.col("count").is_not_null() & pl.col("count_stored").is_not_null())
+    differ = both.filter(
+        (pl.col("count") != pl.col("count_stored"))
+        | (pl.col("last_ts") != pl.col("last_ts_stored"))
+        | (pl.col("aids") != pl.col("aids_stored"))
+    )
+
+    def first(df: pl.DataFrame) -> list[int]:
+        return df.sort("session")["session"].head(examples).to_list()
+
+    out = {
+        "expected": expected.height,
+        "stored": stored.height,
+        "missing": missing.height,
+        "extra": extra.height,
+        "differ": differ.height,
+        "examples": {"missing": first(missing), "extra": first(extra), "differ": first(differ)},
+    }
+    out["equal"] = out["missing"] == out["extra"] == out["differ"] == 0
+    return out
+
+
+def replay_stats(
+    events: pl.LazyFrame, window: int, sorted_ts: np.ndarray, sorted_sessions: np.ndarray
+) -> dict:
+    """The sizes behind the design (6.5): rates, sessions, window contents, gaps between a
+    session's clicks, and sessions live at a time. `sorted_ts` / `sorted_sessions`: the events
+    in replay order (for the live-session counts)."""
+    ts = (
+        events.select(
+            pl.col("ts").min().alias("lo"), pl.col("ts").max().alias("hi"), pl.len().alias("n")
+        )
+        .collect()
+        .row(0, named=True)
+    )
+    span_s = (ts["hi"] - ts["lo"]) / 1000
+    per_s = events.group_by(pl.col("ts") // 1000).len().select(pl.col("len").max()).collect().item()
+    per_min = (
+        events.group_by(pl.col("ts") // 60_000).len().select(pl.col("len").max()).collect().item()
+    )
+    s = (
+        events.group_by("session")
+        .agg(
+            ((pl.col("ts").max() - pl.col("ts").min()) / 86_400_000).alias("days"),
+            (pl.col("type") == CLICK).sum().cast(pl.Int64).alias("clicks"),
+        )
+        .collect()
+    )
+    clicks = s["clicks"]
+    gaps = (
+        events.filter(pl.col("type") == CLICK)
+        .sort("session", "pos")
+        .select(pl.col("ts").diff().over("session").alias("gap"))
+        .drop_nulls()
+        .collect()["gap"]
+    )
+    gap_s = gaps / 1000
+    # Sessions with an event in the last 30 minutes or 24 hours, every 6 hours from the end of
+    # the first day (none when the events span less than a day).
+    live = {}
+    first_sample = int(sorted_ts[0]) + 86_400_000
+    samples = np.arange(first_sample, int(sorted_ts[-1]) + 1, 6 * 3_600_000)
+    for name, idle_ms in (("30min", 1_800_000), ("24h", 86_400_000)):
+        if not len(samples):
+            live[name] = None
+            continue
+        counts = []
+        for t in samples:
+            lo, hi = np.searchsorted(sorted_ts, [t - idle_ms, t], side="right")
+            counts.append(len(np.unique(sorted_sessions[lo:hi])))
+        counts = np.array(counts)
+        live[name] = {
+            "min": int(counts.min()),
+            "median": float(np.median(counts)),
+            "max": int(counts.max()),
+        }
+    return {
+        "events": ts["n"],
+        "span_days": span_s / 86_400,
+        "events_per_s_mean": ts["n"] / span_s,
+        "events_busiest_second": per_s,
+        "events_per_s_busiest_minute": per_min / 60,
+        "sessions": s.height,
+        "session_days": {q: s["days"].quantile(q) for q in (0.5, 0.9)} | {"max": s["days"].max()},
+        "clicks": int(clicks.sum()),
+        "share_sessions_over_window": float((clicks > window).mean()),
+        "share_clicks_after_window": float(
+            (clicks - window).clip(lower_bound=0).sum() / clicks.sum()
+        ),
+        "window_clicks": int(clicks.clip(upper_bound=window).sum()),
+        "click_gap_s": {q: gap_s.quantile(q) for q in (0.01, 0.1, 0.5)}
+        | {f"share_le_{x}s": float((gaps <= 1000 * x).mean()) for x in (1, 5, 10)},
+        "live_sessions": {"samples_every_h": 6, **live},
+    }
+
+
+def prepare_replay(cfg: dict) -> Path:
+    """Write the two time-ordered replay files and a result file with their sizes."""
+    p = Paths.from_config(cfg)
+    window = int(cfg["two_tower"]["window"])
+    cut = replay_cut(cfg)
+    stream_dir(cfg).mkdir(parents=True, exist_ok=True)
+    files, ts_parts, session_parts = {}, [], []
+    for part, keep in zip(PARTS, (pl.col("ts") < cut, pl.col("ts") >= cut), strict=True):
+        df = replay_order(pl.scan_parquet(p.train).filter(keep)).collect()
+        path = replay_path(cfg, part)
+        df.write_parquet(path, row_group_size=1_000_000)
+        files[part] = {
+            "path": str(path),
+            "events": df.height,
+            "first_ts": df["ts"][0],
+            "last_ts": df["ts"][-1],
+        }
+        ts_parts.append(df["ts"].to_numpy())
+        session_parts.append(df["session"].to_numpy())
+        del df
+    stats = replay_stats(
+        pl.scan_parquet(p.train), window, np.concatenate(ts_parts), np.concatenate(session_parts)
+    )
+    record = {
+        "kind": "stream_replay",
+        **provenance(cfg, None),
+        "cut_ts": cut,
+        "window": window,
+        "files": files,
+        "stats": stats,
+    }
+    return write_result(p.results / "stream" / "replay.json", record)
+
+
+def write_expected_windows(cfg: dict, at: str) -> Path:
+    """The windows the store must hold at the cut ("cut") or after the full replay ("end")."""
+    p = Paths.from_config(cfg)
+    before = replay_cut(cfg) if at == "cut" else None
+    out = offline_windows(pl.scan_parquet(p.train), int(cfg["two_tower"]["window"]), before)
+    path = stream_dir(cfg) / f"expected-{at}.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.write_parquet(path)
+    return path
