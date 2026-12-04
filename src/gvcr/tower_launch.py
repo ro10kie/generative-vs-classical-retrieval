@@ -2,8 +2,9 @@
 Front ends: scripts/run_two_tower.py and notebooks m1_04 / m1_05.
 
 Variants (docs/design.md, section 6.1-b): base = in-batch only; logq = + logQ; mixed = + uniform
-negatives; full = both, all with 8,192 uniform negatives as in the ablation; final = the
-configuration file as frozen (full with 32,768).
+negatives; full = both, all with 8,192 uniform negatives and a session's own targets among its
+in-batch negatives, as in the ablation; final = the configuration file as frozen (full with
+32,768 and a session's own targets left out of its in-batch negatives, 6.1-f).
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ from gvcr.provenance import git_state, write_result
 from gvcr.runs import TOWER_SECTIONS
 
 VARIANTS = {
-    "base": {"logq": False, "n_uniform": 0},
-    "logq": {"logq": True, "n_uniform": 0},
-    "mixed": {"logq": False, "n_uniform": 8192},
-    "full": {"logq": True, "n_uniform": 8192},
+    "base": {"logq": False, "n_uniform": 0, "reject_session_targets": False},
+    "logq": {"logq": True, "n_uniform": 0, "reject_session_targets": False},
+    "mixed": {"logq": False, "n_uniform": 8192, "reject_session_targets": False},
+    "full": {"logq": True, "n_uniform": 8192, "reject_session_targets": False},
     "final": {},
 }
 ABLATION = ["base", "logq", "mixed", "full"]
@@ -115,16 +116,23 @@ def train_and_score(
 
 def score_test_week(config: str, extra: dict | None = None, allow_heldout: bool = False) -> Path:
     """The one test-week evaluation of the frozen configuration's four-week models
-    (docs/design.md, 4.5), on a Modal GPU. Guarded; the use is logged here."""
-    from gvcr.heldout import log_use, require
+    (docs/design.md, 4.5), on a Modal GPU. Guarded, and refused once the rung has a test-week
+    result; the use is logged here."""
+    from gvcr.heldout import HeldoutAccessError, log_use, require
     from gvcr.modal_app import app, tower_test
 
     require(allow_heldout, "score_test_week")
     frozen = {"two_tower", "eval"} & set(extra or {})
     if frozen:  # the test week scores the configuration file as frozen, nothing else
         raise ValueError(f"the test-week evaluation takes no overrides of {sorted(frozen)}")
-    state = git_state()
     cfg = load_config(config, overrides=extra or {})
+    done = sorted((Paths.from_config(cfg).results / "test").glob("two_tower-*.json"))
+    if done:  # a configuration frozen after that evaluation gets no test-week number
+        raise HeldoutAccessError(
+            f"the two-tower rung has had its test-week evaluation ({done[0].name}); the test "
+            "week is scored once per rung (docs/design.md, 4.5)"
+        )
+    state = git_state()
     with app.run():
         out = tower_test.remote(config, {"_git": state, **(extra or {})}, allow_heldout=True)
     out["config_source"] = cfg["_source"]

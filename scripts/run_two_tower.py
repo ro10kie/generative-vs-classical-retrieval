@@ -7,7 +7,11 @@ training and the one test-week evaluation (organizers' click-only protocol).
     uv run python scripts/run_two_tower.py topk --mode valid          # top lists for the GBDT
     uv run python scripts/run_two_tower.py full                       # train on all four weeks
     uv run python scripts/run_two_tower.py test --allow-heldout       # the one test-week score
+    ... --set two_tower.reject_session_targets=false    # the configuration frozen on 2026-12-02
     ... --gpu L4 --set two_tower.epochs=1 --set two_tower.max_train_sessions=200000   # debugging
+
+The test-week score was taken once, on 2026-12-02, for the configuration frozen then; the command
+now refuses (docs/design.md, 4.5).
 
 Same as notebooks m1_04 and m1_05. Logic: gvcr.tower_launch (variants, Modal jobs, result
 files), gvcr.runs, gvcr.two_tower, gvcr.tower_eval.

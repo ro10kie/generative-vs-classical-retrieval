@@ -173,12 +173,29 @@ def test_overrides_reject_malformed_and_unknown_keys():
     assert cfg["eval"]["setting"] == "strict"
 
 
-@pytest.mark.parametrize("value", ["false", "False", "True", "1"])
-def test_a_switch_takes_only_true(value):
+@pytest.mark.parametrize("value", ["False", "True", "1", "0"])
+def test_a_switch_takes_true_or_false_and_off_is_left_out(value):
     from gvcr.config import parse_overrides
 
     switch = "two_tower.reject_session_targets"
     on = load_config("configs/m1.toml", overrides=parse_overrides([f"{switch}=true"]))
+    off = load_config("configs/m1.toml", overrides=parse_overrides([f"{switch}=false"]))
     assert on["two_tower"]["reject_session_targets"] is True
-    with pytest.raises(ValueError, match="switch"):  # absent means off; anything else is refused
+    assert "reject_session_targets" not in off["two_tower"]  # off has one form, so one hash
+    with pytest.raises(ValueError, match="switch"):  # a typed True or False arrives as a string
         load_config("configs/m1.toml", overrides=parse_overrides([f"{switch}={value}"]))
+
+
+@pytest.mark.parametrize("value", ["false", '"yes"'])
+def test_a_switch_in_the_configuration_file_is_checked_too(tmp_path, value):
+    line = "reject_session_targets = true"
+    with open("configs/m1.toml") as f:
+        text = f.read()
+    assert line in text
+    path = tmp_path / "m1.toml"
+    path.write_text(text.replace(line, f"reject_session_targets = {value}"))
+    if value == "false":
+        assert "reject_session_targets" not in load_config(path)["two_tower"]
+    else:
+        with pytest.raises(ValueError, match="switch"):
+            load_config(path)

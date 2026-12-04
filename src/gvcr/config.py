@@ -15,9 +15,9 @@ from typing import Any
 SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
 # Override paths that may be absent from the configuration file.
 OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower"), ("two_tower", "reject_session_targets")}
-# Optional keys that are switches: absent means off, so the only value an override may give is
-# true. A capitalised True or False would arrive as a (truthy) string, and an explicit false would
-# give the configuration a second hash for the same settings.
+# Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
+# capitalised True or False would arrive as a string). False is removed once the configuration is
+# merged, so a switched-off configuration has one hash whether the switch is written or not.
 SWITCHES = {("two_tower", "reject_session_targets")}
 FREE_SECTIONS = {"_git", "paths"}
 
@@ -48,6 +48,7 @@ def load_config(path: str | Path, smoke: bool = False, overrides: dict | None = 
         _check_keys(cfg, overrides)
         cfg = _merge(cfg, overrides)
         sources.append("overrides")
+    _drop_switches_that_are_off(cfg)
     cfg["_source"] = sources
     cfg["smoke"] = bool(smoke)
     return cfg
@@ -59,6 +60,18 @@ def config_hash(*sections: Any) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:10]
 
 
+def _drop_switches_that_are_off(cfg: dict) -> None:
+    """Remove every switch set to false, from the file or an override (see SWITCHES)."""
+    for section, key in SWITCHES:
+        node = cfg.get(section)
+        if not isinstance(node, dict) or key not in node:
+            continue
+        if node[key] is False:
+            del node[key]
+        elif node[key] is not True:
+            raise ValueError(f"{section}.{key} is a switch: set it to true or false")
+
+
 def _check_keys(base: dict, overrides: dict, prefix: tuple = ()) -> None:
     """Every overridden key must exist in the configuration, so a misspelt key fails instead of
     silently creating a setting nothing reads."""
@@ -66,8 +79,8 @@ def _check_keys(base: dict, overrides: dict, prefix: tuple = ()) -> None:
         path = (*prefix, key)
         if not prefix and key in FREE_SECTIONS:
             continue
-        if path in SWITCHES and value is not True:
-            raise ValueError(f"{'.'.join(path)} is a switch: set it to true or leave it out")
+        if path in SWITCHES and not isinstance(value, bool):
+            raise ValueError(f"{'.'.join(path)} is a switch: set it to true or false")
         if path in OPTIONAL_KEYS:
             continue
         if not isinstance(base, dict) or key not in base:

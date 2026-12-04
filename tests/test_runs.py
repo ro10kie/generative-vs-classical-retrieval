@@ -189,25 +189,65 @@ def test_tower_checkpoint_key_ignores_scoring_only_settings():
     assert tower_train_key(other_split) != tower_train_key(base)
 
 
-def test_frozen_tower_keys_stay_and_the_session_setting_gives_new_ones():
-    """The frozen configuration's checkpoint key, result hash and breakdown key, as its files
-    are named; with reject_session_targets on (docs/design.md, 6.1-f) all three change."""
+def test_frozen_tower_keys_and_the_earlier_ones_with_the_switch_off():
+    """The frozen configuration's keys as its files are named (docs/design.md, 6.1-f); with
+    reject_session_targets=false those of the configuration frozen on 2026-12-02 and of the
+    GBDT run and four-week models built on it; the ablation's result hashes as reported."""
     from gvcr.config import config_hash, parse_overrides
-    from gvcr.runs import TOWER_SECTIONS, click_slices_key, tower_train_key
+    from gvcr.runs import (
+        TOWER_SECTIONS,
+        click_slices_key,
+        gbdt_sections,
+        tower_checkpoint_name,
+        tower_train_key,
+    )
+    from gvcr.tower_launch import ABLATION, variant_overrides
+
+    def load(*items, extra=None):
+        return load_config(REPO / "configs/m1.toml", overrides=extra or parse_overrides(items))
 
     def keys(cfg):
         result = config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS})
-        return tower_train_key(cfg), result, click_slices_key(cfg)
+        four_weeks = tower_checkpoint_name(cfg, 0, "full_train")
+        return tower_train_key(cfg), result, click_slices_key(cfg), four_weeks
 
     frozen = load_config(REPO / "configs/m1.toml")
-    assert "reject_session_targets" not in frozen["two_tower"]  # absent means off
-    assert keys(frozen) == ("53fd3d19fc", "bd89483d8b", "6fc903d320")
-    on = load_config(
-        REPO / "configs/m1.toml",
-        overrides=parse_overrides(["two_tower.reject_session_targets=true"]),
+    assert frozen["two_tower"]["reject_session_targets"] is True
+    assert keys(frozen) == (
+        "ecec1e59bf",
+        "f5650a3345",
+        "acc2428476",
+        "two_tower-train-full_train-f451f6b02e-seed0.pt",
     )
-    assert on["two_tower"]["reject_session_targets"] is True
-    assert all(a != b for a, b in zip(keys(on), keys(frozen), strict=True))
+    earlier = load("two_tower.reject_session_targets=false")
+    assert "reject_session_targets" not in earlier["two_tower"]  # as before the switch existed
+    assert keys(earlier) == (
+        "53fd3d19fc",
+        "bd89483d8b",
+        "6fc903d320",
+        "two_tower-train-full_train-2540ec4763-seed0.pt",
+    )
+    gbdt = load("gbdt.n_tower=20", "two_tower.reject_session_targets=false")
+    assert config_hash("gbdt", gbdt_sections(gbdt)) == "e2e9fd0d6a"  # Kaggle late submission 3
+    reported = {
+        "base": "6625ae0e6b",
+        "logq": "86a4a4a9f8",
+        "mixed": "e9999a6bda",
+        "full": "2acb3f88c1",
+    }
+    for name in ABLATION:  # run with delays_s=[0]
+        cfg = load(extra=variant_overrides(name, {"two_tower": {"delays_s": [0]}}))
+        assert config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS}) == reported[name]
+
+
+def test_test_week_score_refuses_a_second_evaluation_of_the_rung():
+    """The rung's test week was scored on 2026-12-02 (results/m1/test/); a configuration frozen
+    later gets no test-week number (docs/design.md, 4.5)."""
+    from gvcr.heldout import HeldoutAccessError
+    from gvcr.tower_launch import score_test_week
+
+    with pytest.raises(HeldoutAccessError, match="once per rung"):  # before anything reaches Modal
+        score_test_week("configs/m1.toml", allow_heldout=True)
 
 
 def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
@@ -250,13 +290,15 @@ def test_two_tower_run_and_ann_on_its_checkpoint(cfg, tmp_path):
 
     from gvcr.runs import load_tower
 
+    assert cfg["two_tower"]["reject_session_targets"] is True  # the frozen configuration
     state = torch.load(ckpt, weights_only=False)
     del state["params"]["reject_session_targets"]
     torch.save(state, tmp_path / "older.pt")
-    load_tower(cfg, tmp_path / "older.pt", 0)
+    off = _merge(cfg, {})
+    del off["two_tower"]["reject_session_targets"]  # as load_config leaves a switch that is off
+    load_tower(off, tmp_path / "older.pt", 0)
     with pytest.raises(ValueError, match="other settings"):
-        on = _merge(cfg, {"two_tower": {"reject_session_targets": True}})
-        load_tower(on, tmp_path / "older.pt", 0)
+        load_tower(cfg, tmp_path / "older.pt", 0)
 
     # The same model as a candidate source for the GBDT.
     from gvcr.runs import gbdt_sections, run_candidate_recall, run_tower_topk, tower_topk_path
