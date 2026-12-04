@@ -240,7 +240,18 @@ def test_frozen_tower_keys_and_the_earlier_ones_with_the_switch_off():
         assert config_hash("two_tower", {s: cfg[s] for s in TOWER_SECTIONS}) == reported[name]
 
 
-def test_test_week_score_refuses_a_second_evaluation_of_the_rung():
+@pytest.fixture
+def modal_refused(monkeypatch):
+    """Fail instead of starting a Modal app: the guards under test must stop a call first."""
+    import gvcr.modal_app
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a guard let the call reach Modal")
+
+    monkeypatch.setattr(gvcr.modal_app.app, "run", refuse)
+
+
+def test_test_week_score_refuses_a_second_evaluation_of_the_rung(modal_refused):
     """The rung's test week was scored on 2026-12-02 (results/m1/test/); a configuration frozen
     later gets no test-week number (docs/design.md, 4.5)."""
     from gvcr.heldout import HeldoutAccessError
@@ -372,8 +383,15 @@ def test_four_week_training_and_the_guarded_test_week_score(cfg, tmp_path):
     assert json.loads(log[-1])["kind"] == "test_full_read"
 
 
-@pytest.mark.parametrize("extra", [{"two_tower": {"n_uniform": 8192}}, {"eval": {"k": 50}}])
-def test_test_week_score_refuses_overrides_of_the_frozen_configuration(extra):
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"two_tower": {"n_uniform": 8192}},
+        {"eval": {"k": 50}},
+        {"paths": {"results_dir": "elsewhere"}},  # would move the check for an earlier score
+    ],
+)
+def test_test_week_score_refuses_overrides_of_the_frozen_configuration(extra, modal_refused):
     from gvcr.heldout import HeldoutAccessError
     from gvcr.tower_launch import score_test_week
 

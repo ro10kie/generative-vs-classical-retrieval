@@ -122,9 +122,9 @@ def score_test_week(config: str, extra: dict | None = None, allow_heldout: bool 
     from gvcr.modal_app import app, tower_test
 
     require(allow_heldout, "score_test_week")
-    frozen = {"two_tower", "eval"} & set(extra or {})
-    if frozen:  # the test week scores the configuration file as frozen, nothing else
-        raise ValueError(f"the test-week evaluation takes no overrides of {sorted(frozen)}")
+    overridden = set(extra or {}) - {"_git"}
+    if overridden:  # the configuration file as frozen; paths too, or the check below moves
+        raise ValueError(f"the test-week evaluation takes no overrides ({sorted(overridden)})")
     cfg = load_config(config, overrides=extra or {})
     done = sorted((Paths.from_config(cfg).results / "test").glob("two_tower-*.json"))
     if done:  # a configuration frozen after that evaluation gets no test-week number

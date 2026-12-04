@@ -40,7 +40,7 @@ parser.add_argument("--mode", choices=["valid", "kaggle"], default="valid", help
 parser.add_argument(
     "--allow-heldout",
     action="store_true",
-    help="test: read the test week (docs/design.md, 4.5); frozen configuration only",
+    help="test: read the test week (docs/design.md, 4.5); done once, on 2026-12-02, refused since",
 )
 parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE")
 args = parser.parse_args()
