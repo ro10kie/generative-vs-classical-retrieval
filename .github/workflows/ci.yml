@@ -24,3 +24,14 @@ jobs:
       - run: cmake --build serving/build
       - run: uv sync --locked
       - run: SERVING_BIN=serving/build uv run pytest -q tests/test_runs.py -k cpp
+
+  stream:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: streaming
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -q
