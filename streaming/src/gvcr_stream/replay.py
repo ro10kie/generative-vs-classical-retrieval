@@ -126,8 +126,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--rate", type=float, help="events per second; none: as fast as possible")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--linger-ms", type=float, default=5)
+    parser.add_argument(
+        "--topic-exists", action="store_true", help="send to a topic made by an earlier --limit 0"
+    )
     args = parser.parse_args(argv)
-    create_topic(args.bootstrap, args.topic, args.partitions)
+    if not args.topic_exists:
+        create_topic(args.bootstrap, args.topic, args.partitions)
+    if args.limit == 0:  # only the topic, so that a job can start on it before the events
+        return
     out = replay(args.file, args.bootstrap, args.topic, args.rate, args.limit, args.linger_ms)
     print(json.dumps(out))
 

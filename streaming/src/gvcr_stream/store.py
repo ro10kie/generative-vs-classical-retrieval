@@ -54,8 +54,8 @@ def dump(client: valkey.Valkey, out: str, chunk: int = 10_000) -> int:
 
 
 def run_stats(client: valkey.Valkey, run: str) -> dict:
-    """Merge the subtasks' statistics of one run."""
-    hist, subtasks, clicks = Histogram(), 0, 0
+    """Merge the statistics of a run's writers."""
+    hist, writers, clicks = Histogram(), 0, 0
     first, last = [], []
     for key in client.scan_iter(match=f"stats:{run}:*"):
         h = client.hgetall(key)
@@ -63,12 +63,12 @@ def run_stats(client: valkey.Valkey, run: str) -> dict:
         clicks += int(h[b"clicks"])
         first.append(int(h[b"first_write_us"]))
         last.append(int(h[b"last_write_us"]))
-        subtasks += 1
-    if not subtasks:
+        writers += 1
+    if not writers:
         raise ValueError(f"no statistics for run {run}")
     return {
         "run": run,
-        "subtasks": subtasks,
+        "writers": writers,
         "clicks": clicks,
         "first_write_us": min(first),
         "last_write_us": max(last),
