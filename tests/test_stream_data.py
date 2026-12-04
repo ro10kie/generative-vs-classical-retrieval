@@ -42,7 +42,9 @@ def random_events(seed=0, sessions=200, window_hits=True):
 
 
 def fold_windows(df, window, before_ts=None):
-    """What the stream does: walk the events in replay order and keep each session's window."""
+    """What the stream does: walk the events in replay order and keep each session's window.
+    A copy of gvcr_stream.window.add_click, which lives in the streaming environment and cannot
+    be imported here; the end-to-end parity check (docs/design.md, 6.5-g) compares the two."""
     state = {}
     for s, aid, ts, typ in replay_order(df.lazy()).collect().iter_rows():
         if typ != CLICK or (before_ts is not None and ts >= before_ts):
@@ -164,3 +166,27 @@ def test_replay_stats_refuses_a_session_going_back_in_time():
     df = events([(1, 0, 10, 2_000, CLICK), (1, 1, 11, 1_000, CLICK)])
     with pytest.raises(ValueError, match="back in time"):
         replay_stats(df.lazy(), 51)
+
+
+def test_compare_windows_counts_nulls_duplicates_and_heights_as_differences():
+    df = random_events(seed=2, window_hits=False)
+    expected = offline_windows(df.lazy(), window=51)
+    nulls = expected.with_columns(
+        aids=pl.when(pl.col("session") == 4).then(None).otherwise("aids"),
+        last_ts=pl.when(pl.col("session") == 6).then(None).otherwise("last_ts"),
+    )
+    r = compare_windows(expected, nulls)
+    assert not r["equal"] and r["differ"] == 2
+    twice = pl.concat([expected, expected.filter(pl.col("session") == 8)])
+    r = compare_windows(expected, twice)
+    assert not r["equal"] and r["duplicated"] == 2
+
+
+def test_the_streaming_window_size_is_the_served_models():
+    from pathlib import Path
+
+    from gvcr.config import load_config
+
+    source = Path("streaming/src/gvcr_stream/window.py").read_text()
+    window = int(load_config("configs/m1.toml")["two_tower"]["window"])
+    assert f"WINDOW = {window} " in source

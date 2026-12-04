@@ -12,6 +12,7 @@ its last `window` clicks in file order (the order of gvcr.click_protocol).
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -19,12 +20,21 @@ import polars as pl
 
 from gvcr.data import TYPE_CODES
 from gvcr.paths import Paths
-from gvcr.provenance import provenance, write_result
+from gvcr.provenance import file_digest, provenance, write_result
 from gvcr.split import compute_split_ts
 
 REPLAY_COLUMNS = ["session", "aid", "ts", "type"]
 PARTS = ("before_cut", "from_cut")
 CLICK = TYPE_CODES["clicks"]
+
+
+def sha256_file(path: Path) -> str:
+    """Full SHA-256 of a file, read in chunks (the replay files are over a gigabyte)."""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def stream_dir(cfg: dict) -> Path:
@@ -72,10 +82,15 @@ def compare_windows(expected: pl.DataFrame, stored: pl.DataFrame, examples: int 
     missing = j.filter(pl.col("count_stored").is_null())
     extra = j.filter(pl.col("count").is_null())
     both = j.filter(pl.col("count").is_not_null() & pl.col("count_stored").is_not_null())
+    # ne_missing: a null on one side counts as a difference (plain != gives null, and the
+    # filter would drop the row).
     differ = both.filter(
-        (pl.col("count") != pl.col("count_stored"))
-        | (pl.col("last_ts") != pl.col("last_ts_stored"))
-        | (pl.col("aids") != pl.col("aids_stored"))
+        pl.col("count").ne_missing(pl.col("count_stored"))
+        | pl.col("last_ts").ne_missing(pl.col("last_ts_stored"))
+        | pl.col("aids").ne_missing(pl.col("aids_stored"))
+    )
+    duplicated = int(expected["session"].is_duplicated().sum()) + int(
+        stored["session"].is_duplicated().sum()
     )
 
     def first(df: pl.DataFrame) -> list[int]:
@@ -87,9 +102,13 @@ def compare_windows(expected: pl.DataFrame, stored: pl.DataFrame, examples: int 
         "missing": missing.height,
         "extra": extra.height,
         "differ": differ.height,
+        "duplicated": duplicated,
         "examples": {"missing": first(missing), "extra": first(extra), "differ": first(differ)},
     }
-    out["equal"] = out["missing"] == out["extra"] == out["differ"] == 0
+    out["equal"] = (
+        out["missing"] == out["extra"] == out["differ"] == duplicated == 0
+        and expected.height == stored.height
+    )
     return out
 
 
@@ -194,6 +213,9 @@ def prepare_replay(cfg: dict) -> Path:
     p = Paths.from_config(cfg)
     window = int(cfg["two_tower"]["window"])
     cut = replay_cut(cfg)
+    # The sizes first: they include the check that no session goes back in time, without
+    # which the replay order would not keep each session's order.
+    stats = replay_stats(pl.scan_parquet(p.train), window)
     stream_dir(cfg).mkdir(parents=True, exist_ok=True)
     files = {}
     for part, keep in zip(PARTS, (pl.col("ts") < cut, pl.col("ts") >= cut), strict=True):
@@ -207,14 +229,15 @@ def prepare_replay(cfg: dict) -> Path:
             "last_ts": df["ts"][-1],
         }
         del df
+        files[part]["sha256"] = sha256_file(path)
     # One step at a time, to keep the laptop's memory free: the full data is 216.7M events.
-    stats = replay_stats(pl.scan_parquet(p.train), window)
     ordered = pl.read_parquet([replay_path(cfg, part) for part in PARTS], columns=["ts", "session"])
     stats["live_sessions"] = live_sessions(ordered["ts"].to_numpy(), ordered["session"].to_numpy())
     del ordered
     record = {
         "kind": "stream_replay",
         **provenance(cfg, None),
+        "data_stats_digest": file_digest(p.stats),
         "cut_ts": cut,
         "window": window,
         "files": files,
@@ -231,4 +254,17 @@ def write_expected_windows(cfg: dict, at: str) -> Path:
     path = stream_dir(cfg) / f"expected-{at}.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     out.write_parquet(path)
+    record = {
+        "kind": "stream_expected_windows",
+        **provenance(cfg, None),
+        "data_stats_digest": file_digest(p.stats),
+        "at": at,
+        "before_ts": before,
+        "window": int(cfg["two_tower"]["window"]),
+        "sessions": out.height,
+        "clicks": int(out["count"].sum()),
+        "window_clicks": int(out["aids"].list.len().sum()),
+        "sha256": sha256_file(path),
+    }
+    write_result(path.with_suffix(".json"), record)
     return path
