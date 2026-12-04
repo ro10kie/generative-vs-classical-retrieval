@@ -39,9 +39,10 @@ candidates from the two-tower retriever (0: none).
 Validation week, every click after a session's first predicted from the clicks before it (last
 51 clicks), exact top 20 over the full catalogue (1.86M items); no feature delay. One row per
 configuration, mean and spread over its seeds. The organizers' published Recall@20 on their test
-week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2). `reject_session`: a
-position's in-batch negatives leave out the items that reached the batch only through its own
-session (`docs/design.md`, 6.1-f).
+week: SASRec 0.307, GRU4Rec+ 0.443, TRON 0.472 (arXiv 2307.14906, Table 2). The numbers in this
+table are on the validation week and are not compared with those; only the frozen configuration
+has a test-week number (below). `reject_session`: a position's in-batch negatives leave out the
+items that reached the batch only through its own session (`docs/design.md`, 6.1-f).
 
 <!-- results:m1-click:start -->
 | logq | n_uniform | reject_session | epochs | temperature | config | seeds | recall_mean | recall_sd | recall_min | recall_max | mrr_mean | no_context_share | commits |
@@ -51,6 +52,7 @@ session (`docs/design.md`, 6.1-f).
 | False | 8192 | False | 3 | 0.0500 | e9999a6bda | 3 | 0.3926 | 0.0008 | 0.3919 | 0.3934 | 0.1702 | None | 6d19b51 |
 | True | 8192 | False | 3 | 0.0500 | 2acb3f88c1 | 3 | 0.3942 | 0.0014 | 0.3934 | 0.3959 | 0.1619 | None | 6d19b51 |
 | True | 32768 | False | 3 | 0.0500 | bd89483d8b | 3 | 0.4008 | 0.0012 | 0.3997 | 0.4021 | 0.1689 | 0.0000 | ecbf2c0 |
+| True | 32768 | True | 3 | 0.0500 | edfd70ab10 | 3 | 0.4720 | 0.0006 | 0.4713 | 0.4725 | 0.2323 | 0.0000 | fa1fb62 |
 | True | 8192 | False | 3 | 0.1000 | 5c05cd020c | 1 | 0.3613 | None | 0.3613 | 0.3613 | 0.1470 | None | 87db674 |
 | True | 8192 | False | 3 | 0.0300 | e37b7a164a | 1 | 0.3877 | None | 0.3877 | 0.3877 | 0.1581 | None | 87db674 |
 | True | 8192 | False | 8 | 0.0500 | 5378dedfd5 | 1 | 0.3887 | None | 0.3887 | 0.3887 | 0.1577 | None | 39a0eea |
@@ -77,8 +79,9 @@ fills the remaining places with the model's predictions. The last two are refere
 rungs of the ladder. `recall_sd` is the spread between seeds on this one sample and leaves out
 the sample's own error, which is larger: compare the `all` row with `recall_mean` of the same
 configuration over the whole validation week in the table above. The first five rows are the
-frozen configuration over its seeds; the rows with one seed are two models of the ablation
-(8,192 uniform negatives, without and with logQ), for comparison.
+frozen configuration over its seeds, the next five the same configuration with `reject_session`
+over its seeds; the rows with one seed are two models of the ablation (8,192 uniform negatives,
+without and with logQ), for comparison.
 
 <!-- results:m1-slices:start -->
 | logq | n_uniform | reject_session | config | kind | seeds | share | recall_mean | recall_sd | history | history_then_model | targets | commits |
@@ -88,6 +91,11 @@ frozen configuration over its seeds; the rows with one seed are two models of th
 | True | 32768 | False | 6fc903d320 | last | 3 | 0.1484 | 0.7695 | 0.0046 | 1.0000 | 1.0000 | 18359 | 1116021 |
 | True | 32768 | False | 6fc903d320 | earlier | 3 | 0.1850 | 0.6340 | 0.0028 | 0.9914 | 0.9914 | 22896 | 1116021 |
 | True | 32768 | False | 6fc903d320 | new | 3 | 0.6666 | 0.2644 | 0.0009 | 0.0000 | 0.2236 | 82489 | 1116021 |
+| True | 32768 | True | acc2428476 | all | 3 | 1.0000 | 0.4797 | 0.0005 | 0.3318 | 0.4968 | 123744 | fa1fb62 |
+| True | 32768 | True | acc2428476 | repeat | 3 | 0.3334 | 0.8636 | 0.0020 | 0.9952 | 0.9952 | 41255 | fa1fb62 |
+| True | 32768 | True | acc2428476 | last | 3 | 0.1484 | 0.9652 | 0.0011 | 1.0000 | 1.0000 | 18359 | fa1fb62 |
+| True | 32768 | True | acc2428476 | earlier | 3 | 0.1850 | 0.7821 | 0.0033 | 0.9914 | 0.9914 | 22896 | fa1fb62 |
+| True | 32768 | True | acc2428476 | new | 3 | 0.6666 | 0.2878 | 0.0006 | 0.0000 | 0.2476 | 82489 | fa1fb62 |
 | False | 8192 | False | 342a0a50b8 | all | 1 | 1.0000 | 0.3979 | None | 0.3318 | 0.4655 | 123744 | 1116021 |
 | False | 8192 | False | 342a0a50b8 | repeat | 1 | 0.3334 | 0.7119 | None | 0.9952 | 0.9952 | 41255 | 1116021 |
 | False | 8192 | False | 342a0a50b8 | last | 1 | 0.1484 | 0.8154 | None | 1.0000 | 1.0000 | 18359 | 1116021 |
@@ -239,6 +247,9 @@ uv run python scripts/run_two_tower.py valid --all-variants --set 'two_tower.del
 uv run python scripts/run_two_tower.py valid        # frozen configuration, all delays (Modal GPU)
 uv run python scripts/run_ann.py                    # HNSW against exact search (local CPU)
 uv run python scripts/run_click_slices.py           # click recall by kind of target (local CPU)
+# the same without a session's own targets as in-batch negatives (docs/design.md, 6.1-f)
+uv run python scripts/run_two_tower.py valid --set two_tower.reject_session_targets=true --set 'two_tower.delays_s=[0]'
+uv run python scripts/run_click_slices.py --set two_tower.reject_session_targets=true
 uv run python scripts/run_two_tower.py topk --mode valid
 uv run python scripts/run_gbdt.py valid --modal --set gbdt.n_tower=20
 uv run python scripts/export_serving.py             # model and index for the C++ service

@@ -1,0 +1,181 @@
+{
+  "experiment": "click_slices",
+  "split": "valid",
+  "protocol": "organizers' click-only Recall@20 by kind of target (docs/design.md, 4.6)",
+  "config_hash": "acc2428476",
+  "config": {
+    "click_slices": {
+      "sample_sessions": 20000,
+      "seed": 0
+    },
+    "split": {
+      "days": 7,
+      "seed": 42
+    },
+    "eval": {
+      "k": 20,
+      "dev_buckets": 10
+    },
+    "two_tower": {
+      "window": 51,
+      "dim": 128,
+      "hidden": 256,
+      "temperature": 0.05,
+      "logq": true,
+      "n_uniform": 32768,
+      "epochs": 3,
+      "batch_sessions": 512,
+      "lr": 0.001,
+      "grad_clip": 1.0,
+      "checkpoint_every": 2000,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "delays_s": [
+        0,
+        1,
+        5,
+        30,
+        60,
+        300,
+        1800
+      ],
+      "eval_query_chunk": 4096,
+      "gpu": "L40S",
+      "max_train_sessions": 0,
+      "reject_session_targets": true
+    }
+  },
+  "checkpoint": "two_tower-train-ecec1e59bf-seed1.pt",
+  "code_digest": "c0801e67ae425eab",
+  "data_stats_digest": "d8fac9a3cdd65828",
+  "sample_sessions": 20000,
+  "sample_targets": 123744,
+  "seconds_exact": 204.9,
+  "click_protocol": {
+    "recall": 0.4802010602534264,
+    "mrr": 0.23667024375802526,
+    "targets": 123744
+  },
+  "slices": {
+    "k": 20,
+    "targets": 123744,
+    "by_kind": {
+      "all": {
+        "targets": 123744,
+        "share": 1.0,
+        "recall": 0.4802010602534264,
+        "recall_history": 0.3317979053529868,
+        "recall_history_then_model": 0.4969776312386863
+      },
+      "repeat": {
+        "targets": 41255,
+        "share": 0.33338990173260924,
+        "recall": 0.8640407223366865,
+        "recall_history": 0.9952248212337899,
+        "recall_history_then_model": 0.9952248212337899
+      },
+      "last": {
+        "targets": 18359,
+        "share": 0.14836274890095683,
+        "recall": 0.9663925050384008,
+        "recall_history": 1.0,
+        "recall_history_then_model": 1.0
+      },
+      "earlier": {
+        "targets": 22896,
+        "share": 0.18502715283165244,
+        "recall": 0.7819706498951782,
+        "recall_history": 0.9913958770090846,
+        "recall_history_then_model": 0.9913958770090846
+      },
+      "new": {
+        "targets": 82489,
+        "share": 0.6666100982673907,
+        "recall": 0.2882323703766563,
+        "recall_history": 0.0,
+        "recall_history_then_model": 0.2477906145061766
+      }
+    },
+    "by_context_clicks": {
+      "1": {
+        "targets": 20000,
+        "share": 0.16162399793121282,
+        "recall": 0.47945,
+        "recall_history": 0.221,
+        "recall_history_then_model": 0.48325,
+        "repeat_share": 0.221,
+        "recall_repeat": 0.9825791855203619,
+        "recall_new": 0.3367137355584082
+      },
+      "2": {
+        "targets": 13973,
+        "share": 0.11291860615464185,
+        "recall": 0.5245831245974379,
+        "recall_history": 0.30787948185786873,
+        "recall_history_then_model": 0.5374651112860517,
+        "repeat_share": 0.30787948185786873,
+        "recall_repeat": 0.9569967456996745,
+        "recall_new": 0.3322303794850584
+      },
+      "3-5": {
+        "targets": 26423,
+        "share": 0.21352954486682182,
+        "recall": 0.5107671346932596,
+        "recall_history": 0.32672293078000225,
+        "recall_history_then_model": 0.5332475494834046,
+        "repeat_share": 0.32672293078000225,
+        "recall_repeat": 0.9213483146067416,
+        "recall_new": 0.3115233277121979
+      },
+      "6-10": {
+        "targets": 23534,
+        "share": 0.19018295836565813,
+        "recall": 0.48355570663720576,
+        "recall_history": 0.3552307300076485,
+        "recall_history_then_model": 0.5152120336534376,
+        "repeat_share": 0.3552307300076485,
+        "recall_repeat": 0.8739234449760765,
+        "recall_new": 0.26848556741795176
+      },
+      "11-20": {
+        "targets": 21407,
+        "share": 0.17299424618567366,
+        "recall": 0.4498061381791003,
+        "recall_history": 0.3773532022235717,
+        "recall_history_then_model": 0.4845144111739151,
+        "repeat_share": 0.3773532022235717,
+        "recall_repeat": 0.8042832384253528,
+        "recall_new": 0.2349763673193788
+      },
+      "21+": {
+        "targets": 18407,
+        "share": 0.14875064649599173,
+        "recall": 0.4345086108545662,
+        "recall_history": 0.39468680393328626,
+        "recall_history_then_model": 0.42027489542022056,
+        "repeat_share": 0.40538925408811866,
+        "recall_repeat": 0.727552934870008,
+        "recall_new": 0.23471904979442668
+      }
+    }
+  },
+  "commit": "fa1fb62",
+  "dirty": false,
+  "started_at": "2026-12-04T04:24:32+00:00",
+  "seed": 1,
+  "config_source": [
+    "configs/m1.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

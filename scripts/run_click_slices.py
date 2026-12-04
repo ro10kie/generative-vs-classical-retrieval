@@ -4,9 +4,10 @@ local CPU, a few minutes per model.
 
     uv run python scripts/run_click_slices.py              # the frozen configuration, every seed
     uv run python scripts/run_click_slices.py --variant mixed --seeds 0 --checkpoint <file>.pt
-    uv run python scripts/run_click_slices.py --seeds 0 --set two_tower.reject_session_targets=true
+    uv run python scripts/run_click_slices.py --set two_tower.reject_session_targets=true
 
-The second form scores one model stored under another name (an ablation run's checkpoint).
+The second form scores one model stored under another name (an ablation run's checkpoint); the
+third, every seed of the frozen configuration with the setting of docs/design.md, 6.1-f.
 
 The checkpoints are trained on Modal (scripts/run_two_tower.py) and copied here first; the script
 prints the commands for any that are missing. Same as notebook m1_05. Logic:
