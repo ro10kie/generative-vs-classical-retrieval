@@ -124,9 +124,21 @@ def send(
     return out
 
 
-def lag(bootstrap: str, topic: str, group: str) -> dict:
+def lag(bootstrap: str, topic: str, group: str, tries: int = 10) -> dict:
     """Events in `topic` past the offsets `group` has committed. A Flink Kafka source commits
-    at each completed checkpoint, so 0 means every event was processed before a checkpoint."""
+    at each completed checkpoint, so 0 means every event was processed before a checkpoint.
+    Retries errors Kafka marks as retriable (a group coordinator that is still loading)."""
+    for attempt in range(tries):
+        try:
+            return _lag(bootstrap, topic, group)
+        except KafkaException as e:
+            if not e.args[0].retriable() or attempt == tries - 1:
+                raise
+            time.sleep(2)
+    raise AssertionError("unreachable")
+
+
+def _lag(bootstrap: str, topic: str, group: str) -> dict:
     consumer = Consumer(
         {"bootstrap.servers": bootstrap, "group.id": group, "enable.auto.commit": False}
     )

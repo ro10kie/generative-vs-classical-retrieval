@@ -15,7 +15,8 @@
 # expected windows of scripts/stream_data.py. Prints one JSON line per step; Flink's own output
 # goes to <data dir>/logs/<label>.log. The comparison runs in the main environment
 # (scripts/stream_data.py compare). Settings: PARTITIONS (4), EXEC_MODE (process), DEADLINE_S
-# (43200, per part), KILL_AFTER.
+# (43200, per part), CHECKPOINT_MS (60000), KILL_AFTER. For the recovery test, take checkpoints
+# often enough that some complete with real state before the kill (e.g. CHECKPOINT_MS=10000).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 data=$1
@@ -24,6 +25,7 @@ partitions=${PARTITIONS:-4}
 exec_mode=${EXEC_MODE:-process}
 deadline_s=${DEADLINE_S:-43200}
 kill_after=${KILL_AFTER:-}
+checkpoint_ms=${CHECKPOINT_MS:-60000}
 job=/opt/venv/lib/python3.12/site-packages/gvcr_stream/job.py
 host_log=../${data#/}/logs/$label.log   # the tools container mounts ../data at /data
 mkdir -p "$(dirname "$host_log")"
@@ -41,7 +43,7 @@ submit() {  # topic, run [, savepoint]: start the job, print its id once its tas
   local args=() jid
   [ -n "${3:-}" ] && args=(-s "$3" --allowNonRestoredState)
   log dc jobmanager flink run -d ${args[@]+"${args[@]}"} -py "$job" -- --topic "$1" --run "$2" \
-    --conf "python.execution-mode=$exec_mode"
+    --checkpoint-ms "$checkpoint_ms" --conf "python.execution-mode=$exec_mode"
   for _ in $(seq 1 120); do
     jid=$(running_job)
     if [ -n "$jid" ] && rest "/jobs/$jid" | python3 -c "
@@ -56,7 +58,7 @@ wait_read() {  # topic, run: until the job has committed every event of the topi
   local start left
   start=$(date +%s)
   while :; do
-    left=$(lag "$1" "$2")
+    left=$(lag "$1" "$2") || left="unknown (Kafka not answering)"
     [ "$left" = 0 ] && return 0
     [ $(($(date +%s) - start)) -gt "$deadline_s" ] && fail "$2: $left events unread at the deadline"
     sleep 10
@@ -95,7 +97,8 @@ fi
 wait_read "$label-a" "$label-a"
 if [ -n "$kill_after" ]; then
   restored=$(rest "/jobs/$jid/checkpoints" | jsonfield latest restored external_path)
-  echo "{\"restored_from\": \"$restored\"}"
+  completed=$(rest "/jobs/$jid/checkpoints" | jsonfield counts completed)
+  echo "{\"restored_from\": \"$restored\", \"checkpoints_completed\": $completed}"
 fi
 report "$label-a" "$events_a" "$jid"
 savepoint=$(dc jobmanager flink stop --savepointPath /savepoints "$jid" 2>>"$host_log" \
