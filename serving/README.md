@@ -7,8 +7,21 @@ items. Design: `docs/design.md`, section 6.4.
 ```
 POST /recommend  {"clicks": [aid, ...]}   (oldest first; the last 51 are used)
               -> {"items": [aid x 20]}
+POST /recommend/session  {"session": id, "click": {"aid": aid, "count": n}}   (needs --valkey)
+              -> {"items": [aid x 20]}
+GET  /stats      -> store reads: batches, keys, failures, p50/p99 time per read
 GET  /health     -> ok
 ```
+
+A request by session (`docs/design.md`, 6.5-h) is served from the session's window in the online
+store, the key `s:<session>` that the streaming job writes (`streaming/`): each batch worker reads
+its batch's sessions with one MGET over its own connection (hiredis), appends the request's click
+unless the stored window already counts it (`count`: the session's click count with this click,
+1 for its first; a stored count at least as high means the click, and maybe later ones, is in),
+and keeps the last 51 clicks. A session the store does not have is served from the click alone.
+A malformed stored value fails that request only (500); an unreachable store fails the requests
+by session (503), and after a failed connection a worker waits a second before trying again. A
+connection the store closed is reopened and the read sent once more.
 
 A body that is not that (aids must be JSON integers in the catalogue) gets 400; one over 64 KiB
 gets 413.
@@ -23,6 +36,7 @@ state half step by step), then search the index (hnswlib) per request.
 | `src/model.{h,cc}` | loads the exported arrays; batched GRU and projection |
 | `src/index.{h,cc}` | the HNSW index; results as aids |
 | `src/batcher.{h,cc}` | request queue and batch workers |
+| `src/store.{h,cc}` | the online store: stored windows, the click merge, MGET over hiredis |
 | `src/serve.cc` | HTTP front end |
 | `src/parity_check.cc` | offline/online parity on the export's fixture |
 | `loadtest/` | wrk2 request script, the load-test driver (`run.sh`) and the interleaved campaign (`campaign.sh`) |
@@ -42,6 +56,10 @@ offline one by more than 1e-4 in any coordinate, or fewer than 99% of the HNSW r
 the offline HNSW results. The C++ tests in `tests/test_runs.py` (`-k cpp`, run in CI) run it on a
 tiny export with both GRU state-product paths, and start `serve` to check its answers against the
 offline lists under concurrent requests, long and empty sessions, rejected bodies and options.
+With `VALKEY_ADDR=host:port` (a Valkey the tests may write to; CI starts one) they also check
+that a request by session gives the same list as the same clicks sent in the request, with the
+store lacking the click, already ending with it or newer than it, and that a malformed stored
+value or an unreachable store fails only the requests by session.
 
 ## Load test
 

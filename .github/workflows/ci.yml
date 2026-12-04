@@ -16,6 +16,13 @@ jobs:
 
   serving:
     runs-on: ubuntu-latest
+    services:
+      valkey:  # the online store, for the requests by session (docs/design.md, 6.5-h)
+        image: valkey/valkey:9.2.1
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 2s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -23,7 +30,7 @@ jobs:
       - run: cmake -S serving -B serving/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSERVING_NATIVE=OFF
       - run: cmake --build serving/build
       - run: uv sync --locked
-      - run: SERVING_BIN=serving/build uv run pytest -q tests/test_runs.py -k cpp
+      - run: SERVING_BIN=serving/build VALKEY_ADDR=127.0.0.1:6379 uv run pytest -q tests/test_runs.py -k cpp
 
   stream:
     runs-on: ubuntu-latest
