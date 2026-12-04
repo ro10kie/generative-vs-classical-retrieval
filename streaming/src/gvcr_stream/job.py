@@ -42,8 +42,8 @@ from pyflink.datastream.state import ValueStateDescriptor
 from gvcr_stream.latency import Histogram
 from gvcr_stream.window import CLICK, add_click, decode, encode, store_key
 
-# session, aid, ts (ms), send time (us)
-CLICK_TYPE = Types.TUPLE([Types.LONG(), Types.INT(), Types.LONG(), Types.LONG()])
+# session, aid, ts (ms), send time (us), warm-up (1: written but left out of the latency figures)
+CLICK_TYPE = Types.TUPLE([Types.LONG(), Types.INT(), Types.LONG(), Types.LONG(), Types.INT()])
 STATS_AFTER_MS = 1_000
 
 
@@ -51,7 +51,7 @@ def parse_click(value: str):
     """One event as the producer writes it; only clicks go on."""
     e = json.loads(value)
     if e["type"] == CLICK:
-        yield e["session"], e["aid"], e["ts"], e["sent_us"]
+        yield e["session"], e["aid"], e["ts"], e["sent_us"], e.get("w", 0)
 
 
 def stats_key(run: str, writer: str) -> str:
@@ -76,14 +76,15 @@ class WindowWriter(KeyedProcessFunction):
         self.stats_due = False
 
     def process_element(self, click, ctx: KeyedProcessFunction.Context):
-        session, aid, ts, sent_us = click
+        session, aid, ts, sent_us, warm_up = click
         stored = self.window.value()
         window = add_click(decode(bytes(stored)) if stored is not None else None, aid, ts)
         value = encode(window)
         self.window.update(value)
         self.store.set(store_key(session), value)  # returns once Valkey has acknowledged it
         now_us = time.time_ns() // 1000
-        self.latency.add(now_us - sent_us)
+        if not warm_up:
+            self.latency.add(now_us - sent_us)
         self.clicks += 1
         if self.first_write_us is None:
             self.first_write_us = now_us

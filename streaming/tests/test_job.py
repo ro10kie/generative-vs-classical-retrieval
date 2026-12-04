@@ -69,15 +69,15 @@ def writer():
 
 def test_each_click_writes_the_whole_window_and_one_timer_is_pending():
     w, ctx = writer(), Ctx()
-    assert tuple(w.process_element((7, 10, 100, 0), ctx)) == ()  # iterable, no output
-    w.process_element((7, 11, 200, 0), ctx)
+    assert tuple(w.process_element((7, 10, 100, 0, 0), ctx)) == ()  # iterable, no output
+    w.process_element((7, 11, 200, 0, 0), ctx)
     assert decode(w.store.kv[store_key(7)]) == Window(2, 200, (10, 11))
     assert decode(bytes(w.window.value())) == Window(2, 200, (10, 11))
     assert ctx.timers.registered == [1_000 + job.STATS_AFTER_MS]
     assert tuple(w.on_timer(2_000, ctx)) == ()
     stats = w.store.hashes[job.stats_key("t", "w0")]
     assert stats["clicks"] == 2 and sum(json.loads(stats["hist"])) == 2
-    w.process_element((8, 12, 300, 0), ctx)  # a new timer after the last one fired
+    w.process_element((8, 12, 300, 0, 0), ctx)  # a new timer after the last one fired
     assert len(ctx.timers.registered) == 2
 
 
@@ -92,5 +92,15 @@ def test_a_timer_restored_before_any_click_writes_nothing():
 def test_parse_click_keeps_clicks_only():
     click = b'{"session":1,"aid":2,"ts":3,"type":0,"sent_us":4}'.decode()
     cart = click.replace('"type":0', '"type":1')
-    assert list(job.parse_click(click)) == [(1, 2, 3, 4)]
+    assert list(job.parse_click(click)) == [(1, 2, 3, 4, 0)]
+    warm = click.replace("}", ',"w":1}')
+    assert list(job.parse_click(warm)) == [(1, 2, 3, 4, 1)]
     assert list(job.parse_click(cart)) == []
+
+
+def test_warm_up_clicks_are_written_but_not_measured():
+    w, ctx = writer(), Ctx()
+    w.process_element((7, 10, 100, 0, 1), ctx)
+    w.process_element((7, 11, 200, 0, 0), ctx)
+    assert decode(w.store.kv[store_key(7)]) == Window(2, 200, (10, 11))
+    assert w.clicks == 2 and w.latency.n == 1
