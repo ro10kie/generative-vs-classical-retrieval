@@ -2,6 +2,26 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-04 (streaming path: design, offline replay files and windows)
+
+**Tried.** Laid out and decided the checkpoint 5 design (`docs/design.md`, 6.5). Built the offline side of the streaming path: the training events in replay order, split at the local validation cut; their sizes; the windows the online store must hold at the cut and after the full replay; and the per-session window that the Flink job will keep, with its store encoding. The PyFlink job gets its own environment (`streaming/`).
+
+**Found.**
+- Replay files (Apple M4, commit 35c4902; `results/m1/stream/replay.json`): 163,955,180 events before the cut and 52,760,916 from it, 216,716,096 in all. No session goes back in time in file order (2,668,780 neighbouring events share a timestamp), so the (time, session, position) order keeps every session's order.
+- Sizes: 89.6 events/s on average over 28 days, 224/s in the busiest minute, 549 in the busiest second; 12,899,779 sessions, 2.15 days long at the median; 23.0% of clicks come after their session's first 51; the windows after the full replay hold 150,028,885 clicks; the median gap between a session's consecutive clicks is 59.9 s, and 0.28% of gaps are at most 1 s. Sessions with an event in the last 30 minutes, sampled at four hours of the day: 39,450 at the median, 2,462 to 81,788.
+- Expected windows: 11,096,179 sessions at the cut, 12,899,779 after the full replay (`data/stream/expected-{cut,end}.json` record them).
+- The offline windows equal a fold of the window update over the replay order on random data, with cuts and equal timestamps (`tests/test_stream_data.py`).
+
+**Failed.**
+- The first full run of the size statistics stalled for over 40 minutes with no CPU use: polars' streaming engine waited forever inside a window expression (`diff().over("session")`) while the laptop was swapping (4.7 GB of swap). The gaps are now computed with a shift and a same-session mask, and the live-session counts read the written replay files afterwards; the run takes under two minutes with a peak of 6.6 GB.
+- PyFlink 2.3.0 pins pandas<2.3, pyarrow<21 and Apache Beam 2.54-2.61, which the main environment does not meet; Beam has no macOS arm64 wheels, so on the laptop it builds from source, which needs setuptools below 81 as an extra build dependency.
+
+**Technical decisions.**
+- Store value: int64 last-click time, int32 click count, then up to 51 int32 item ids, little-endian, every field aligned to its size; a decoded value must hold min(count, 51) ids.
+- The parity comparison counts nulls, duplicated sessions and differing heights as differences.
+
+**Next.** Kafka, Valkey and the PyFlink job on the laptop with the 1% sample; a pilot of the job's throughput.
+
 ## 2026-12-04 (two-tower: the new frozen configuration and the results built on it)
 
 **Tried.** The configuration of the previous entry, with a session's own targets left out of its in-batch negatives, became the frozen two-tower configuration (`docs/design.md`, 6.1-f, adopted). Computed again from its models: the feature-delay study (validation, seeds 0-2, scored from the trained checkpoints), the HNSW comparison (seed 0), the GBDT with two-tower candidates on validation, a four-week seed-0 model with the GBDT's Kaggle file and one late submission, the serving export with its parity check, and the load-test campaign (on a new c7i.2xlarge: the earlier host had been terminated). The test week is not scored again.
