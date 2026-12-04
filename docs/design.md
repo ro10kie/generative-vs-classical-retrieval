@@ -425,6 +425,12 @@ Time on the host: one full replay, a week for the recovery test and the latency 
 
 **6.5-j Versions (defaults, not choices).** Flink 2.3.0, the latest stable release (`flink:2.3.0`, Java 17); PyFlink 2.3.0 on Python 3.12, in its own environment; Kafka connector 5.1.0-2.3 (for Flink 2.2 and 2.3); Kafka 4.4.0 (`apache/kafka:4.4.0`, KRaft only); Valkey 9.2.1; confluent-kafka 2.16.2; hiredis 1.5.1; all in one Docker Compose file with the C++ service. CVE-2026-114938 (Flink blog, 2026-11-18) is a JDK bug in the Base64 intrinsic on x86-64 CPUs with AVX-512 VBMI: the host's `/proc/cpuinfo` is checked for `avx512vbmi`; the Flink images were rebuilt with fixed JDKs on 2026-11-20 and are pulled fresh; Kafka's JDK is checked against the post's list of affected versions (17.0.6-17.0.21, 21-21.0.13 among them), and run with `-XX:-UseBASE64Intrinsics` if it is affected.
 
+Pilot on the laptop (2026-12-04; Docker with 10 CPUs and 9.7 GB; the 1% smoke sample; numbers to plan the measured runs, not results; WORKLOG):
+- Process mode kept. Thread mode was slower, not faster: its Python functions run inside the task manager's JVM and share one interpreter lock across the four subtasks. PyFlink 2.3.0's thread mode also failed on things process mode accepts (a `process_element` that returns None; the subtask index; an empty byte-array state), so the window is kept as pickled bytes and the latency statistics are keyed by a random writer id.
+- The default bundle settings hold records for up to a second in each of the job's two Python operators; the low-latency settings (bundles of 100 records or 5 ms, network buffers flushed every 5 ms, producer `linger.ms` 1) brought the median latency from seconds to tens of milliseconds, at some cost in throughput. Both configurations stay in the plan (6.5-f).
+- Throughput grew with parallelism (8 subtasks against 4), not linearly.
+- Parity held exactly at the cut and at the end, also with the task manager killed mid-replay and the job restored from a checkpoint.
+
 Tests (defaults): the window update, the replay order and the parity check as Python unit tests in CI, without Flink; the service's store read and its merge of the request's click in the existing C++ CI job, against a Valkey container; the whole path on the smoke sample with Docker Compose, run on the laptop and on the host before the measurements, not in CI.
 
 ## 7. Rejected alternatives

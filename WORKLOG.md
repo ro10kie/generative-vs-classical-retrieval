@@ -2,6 +2,29 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-04 (streaming path: the job on the laptop, parity and a pilot)
+
+**Tried.** Built the streaming path and ran it on the laptop (Apple M4; Docker with 10 CPUs and 9.7 GB) on the 1% smoke sample: a Flink 2.3.0 image with PyFlink, Kafka 4.4 (KRaft), Valkey 9.2 and a tools container in Docker Compose; the PyFlink job that keeps each session's window in keyed state and writes it to Valkey after every click; an open-loop producer; a driver that replays the events before the cut, stops the job with a savepoint, checks the store, replays the validation week from the savepoint on a fresh topic and checks the store again, optionally killing the task manager in the first part. Then a pilot of throughput and latency, to plan the measured runs. Pilot numbers are from the smoke sample on the laptop and are not results.
+
+**Found.**
+- Parity (commit fb488ed; `scripts/stream_data.py compare --smoke`): the store equals the offline windows exactly at the cut (110,948 sessions) and at the end (128,994 sessions), in a plain run and in a run with the task manager killed while 969,477 of 1,642,477 events were still unread, after which Flink restored checkpoint 5.
+- Pilot, throughput from a filled topic (events per second from the job's start to its last store write): about 15,000 in process mode with 4 subtasks, about 6,300 in thread mode with 4, about 23,600 in process mode with 8, about 12,400 with the low-latency settings and 4.
+- Pilot, latency at a fixed rate from an empty state (60 s per rate, one run each): with the default settings the median was 2.2 s at 1,000 events/s and 1.0 s at 5,000/s; with bundles of 100 records or 5 ms, network buffers flushed every 5 ms and producer `linger.ms` 1, the median was 17 ms and 26 ms, p99 30 ms and 60 ms.
+- The producer sends about 300,000 events/s into an empty topic.
+
+**Failed.**
+- PyFlink 2.3.0's thread mode failed three times on code that process mode runs: a `process_element` that returns None, `get_index_of_this_subtask` (not available to Python functions there), and reading an empty byte-array state (`tuple(None)` in its converter). Thread mode then ran, slower than process mode: the four subtasks' Python functions share one interpreter lock inside the task manager.
+- After the first recovery test the job restarted in a loop: a statistics timer saved in the checkpoint fired in the new writer before it had written anything, and the job passed None to Valkey. The restarts ended with the task manager process crashing. Timers before the first click now write nothing.
+- A driver that judged completion by scanning the store would have loaded Valkey during the throughput run and could be fooled by keys that SCAN returns twice; it now waits for the job's consumer group to commit every offset, and the dump and statistics skip repeated keys.
+- The first latency pilot with the low-latency settings never started: zsh does not split an unquoted variable into words, so the settings reached the job as one argument.
+- On the laptop's bash 3.2 an empty array is an unbound variable under `set -u`.
+
+**Technical decisions.**
+- Process mode for every run; the window kept in state as pickled bytes; latency statistics keyed by a random writer id.
+- Kafka's image runs JDK 25.0.4.1, in the range of CVE-2026-114938: Kafka starts with `-XX:-UseBASE64Intrinsics`. The Flink image has JDK 17.0.21.1, which is fixed.
+
+**Next.** The measured runs on the AWS host: the full replay in two parts with parity, the recovery test, and the latency grid in both configurations; then the service's read path.
+
 ## 2026-12-04 (streaming path: design, offline replay files and windows)
 
 **Tried.** Laid out and decided the checkpoint 5 design (`docs/design.md`, 6.5). Built the offline side of the streaming path: the training events in replay order, split at the local validation cut; their sizes; the windows the online store must hold at the cut and after the full replay; and the per-session window that the Flink job will keep, with its store encoding. The PyFlink job gets its own environment (`streaming/`).
