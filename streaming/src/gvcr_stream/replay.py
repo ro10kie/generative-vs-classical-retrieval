@@ -43,11 +43,13 @@ def create_topic(bootstrap: str, topic: str, partitions: int) -> None:
         future.result()
 
 
-def event_value(session: int, aid: int, ts: int, typ: int, sent_us: int) -> bytes:
-    return json.dumps(
-        {"session": session, "aid": aid, "ts": ts, "type": typ, "sent_us": sent_us},
-        separators=(",", ":"),
-    ).encode()
+def event_value(
+    session: int, aid: int, ts: int, typ: int, sent_us: int, warm_up: bool = False
+) -> bytes:
+    e = {"session": session, "aid": aid, "ts": ts, "type": typ, "sent_us": sent_us}
+    if warm_up:
+        e["w"] = 1  # the job writes it but leaves it out of the latency figures
+    return json.dumps(e, separators=(",", ":")).encode()
 
 
 def rows(path: str):
@@ -63,7 +65,10 @@ def send(
     rate: float | None = None,
     limit: int | None = None,
     linger_ms: float = 5,
+    warmup_s: float = 0,
 ) -> dict:
+    """Send the file's events (the first `limit`). With a rate, the events due in the first
+    `warmup_s` seconds are marked as warm-up."""
     errors = []
 
     def delivered(err, _msg):
@@ -76,7 +81,7 @@ def send(
     events = rows(path)
     first = next(events, None)  # open the file before the clock starts
     late = Histogram()
-    sent = 0
+    sent = clicks = measured_clicks = 0
     start_us = time.time_ns() // 1000
     row = first
     while row is not None and (limit is None or sent < limit):
@@ -91,7 +96,11 @@ def send(
             stamp = due_us
         else:
             stamp = time.time_ns() // 1000
-        value = event_value(session, aid, ts, typ, stamp)
+        warm_up = bool(rate) and sent < warmup_s * rate
+        value = event_value(session, aid, ts, typ, stamp, warm_up)
+        if typ == 0:
+            clicks += 1
+            measured_clicks += not warm_up
         while True:
             try:
                 producer.produce(topic, value=value, key=b"%d" % session, on_delivery=delivered)
@@ -113,6 +122,9 @@ def send(
         "file": path,
         "topic": topic,
         "events": sent,
+        "clicks": clicks,
+        "measured_clicks": measured_clicks,
+        "warmup_s": warmup_s if rate else 0,
         "offered_rate": rate,
         "seconds": seconds,
         "achieved_rate": sent / seconds if seconds else None,
@@ -167,6 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--limit", type=int, help="send: 0 makes the topic only")
     parser.add_argument("--linger-ms", type=float, default=5)
     parser.add_argument("--topic-exists", action="store_true", help="send: no new topic")
+    parser.add_argument("--warmup-s", type=float, default=0, help="send: warm-up seconds")
     parser.add_argument("--group", help="lag: the job's consumer group (gvcr-<run>)")
     args = parser.parse_args(argv)
     if args.task == "lag":
@@ -176,7 +189,9 @@ def main(argv: list[str] | None = None) -> None:
         create_topic(args.bootstrap, args.topic, args.partitions)
     if args.limit == 0:  # only the topic, so that a job can start on it before the events
         return
-    out = send(args.file, args.bootstrap, args.topic, args.rate, args.limit, args.linger_ms)
+    out = send(
+        args.file, args.bootstrap, args.topic, args.rate, args.limit, args.linger_ms, args.warmup_s
+    )
     print(json.dumps(out))
 
 

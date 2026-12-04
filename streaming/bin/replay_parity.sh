@@ -3,6 +3,8 @@
 #   events before the cut -> the job (empty state and store) -> stop with a savepoint
 #   -> dump the store (compare with expected-cut) -> validation week -> the job resumed from the
 #   savepoint -> dump the store (compare with expected-end).
+# The savepoint and a snapshot of the store at the cut are kept for the latency runs
+# (bin/latency_grid.sh), named in <data dir>/cut-state-<label>.json.
 # Each part's topic is filled before the job starts, so the job reads a backlog: the run gives
 # throughput, not event-to-feature latency.
 # With KILL_AFTER=<seconds>, the task manager is killed that long into the first part and started
@@ -31,28 +33,7 @@ host_log=../${data#/}/logs/$label.log   # the tools container mounts ../data at 
 mkdir -p "$(dirname "$host_log")"
 : >"$host_log"
 
-dc() { docker compose exec -T "$@"; }
-log() { "$@" >>"$host_log" 2>&1; }
-fail() { echo "{\"error\": \"$1\"}"; exit 1; }
-running_job() { dc jobmanager flink list 2>>"$host_log" | awk '/RUNNING/ {print $4}'; }
-rest() { curl -sf "http://127.0.0.1:8081$1"; }  # the web UI, published on this host only
-lag() { dc tools python -m gvcr_stream.replay lag --topic "$1" --group "gvcr-$2" | jsonfield lag; }
-jsonfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(d$(printf '["%s"]' "$@"))"; }
-
-submit() {  # topic, run [, savepoint]: start the job, print its id once its tasks run
-  local args=() jid
-  [ -n "${3:-}" ] && args=(-s "$3" --allowNonRestoredState)
-  log dc jobmanager flink run -d ${args[@]+"${args[@]}"} -py "$job" -- --topic "$1" --run "$2" \
-    --checkpoint-ms "$checkpoint_ms" --conf "python.execution-mode=$exec_mode"
-  for _ in $(seq 1 120); do
-    jid=$(running_job)
-    if [ -n "$jid" ] && rest "/jobs/$jid" | python3 -c "
-import json,sys; d=json.load(sys.stdin); sys.exit(any(v['status']!='RUNNING' for v in d['vertices']))"
-    then echo "$jid"; return 0; fi
-    sleep 1
-  done
-  return 1
-}
+source bin/common.sh
 
 wait_read() {  # topic, run: until the job has committed every event of the topic
   local start left
@@ -75,7 +56,7 @@ print(json.dumps({'run': d['run'], 'events': $2, 'clicks_written': d['clicks'],
   'seconds_from_job_start': s, 'events_per_s': $2/s, 'execution_mode': '$exec_mode'}))"
 }
 
-for j in $(running_job); do log dc jobmanager flink cancel "$j"; done
+cancel_jobs
 log dc valkey valkey-cli FLUSHALL
 echo "{\"label\": \"$label\", \"images\": \"$(docker image inspect gvcr-flink --format '{{.Id}}')\"}"
 
@@ -84,7 +65,7 @@ sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-before_cu
   --topic "$label-a" --partitions "$partitions" 2>>"$host_log")
 echo "$sent"
 events_a=$(echo "$sent" | jsonfield events)
-jid=$(submit "$label-a" "$label-a") || fail "part 1 did not start"
+jid=$(submit "$label-a" "$label-a" "") || fail "part 1 did not start"
 if [ -n "$kill_after" ]; then
   sleep "$kill_after"
   left=$(lag "$label-a" "$label-a")
@@ -96,7 +77,7 @@ if [ -n "$kill_after" ]; then
 fi
 wait_read "$label-a" "$label-a"
 if [ -n "$kill_after" ]; then
-  restored=$(rest "/jobs/$jid/checkpoints" | jsonfield latest restored external_path)
+  restored=$(restored_from "$jid")
   completed=$(rest "/jobs/$jid/checkpoints" | jsonfield counts completed)
   echo "{\"restored_from\": \"$restored\", \"checkpoints_completed\": $completed}"
 fi
@@ -106,6 +87,13 @@ savepoint=$(dc jobmanager flink stop --savepointPath /savepoints "$jid" 2>>"$hos
 [ -n "$savepoint" ] || fail "no savepoint"
 echo "{\"savepoint\": \"$savepoint\"}"
 dc tools python -m gvcr_stream.store dump --out "$data/stored-cut-$label.parquet"
+# The cut's state for the latency runs (6.5-e): the savepoint and a snapshot of the store taken
+# while no job writes, kept in the Valkey volume.
+log dc valkey valkey-cli SAVE
+log dc valkey cp /data/dump.rdb "/data/cut-$label.rdb"
+dc tools python -c "import json; json.dump({'savepoint': '$savepoint', 'store_snapshot': \
+  'cut-$label.rdb'}, open('$data/cut-state-$label.json', 'w'))"
+echo "{\"cut_state\": \"$data/cut-state-$label.json\"}"
 
 # Part 2: the validation week, resumed from the savepoint on a fresh topic.
 sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-from_cut.parquet" \
@@ -113,7 +101,7 @@ sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-from_cut.
 echo "$sent"
 events_b=$(echo "$sent" | jsonfield events)
 jid=$(submit "$label-b" "$label-b" "$savepoint") || fail "part 2 did not start"
-restored=$(rest "/jobs/$jid/checkpoints" | jsonfield latest restored external_path)
+restored=$(restored_from "$jid")
 [ "$restored" = "$savepoint" ] || fail "part 2 restored '$restored', not the savepoint"
 wait_read "$label-b" "$label-b"
 report "$label-b" "$events_b" "$jid"

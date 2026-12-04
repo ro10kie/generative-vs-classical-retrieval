@@ -208,3 +208,42 @@ def test_write_parity_records_the_comparison(tmp_path):
     bad = json.loads(write_parity(cfg, "end", "run2").read_text())
     assert good["equal"] and good["kind"] == "stream_parity" and len(good["stored_sha256"]) == 64
     assert not bad["equal"] and bad["missing"] == expected.height - 5
+
+
+def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
+    import json
+
+    from gvcr.stream_data import summarize_latency
+
+    def run(config, rate, rnd, p50, achieved, late_p99):
+        return {
+            "config": config,
+            "rate": rate,
+            "round": rnd,
+            "producer": {
+                "offered_rate": rate,
+                "achieved_rate": achieved,
+                "late_us": {"0.99": late_p99},
+            },
+            "job": {
+                "latency_ms": {"0.5": p50, "0.99": 2 * p50, "0.999": 3 * p50},
+                "measured_clicks": 10,
+                "negative": 0,
+            },
+        }
+
+    raw = tmp_path / "grid.jsonl"
+    lines = [
+        run("low", 1000, 1, 20.0, 1000.0, 50),
+        run("low", 1000, 2, 30.0, 999.0, 80),
+        run("low", 1000, 3, 25.0, 1000.0, 60),
+        run("default", 1000, 1, 1000.0, 980.0, 50),  # under 99% of the offered rate
+    ]
+    raw.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    cfg = {"paths": {"data_dir": str(tmp_path / "d"), "results_dir": str(tmp_path / "r")}}
+    out = json.loads(summarize_latency(cfg, raw, "g").read_text())
+    rows = {(r["config"], r["rate"]): r for r in out["rows"]}
+    low = rows[("low", 1000)]
+    assert low["rounds"] == 3 and low["p50_ms"] == {"median": 25.0, "min": 20.0, "max": 30.0}
+    assert low["all_rounds_kept_schedule"] and low["measured_clicks"] == 30
+    assert not rows[("default", 1000)]["all_rounds_kept_schedule"]

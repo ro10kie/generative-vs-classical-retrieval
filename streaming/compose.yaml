@@ -52,8 +52,11 @@ services:
 
   valkey:
     image: valkey/valkey:9.2.1
-    # No automatic snapshots: none may run during a measurement (6.5-e).
+    # No automatic snapshots: none may run during a measurement (6.5-e). Snapshots are taken on
+    # request (SAVE) and kept in the volume; on start Valkey loads /data/dump.rdb if present.
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    volumes:
+      - valkey:/data
 
   jobmanager:
     <<: *flink
@@ -76,5 +79,6 @@ services:
 
 volumes:
   kafka:
+  valkey:
   checkpoints:
   savepoints:

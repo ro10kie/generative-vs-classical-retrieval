@@ -13,6 +13,7 @@ its last `window` clicks in file order (the order of gvcr.click_protocol).
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -287,3 +288,58 @@ def write_parity(cfg: dict, at: str, label: str) -> Path:
         **result,
     }
     return write_result(p.results / "stream" / f"parity-{at}-{label}.json", record)
+
+
+# A run counts only if the producer kept its schedule (docs/design.md, 6.5-f): it achieved at
+# least 99% of the offered rate (as in 6.4-g) and was at most 1 ms behind schedule at its 99th
+# percentile.
+MIN_ACHIEVED = 0.99
+MAX_LATE_P99_US = 1_000
+
+
+def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
+    """Summarise a latency grid (streaming/bin/latency_grid.sh output, one JSON line per run):
+    per configuration and offered rate, the median and range over the rounds of the latency
+    percentiles and the achieved rate, and whether every round kept the producer's schedule."""
+    runs = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+    for r in runs:
+        p = r["producer"]
+        r["kept_schedule"] = (
+            p["achieved_rate"] >= MIN_ACHIEVED * p["offered_rate"]
+            and p["late_us"]["0.99"] <= MAX_LATE_P99_US
+        )
+    rows = []
+    for key in sorted({(r["config"], r["rate"]) for r in runs}):
+        group = [r for r in runs if (r["config"], r["rate"]) == key]
+
+        def spread(values):
+            values = sorted(values)
+            return {"median": float(np.median(values)), "min": values[0], "max": values[-1]}
+
+        latency = {
+            name: spread([r["job"]["latency_ms"][q] for r in group])
+            for name, q in (("p50_ms", "0.5"), ("p99_ms", "0.99"), ("p999_ms", "0.999"))
+        }
+        rows.append(
+            {
+                "config": key[0],
+                "rate": key[1],
+                "rounds": len(group),
+                **latency,
+                "achieved_rate": spread([r["producer"]["achieved_rate"] for r in group]),
+                "producer_late_p99_us_max": max(r["producer"]["late_us"]["0.99"] for r in group),
+                "measured_clicks": sum(r["job"]["measured_clicks"] for r in group),
+                "negative_latencies": sum(r["job"]["negative"] for r in group),
+                "all_rounds_kept_schedule": all(r["kept_schedule"] for r in group),
+            }
+        )
+    record = {
+        "kind": "stream_latency",
+        **provenance(cfg, None),
+        "label": label,
+        "raw_sha256": sha256_file(raw),
+        "rule": {"min_achieved": MIN_ACHIEVED, "max_late_p99_us": MAX_LATE_P99_US},
+        "rows": rows,
+        "runs": runs,
+    }
+    return write_result(Paths.from_config(cfg).results / "stream" / f"latency-{label}.json", record)

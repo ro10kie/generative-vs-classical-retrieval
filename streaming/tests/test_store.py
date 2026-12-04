@@ -71,3 +71,8 @@ def test_run_stats_merges_writers():
 def test_event_value_is_compact_json():
     v = event_value(1, 2, 3, 0, 4)
     assert v == b'{"session":1,"aid":2,"ts":3,"type":0,"sent_us":4}'
+
+
+def test_warm_up_events_carry_a_flag():
+    assert json.loads(event_value(1, 2, 3, 0, 4, warm_up=True))["w"] == 1
+    assert "w" not in json.loads(event_value(1, 2, 3, 0, 4))

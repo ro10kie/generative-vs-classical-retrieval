@@ -81,6 +81,7 @@ def run_stats(client: valkey.Valkey, run: str) -> dict:
         "run": run,
         "writers": writers,
         "clicks": clicks,
+        "measured_clicks": hist.n,  # clicks in the latency figures (warm-up left out)
         "first_write_us": min(first),
         "last_write_us": max(last),
         "latency_ms": {q: hist.percentile(q) / 1000 for q in (0.5, 0.99, 0.999)}
