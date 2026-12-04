@@ -40,7 +40,7 @@ jsonfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(d$(prin
 submit() {  # topic, run [, savepoint]: start the job, print its id once its tasks run
   local args=() jid
   [ -n "${3:-}" ] && args=(-s "$3" --allowNonRestoredState)
-  log dc jobmanager flink run -d "${args[@]}" -py "$job" -- --topic "$1" --run "$2" \
+  log dc jobmanager flink run -d ${args[@]+"${args[@]}"} -py "$job" -- --topic "$1" --run "$2" \
     --conf "python.execution-mode=$exec_mode"
   for _ in $(seq 1 120); do
     jid=$(running_job)
