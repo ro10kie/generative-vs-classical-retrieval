@@ -171,9 +171,18 @@ def test_training_learns_a_simple_pattern(reject):
     assert (top1 == expected).float().mean() > 0.9
 
 
-def test_resumed_training_equals_uninterrupted(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reject", [False, True])
+def test_resumed_training_equals_uninterrupted(tmp_path, monkeypatch, reject):
     seq = pattern_sequences(n=100)
-    p = TowerParams(dim=8, hidden=8, epochs=2, batch_sessions=16, n_uniform=4, checkpoint_every=3)
+    p = TowerParams(
+        dim=8,
+        hidden=8,
+        epochs=2,
+        batch_sessions=16,
+        n_uniform=4,
+        checkpoint_every=3,
+        reject_session_targets=reject,
+    )
     counts = np.ones(N_ITEMS, dtype=np.int64)
     full, full_losses = train(seq, N_ITEMS, counts, p, "cpu", log=lambda *_: None)
 
