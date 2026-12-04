@@ -50,7 +50,7 @@ class Ctx:
 
 def writer():
     w = job.WindowWriter("unused", 0, "t")
-    w.window, w.store, w.subtask = State(), Store(), 0
+    w.window, w.store, w.writer = State(), Store(), "w0"
     w.latency, w.clicks = job.Histogram(), 0
     w.first_write_us = w.last_write_us = None
     w.stats_due = False
@@ -59,13 +59,13 @@ def writer():
 
 def test_each_click_writes_the_whole_window_and_one_timer_is_pending():
     w, ctx = writer(), Ctx()
-    w.process_element((7, 10, 100, 0), ctx)
+    assert tuple(w.process_element((7, 10, 100, 0), ctx)) == ()  # iterable, no output
     w.process_element((7, 11, 200, 0), ctx)
     assert decode(w.store.kv[store_key(7)]) == Window(2, 200, (10, 11))
     assert decode(bytes(w.window.value())) == Window(2, 200, (10, 11))
     assert ctx.timers.registered == [1_000 + job.STATS_AFTER_MS]
     assert tuple(w.on_timer(2_000, ctx)) == ()
-    stats = w.store.hashes[job.stats_key("t", 0)]
+    stats = w.store.hashes[job.stats_key("t", "w0")]
     assert stats["clicks"] == 2 and sum(json.loads(stats["hist"])) == 2
     w.process_element((8, 12, 300, 0), ctx)  # a new timer after the last one fired
     assert len(ctx.timers.registered) == 2

@@ -10,10 +10,12 @@ a restore the clicks since the last checkpoint are processed again and write the
 again (at-least-once, and each write replaces a whole window).
 
 The writer also measures event-to-feature latency (6.5-f): from the event's send time, stamped by
-the producer, to the acknowledgement of its write. Each subtask keeps a histogram and writes it
-to the store as `stats:<run>:<subtask>` one second after a click finds no write pending (a
-processing-time timer, so the last clicks of a run are written out too) and when it closes. A
-subtask that is restarted starts a new histogram.
+the producer, to the acknowledgement of its write. Each writer keeps a histogram and writes it
+to the store as `stats:<run>:<writer>` one second after a click finds no write pending (a
+processing-time timer, so the last clicks of a run are written out too) and when it closes.
+`<writer>` is a random id per writer instance: PyFlink's thread mode does not give a Python
+function its subtask index (Flink 2.3.0; `get_index_of_this_subtask` fails there). A writer that
+is restarted starts a new histogram under a new id.
 
     flink run -py <this file> -- --topic events --run smoke-1 [--bounded] [--conf key=value ...]
 """
@@ -23,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import uuid
 
 import valkey
 from pyflink.common import Configuration, Types, WatermarkStrategy
@@ -51,8 +54,8 @@ def parse_click(value: str):
         yield e["session"], e["aid"], e["ts"], e["sent_us"]
 
 
-def stats_key(run: str, subtask: int) -> str:
-    return f"stats:{run}:{subtask}"
+def stats_key(run: str, writer: str) -> str:
+    return f"stats:{run}:{writer}"
 
 
 class WindowWriter(KeyedProcessFunction):
@@ -60,11 +63,13 @@ class WindowWriter(KeyedProcessFunction):
         self.host, self.port, self.run = host, port, run
 
     def open(self, runtime_context: RuntimeContext):
+        # The encoded window (bytes), pickled: PyFlink 2.3.0's thread mode cannot read an empty
+        # byte-array state (its ArrayDataConverter turns None into tuple(None)).
         self.window = runtime_context.get_state(
-            ValueStateDescriptor("window", Types.PRIMITIVE_ARRAY(Types.BYTE()))
+            ValueStateDescriptor("window", Types.PICKLED_BYTE_ARRAY())
         )
         self.store = valkey.Valkey(host=self.host, port=self.port)
-        self.subtask = runtime_context.get_index_of_this_subtask()
+        self.writer = uuid.uuid4().hex[:12]
         self.latency = Histogram()
         self.clicks = 0
         self.first_write_us = self.last_write_us = None
@@ -87,6 +92,7 @@ class WindowWriter(KeyedProcessFunction):
             timers = ctx.timer_service()
             timers.register_processing_time_timer(timers.current_processing_time() + STATS_AFTER_MS)
             self.stats_due = True
+        return ()  # no output; thread mode iterates over the result, so not None
 
     def on_timer(self, timestamp: int, ctx: KeyedProcessFunction.OnTimerContext):
         # After a restore, a timer saved in the checkpoint fires in a new instance that may not
@@ -94,7 +100,7 @@ class WindowWriter(KeyedProcessFunction):
         if self.clicks:
             self.write_stats()
         self.stats_due = False
-        return ()  # PyFlink iterates over what on_timer returns: no output
+        return ()
 
     def close(self):
         if self.clicks:
@@ -102,7 +108,7 @@ class WindowWriter(KeyedProcessFunction):
 
     def write_stats(self) -> None:
         self.store.hset(
-            stats_key(self.run, self.subtask),
+            stats_key(self.run, self.writer),
             mapping={
                 "clicks": self.clicks,
                 "first_write_us": self.first_write_us,
