@@ -1,8 +1,8 @@
 {
   "kind": "stream_replay",
-  "commit": "8428985",
+  "commit": "35c4902",
   "dirty": false,
-  "started_at": "2026-12-04T16:10:58+00:00",
+  "started_at": "2026-12-04T16:16:42+00:00",
   "seed": null,
   "config_source": [
     "configs/m1.toml"
@@ -15,6 +15,7 @@
     "polars": "2.2.0",
     "numpy": "2.5.5"
   },
+  "data_stats_digest": "d8fac9a3cdd65828",
   "cut_ts": 1661119199984,
   "window": 51,
   "files": {
@@ -22,13 +23,15 @@
       "path": "data/stream/replay-before_cut.parquet",
       "events": 163955180,
       "first_ts": 1659304800025,
-      "last_ts": 1661119199951
+      "last_ts": 1661119199951,
+      "sha256": "3bb67f8f1f4a8bc4317c738da407e2de7ceb40ba6bebdca7461b47d48ad5078e"
     },
     "from_cut": {
       "path": "data/stream/replay-from_cut.parquet",
       "events": 52760916,
       "first_ts": 1661119199994,
-      "last_ts": 1661723999984
+      "last_ts": 1661723999984,
+      "sha256": "913028c579c29132c3e5869894dc53b25fea7db7015fa32ddd6f424a94b692a4"
     }
   },
   "stats": {
