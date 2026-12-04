@@ -130,7 +130,24 @@ def replay_stats(events: pl.LazyFrame, window: int) -> dict:
         .collect()["gap"]
     )
     gap_s = gaps / 1000
+    # Replay order keeps a session's file order only if its times never decrease in file order.
+    order = (
+        events.sort("session", "pos")
+        .select(
+            pl.col("ts").diff().alias("d"),
+            (pl.col("session") == pl.col("session").shift(1)).alias("same"),
+        )
+        .filter(pl.col("same"))
+        .select(
+            (pl.col("d") < 0).sum().alias("decreasing"), (pl.col("d") == 0).sum().alias("equal")
+        )
+        .collect()
+        .row(0, named=True)
+    )
+    if order["decreasing"]:
+        raise ValueError(f"{order['decreasing']} events go back in time within their session")
     return {
+        "neighbours_with_equal_ts": order["equal"],
         "events": ts["n"],
         "span_days": span_s / 86_400,
         "events_per_s_mean": ts["n"] / span_s,

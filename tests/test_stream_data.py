@@ -1,5 +1,6 @@
 import numpy as np
 import polars as pl
+import pytest
 
 from gvcr.data import TYPE_CODES
 from gvcr.stream_data import (
@@ -144,6 +145,7 @@ def test_replay_stats_small():
     assert r["share_sessions_over_window"] == 0.5
     assert r["share_clicks_after_window"] == 0.25
     assert r["click_gap_s"]["share_le_1s"] == 0.5  # gaps 1 s and 2 s
+    assert r["neighbours_with_equal_ts"] == 1  # session 2: cart and click at 2,000
     assert live_sessions(ordered["ts"].to_numpy(), ordered["session"].to_numpy())["24h"] is None
 
 
@@ -156,3 +158,9 @@ def test_live_sessions_counts_sessions_seen_within_the_idle_time():
     # within 30 min {3} both times
     assert r["24h"] == {"min": 1, "median": 1.5, "max": 2}
     assert r["30min"] == {"min": 1, "median": 1.0, "max": 1}
+
+
+def test_replay_stats_refuses_a_session_going_back_in_time():
+    df = events([(1, 0, 10, 2_000, CLICK), (1, 1, 11, 1_000, CLICK)])
+    with pytest.raises(ValueError, match="back in time"):
+        replay_stats(df.lazy(), 51)
