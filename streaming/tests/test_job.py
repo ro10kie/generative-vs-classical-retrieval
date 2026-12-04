@@ -48,12 +48,22 @@ class Ctx:
         return self.timers
 
 
+class RuntimeContext:
+    def __init__(self):
+        self.descriptors = []
+
+    def get_state(self, descriptor):
+        self.descriptors.append(descriptor)
+        return State()
+
+
 def writer():
+    """A writer opened through its own open(), with the store replaced."""
     w = job.WindowWriter("unused", 0, "t")
-    w.window, w.store, w.writer = State(), Store(), "w0"
-    w.latency, w.clicks = job.Histogram(), 0
-    w.first_write_us = w.last_write_us = None
-    w.stats_due = False
+    ctx = RuntimeContext()
+    w.open(ctx)
+    assert [d.name for d in ctx.descriptors] == ["window"]
+    w.store, w.writer = Store(), "w0"
     return w
 
 
