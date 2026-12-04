@@ -93,12 +93,9 @@ def compare_windows(expected: pl.DataFrame, stored: pl.DataFrame, examples: int 
     return out
 
 
-def replay_stats(
-    events: pl.LazyFrame, window: int, sorted_ts: np.ndarray, sorted_sessions: np.ndarray
-) -> dict:
-    """The sizes behind the design (6.5): rates, sessions, window contents, gaps between a
-    session's clicks, and sessions live at a time. `sorted_ts` / `sorted_sessions`: the events
-    in replay order (for the live-session counts)."""
+def replay_stats(events: pl.LazyFrame, window: int) -> dict:
+    """The sizes behind the design (6.5): rates, sessions, window contents and the gaps between
+    a session's consecutive clicks."""
     ts = (
         events.select(
             pl.col("ts").min().alias("lo"), pl.col("ts").max().alias("hi"), pl.len().alias("n")
@@ -120,33 +117,19 @@ def replay_stats(
         .collect()
     )
     clicks = s["clicks"]
+    # A plain shift rather than a window expression: polars' streaming window node stalled on
+    # the full data (2026-12-04).
     gaps = (
         events.filter(pl.col("type") == CLICK)
         .sort("session", "pos")
-        .select(pl.col("ts").diff().over("session").alias("gap"))
-        .drop_nulls()
+        .select(
+            pl.col("ts").diff().alias("gap"),
+            (pl.col("session") == pl.col("session").shift(1)).alias("same"),
+        )
+        .filter(pl.col("same"))
         .collect()["gap"]
     )
     gap_s = gaps / 1000
-    # Sessions with an event in the last 30 minutes or 24 hours, every 6 hours from the end of
-    # the first day (none when the events span less than a day).
-    live = {}
-    first_sample = int(sorted_ts[0]) + 86_400_000
-    samples = np.arange(first_sample, int(sorted_ts[-1]) + 1, 6 * 3_600_000)
-    for name, idle_ms in (("30min", 1_800_000), ("24h", 86_400_000)):
-        if not len(samples):
-            live[name] = None
-            continue
-        counts = []
-        for t in samples:
-            lo, hi = np.searchsorted(sorted_ts, [t - idle_ms, t], side="right")
-            counts.append(len(np.unique(sorted_sessions[lo:hi])))
-        counts = np.array(counts)
-        live[name] = {
-            "min": int(counts.min()),
-            "median": float(np.median(counts)),
-            "max": int(counts.max()),
-        }
     return {
         "events": ts["n"],
         "span_days": span_s / 86_400,
@@ -163,8 +146,30 @@ def replay_stats(
         "window_clicks": int(clicks.clip(upper_bound=window).sum()),
         "click_gap_s": {q: gap_s.quantile(q) for q in (0.01, 0.1, 0.5)}
         | {f"share_le_{x}s": float((gaps <= 1000 * x).mean()) for x in (1, 5, 10)},
-        "live_sessions": {"samples_every_h": 6, **live},
     }
+
+
+def live_sessions(sorted_ts: np.ndarray, sorted_sessions: np.ndarray) -> dict:
+    """Sessions with an event in the last 30 minutes or 24 hours, every 6 hours from the end of
+    the first day (None when the events span less than a day). The events in replay order."""
+    live = {"samples_every_h": 6}
+    first_sample = int(sorted_ts[0]) + 86_400_000
+    samples = np.arange(first_sample, int(sorted_ts[-1]) + 1, 6 * 3_600_000)
+    for name, idle_ms in (("30min", 1_800_000), ("24h", 86_400_000)):
+        if not len(samples):
+            live[name] = None
+            continue
+        counts = []
+        for t in samples:
+            lo, hi = np.searchsorted(sorted_ts, [t - idle_ms, t], side="right")
+            counts.append(len(np.unique(sorted_sessions[lo:hi])))
+        counts = np.array(counts)
+        live[name] = {
+            "min": int(counts.min()),
+            "median": float(np.median(counts)),
+            "max": int(counts.max()),
+        }
+    return live
 
 
 def prepare_replay(cfg: dict) -> Path:
@@ -173,7 +178,7 @@ def prepare_replay(cfg: dict) -> Path:
     window = int(cfg["two_tower"]["window"])
     cut = replay_cut(cfg)
     stream_dir(cfg).mkdir(parents=True, exist_ok=True)
-    files, ts_parts, session_parts = {}, [], []
+    files = {}
     for part, keep in zip(PARTS, (pl.col("ts") < cut, pl.col("ts") >= cut), strict=True):
         df = replay_order(pl.scan_parquet(p.train).filter(keep)).collect()
         path = replay_path(cfg, part)
@@ -184,12 +189,12 @@ def prepare_replay(cfg: dict) -> Path:
             "first_ts": df["ts"][0],
             "last_ts": df["ts"][-1],
         }
-        ts_parts.append(df["ts"].to_numpy())
-        session_parts.append(df["session"].to_numpy())
         del df
-    stats = replay_stats(
-        pl.scan_parquet(p.train), window, np.concatenate(ts_parts), np.concatenate(session_parts)
-    )
+    # One step at a time, to keep the laptop's memory free: the full data is 216.7M events.
+    stats = replay_stats(pl.scan_parquet(p.train), window)
+    ordered = pl.read_parquet([replay_path(cfg, part) for part in PARTS], columns=["ts", "session"])
+    stats["live_sessions"] = live_sessions(ordered["ts"].to_numpy(), ordered["session"].to_numpy())
+    del ordered
     record = {
         "kind": "stream_replay",
         **provenance(cfg, None),

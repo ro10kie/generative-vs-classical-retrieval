@@ -5,6 +5,7 @@ from gvcr.data import TYPE_CODES
 from gvcr.stream_data import (
     CLICK,
     compare_windows,
+    live_sessions,
     offline_windows,
     replay_order,
     replay_stats,
@@ -136,10 +137,22 @@ def test_replay_stats_small():
         ]
     )
     ordered = replay_order(df.lazy()).collect()
-    r = replay_stats(df.lazy(), 2, ordered["ts"].to_numpy(), ordered["session"].to_numpy())
+    r = replay_stats(df.lazy(), 2)
     assert r["events"] == 5 and r["sessions"] == 2 and r["clicks"] == 4
     assert r["events_busiest_second"] == 2  # ts 2,000 twice
     assert r["window_clicks"] == 3  # min(3, 2) + min(1, 2)
     assert r["share_sessions_over_window"] == 0.5
     assert r["share_clicks_after_window"] == 0.25
     assert r["click_gap_s"]["share_le_1s"] == 0.5  # gaps 1 s and 2 s
+    assert live_sessions(ordered["ts"].to_numpy(), ordered["session"].to_numpy())["24h"] is None
+
+
+def test_live_sessions_counts_sessions_seen_within_the_idle_time():
+    day, hour = 86_400_000, 3_600_000
+    ts = np.array([0, 6 * hour, day - 20 * 60_000, day + 6 * hour])
+    sessions = np.array([1, 2, 3, 3])
+    r = live_sessions(ts, sessions)
+    # samples at `day` and `day` + 6 h, windows (t - idle, t]: within 24 h {2, 3} then {3};
+    # within 30 min {3} both times
+    assert r["24h"] == {"min": 1, "median": 1.5, "max": 2}
+    assert r["30min"] == {"min": 1, "median": 1.0, "max": 1}
