@@ -268,3 +268,22 @@ def write_expected_windows(cfg: dict, at: str) -> Path:
     }
     write_result(path.with_suffix(".json"), record)
     return path
+
+
+def write_parity(cfg: dict, at: str, label: str) -> Path:
+    """Compare a dump of the store (`stored-<at>-<label>.parquet`, from streaming/) with the
+    expected windows, and record the result (docs/design.md, 6.5-g)."""
+    p = Paths.from_config(cfg)
+    expected_path = stream_dir(cfg) / f"expected-{at}.parquet"
+    stored_path = stream_dir(cfg) / f"stored-{at}-{label}.parquet"
+    result = compare_windows(pl.read_parquet(expected_path), pl.read_parquet(stored_path))
+    record = {
+        "kind": "stream_parity",
+        **provenance(cfg, None),
+        "at": at,
+        "label": label,
+        "expected_sha256": sha256_file(expected_path),
+        "stored_sha256": sha256_file(stored_path),
+        **result,
+    }
+    return write_result(p.results / "stream" / f"parity-{at}-{label}.json", record)

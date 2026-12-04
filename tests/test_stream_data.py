@@ -190,3 +190,21 @@ def test_the_streaming_window_size_is_the_served_models():
     source = Path("streaming/src/gvcr_stream/window.py").read_text()
     window = int(load_config("configs/m1.toml")["two_tower"]["window"])
     assert f"WINDOW = {window} " in source
+
+
+def test_write_parity_records_the_comparison(tmp_path):
+    import json
+
+    from gvcr.stream_data import write_parity
+
+    cfg = {"paths": {"data_dir": str(tmp_path / "data"), "results_dir": str(tmp_path / "res")}}
+    d = tmp_path / "data" / "stream"
+    d.mkdir(parents=True)
+    expected = offline_windows(random_events(seed=3, window_hits=False).lazy(), window=51)
+    expected.write_parquet(d / "expected-end.parquet")
+    expected.write_parquet(d / "stored-end-run1.parquet")
+    expected.head(5).write_parquet(d / "stored-end-run2.parquet")
+    good = json.loads(write_parity(cfg, "end", "run1").read_text())
+    bad = json.loads(write_parity(cfg, "end", "run2").read_text())
+    assert good["equal"] and good["kind"] == "stream_parity" and len(good["stored_sha256"]) == 64
+    assert not bad["equal"] and bad["missing"] == expected.height - 5
