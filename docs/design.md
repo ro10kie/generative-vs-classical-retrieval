@@ -334,12 +334,12 @@ Modal is not needed for this checkpoint: the model and index are built from exis
 
 What checkpoint 5 builds: the training events replayed in time order into Kafka; a Flink job that keeps each session's recent clicks and writes them to an online store; the C++ service of 6.4 reading a session's clicks from that store instead of from the request. Measured: event-to-feature latency (p50, p99) at fixed offered rates, throughput over the full replay of 216,716,096 events, and parity with the offline pipeline. Only training events are replayed; the test week is not used.
 
-Sizes (one-off counts on `data/processed/train.parquet`, 2026-12-04, not yet made by a script in this repository; the replay tool will compute and record them):
+Sizes (`results/m1/stream/replay.json`, from `scripts/stream_data.py replay` at commit 8428985; first counted with a one-off query on the same file, which gave the same figures except the live sessions):
 - 28 days of events: 89.6 events/s on average, 224/s in the busiest minute, 549 in the busiest second. Every option below keeps up with OTTO's own rate; the measurements are about latency at the rates of a larger shop and about where the path saturates.
 - 12,899,779 sessions, lasting 2.15 days at the median and 21 days at the 90th percentile, so a session's state must survive long pauses and is never expired. 6.1% of sessions have more than 51 clicks, and 23.0% of all clicks come after their session's first 51. After the full replay the sessions' 51-click windows hold 150,028,885 clicks (11.6 per session), about 0.6 GB as 4-byte item ids.
 - Between two consecutive clicks of a session: 59.9 s at the median; 0.28% of these gaps are at most 1 s, 3.1% at most 5 s, 8.2% at most 10 s (timestamps in milliseconds).
-- Sessions with an event in the last 30 minutes: 33,000-40,000 at any time; in the last 24 hours: 1.2-1.6 million.
-- In file order a session's timestamps never decrease (2,668,780 neighbouring events share one), so a replay in (time, session, position) order gives every session its offline order.
+- Sessions with an event in the last 30 minutes, sampled every 6 hours: 39,450 at the median, from 2,462 to 81,788 with the hour of the day; in the last 24 hours: 1.24 million at the median, from 1.08 to 1.63 million. (The one-off query had sampled once a day at one hour: 33,000-40,000 and 1.2-1.6 million.)
+- In file order a session's timestamps never decrease (checked by the script; 2,668,780 neighbouring events share one), so a replay in (time, session, position) order gives every session its offline order.
 
 Versions and behaviour below were read on 2026-12-04 from the projects' own pages and source, named in each item.
 

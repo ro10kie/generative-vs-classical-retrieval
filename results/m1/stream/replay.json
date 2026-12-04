@@ -1,0 +1,73 @@
+{
+  "kind": "stream_replay",
+  "commit": "8428985",
+  "dirty": false,
+  "started_at": "2026-12-04T16:10:58+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "cut_ts": 1661119199984,
+  "window": 51,
+  "files": {
+    "before_cut": {
+      "path": "data/stream/replay-before_cut.parquet",
+      "events": 163955180,
+      "first_ts": 1659304800025,
+      "last_ts": 1661119199951
+    },
+    "from_cut": {
+      "path": "data/stream/replay-from_cut.parquet",
+      "events": 52760916,
+      "first_ts": 1661119199994,
+      "last_ts": 1661723999984
+    }
+  },
+  "stats": {
+    "neighbours_with_equal_ts": 2668780,
+    "events": 216716096,
+    "span_days": 27.99999952546296,
+    "events_per_s_mean": 89.58172109492831,
+    "events_busiest_second": 549,
+    "events_per_s_busiest_minute": 223.65,
+    "sessions": 12899779,
+    "session_days": {
+      "0.5": 2.148358263888889,
+      "0.9": 21.15603421296296,
+      "max": 27.999892523148148
+    },
+    "clicks": 194720954,
+    "share_sessions_over_window": 0.06126329761153272,
+    "share_clicks_after_window": 0.22951853964314492,
+    "window_clicks": 150028885,
+    "click_gap_s": {
+      "0.01": 2.408,
+      "0.1": 11.422,
+      "0.5": 59.92,
+      "share_le_1s": 0.002781705706169812,
+      "share_le_5s": 0.030630112251777055,
+      "share_le_10s": 0.08237717086582462
+    },
+    "live_sessions": {
+      "samples_every_h": 6,
+      "30min": {
+        "min": 2462,
+        "median": 39450.0,
+        "max": 81788
+      },
+      "24h": {
+        "min": 1080483,
+        "median": 1241010.5,
+        "max": 1634215
+      }
+    }
+  }
+}
