@@ -1,0 +1,199 @@
+{
+  "experiment": "serving_loadtest",
+  "label": "store-clicks",
+  "build": {
+    "commit": "e960339",
+    "native": "ON",
+    "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "wrk2": "44a94c1 + wrk2-ae-timeout.patch 124e950bb89a"
+  },
+  "run": {
+    "date": "2026-12-05T21:47:58Z",
+    "serve_sha256": "995e4e338473c8c7c35abd528f1735f57ce5d1aacc680bada59300ca56b6e3ae",
+    "model": "two_tower-train-ecec1e59bf-seed0",
+    "model_manifest_sha256": "931d0cec6105b6547c96d2829a12619cd310de7e62a944ea97ea5db76579020c",
+    "model_index_sha256": "d055cf50fddb473058162145348df7de63c11ce807c150c7bb571565b98a14a1",
+    "requests": "requests-store-clicks.jsonl",
+    "requests_sha256": "a9bf04471ddcf7444222bccf019c1fbb5d770d0492ffeda21925c2de7a2eb0be",
+    "request_path": "/recommend",
+    "server_cpus": "0,1,2,4,5,6",
+    "client_cpus": "3,7",
+    "serve_options": "--threads 64 --batch-workers 6",
+    "wrk2": "-t2 -c64 -d60s",
+    "warmup_s": "15"
+  },
+  "cpu": "Intel(R) Xeon(R) Platinum 8488C",
+  "machine": "date: 2026-12-05T21:47:58Z\nserve_sha256: 995e4e338473c8c7c35abd528f1735f57ce5d1aacc680bada59300ca56b6e3ae\nmodel: two_tower-train-ecec1e59bf-seed0\nmodel_manifest_sha256: 931d0cec6105b6547c96d2829a12619cd310de7e62a944ea97ea5db76579020c\nmodel_index_sha256: d055cf50fddb473058162145348df7de63c11ce807c150c7bb571565b98a14a1\nrequests: requests-store-clicks.jsonl\nrequests_sha256: a9bf04471ddcf7444222bccf019c1fbb5d770d0492ffeda21925c2de7a2eb0be\nrequest_path: /recommend\nserver_cpus: 0,1,2,4,5,6\nclient_cpus: 3,7\nserve_options: --threads 64 --batch-workers 6\nwrk2: -t2 -c64 -d60s\nwarmup_s: 15\nArchitecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           46 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  8\nOn-line CPU(s) list:                     0-7\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Platinum 8488C\nCPU family:                              6\nModel:                                   143\nThread(s) per core:                      2\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                8\nBogoMIPS:                                4800.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc arch_perfmon rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq monitor ssse3 fma cx16 pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd ida arat avx512vbmi umip pku ospke waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq rdpid cldemote movdiri movdir64b md_clear serialize amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                105 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-7\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "serve_log": "loaded two_tower-train-ecec1e59bf-seed0.pt in 1.8 s (ef 64); http threads 64, max batch 32, max wait 200 us, batch workers 6, tcp nodelay 1, gru gemv rows 8, keep-alive max 1000000, listen backlog 1024, store none; listening on 0.0.0.0:8080\n",
+  "by_offered_rate": {
+    "2000": {
+      "latency_ms": {
+        "p50": 2.16,
+        "p75": 2.63,
+        "p90": 3.1,
+        "p99": 4.02,
+        "p99.9": 4.82,
+        "p99.99": 6.01,
+        "p100": 10.51
+      },
+      "calibration_mean_ms": [
+        2.217,
+        2.205
+      ],
+      "requests_per_s": 1998.68,
+      "requests": 119733,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 2000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 69,
+        "Tcp.RetransSegs": 5
+      },
+      "store": {
+        "batches": 0,
+        "keys": 0,
+        "failures": 0,
+        "read_us": {
+          "p50": null,
+          "p99": null,
+          "max": null
+        }
+      }
+    },
+    "4000": {
+      "latency_ms": {
+        "p50": 2.91,
+        "p75": 3.67,
+        "p90": 4.49,
+        "p99": 6.22,
+        "p99.9": 7.75,
+        "p99.99": 9.86,
+        "p100": 15.63
+      },
+      "calibration_mean_ms": [
+        3.038,
+        3.046
+      ],
+      "requests_per_s": 3996.77,
+      "requests": 239427,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 4000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 69,
+        "Tcp.RetransSegs": 12
+      },
+      "store": {
+        "batches": 0,
+        "keys": 0,
+        "failures": 0,
+        "read_us": {
+          "p50": null,
+          "p99": null,
+          "max": null
+        }
+      }
+    },
+    "6000": {
+      "latency_ms": {
+        "p50": 6.26,
+        "p75": 8.51,
+        "p90": 10.88,
+        "p99": 15.62,
+        "p99.9": 21.31,
+        "p99.99": 28.06,
+        "p100": 41.44
+      },
+      "calibration_mean_ms": [
+        7.185,
+        7.134
+      ],
+      "requests_per_s": 5994.57,
+      "requests": 359097,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 6000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 69,
+        "Tcp.RetransSegs": 34
+      },
+      "store": {
+        "batches": 0,
+        "keys": 0,
+        "failures": 0,
+        "read_us": {
+          "p50": null,
+          "p99": null,
+          "max": null
+        }
+      }
+    },
+    "8000": {
+      "latency_ms": {
+        "p50": 6380.0,
+        "p75": 8800.0,
+        "p90": 10220.0,
+        "p99": 11320.0,
+        "p99.9": 11730.0,
+        "p99.99": 12060.0,
+        "p100": 12160.0
+      },
+      "calibration_mean_ms": [
+        901.688,
+        947.725
+      ],
+      "requests_per_s": 6502.38,
+      "requests": 389519,
+      "non_2xx": 0,
+      "socket_errors": 0,
+      "offered_per_s": 8000.0,
+      "tcp": {
+        "TcpExt.ListenOverflows": 0,
+        "TcpExt.ListenDrops": 0,
+        "TcpExt.TCPSynRetrans": 0,
+        "TcpExt.TCPReqQFullDoCookies": 0,
+        "Tcp.ActiveOpens": 69,
+        "Tcp.RetransSegs": 62
+      },
+      "store": {
+        "batches": 0,
+        "keys": 0,
+        "failures": 0,
+        "read_us": {
+          "p50": null,
+          "p99": null,
+          "max": null
+        }
+      }
+    }
+  },
+  "summarized_by": {
+    "commit": "483fc81",
+    "dirty": false,
+    "started_at": "2026-12-05T22:34:51+00:00",
+    "seed": null,
+    "config_source": [
+      "configs/m1.toml"
+    ],
+    "smoke": false,
+    "environment": {
+      "machine": "arm64 Darwin 27.2.0",
+      "processor": "arm",
+      "python": "3.12.14",
+      "polars": "2.2.0",
+      "numpy": "2.5.5"
+    }
+  }
+}
