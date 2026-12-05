@@ -1,0 +1,34 @@
+{
+  "kind": "stream_parity",
+  "commit": "e960339",
+  "dirty": false,
+  "started_at": "2026-12-05T21:37:33+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "at": "cut",
+  "label": "full-1",
+  "expected_sha256": "24dd102c7eae00d80b43310647108eaa903105a6299975c6e12040a20a9d264c",
+  "stored_sha256": "2a81721957acb6c57604ac6edd0d04820a801dbd9c20be83670a6625fac8ed20",
+  "expected": 11096179,
+  "stored": 11096179,
+  "missing": 0,
+  "extra": 0,
+  "differ": 0,
+  "duplicated": 0,
+  "examples": {
+    "missing": [],
+    "extra": [],
+    "differ": []
+  },
+  "equal": true
+}
