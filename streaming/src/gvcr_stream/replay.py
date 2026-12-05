@@ -22,12 +22,17 @@ import json
 import time
 
 import pyarrow.parquet as pq
-from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
 
 from gvcr_stream.latency import Histogram
 
 COLUMNS = ["session", "aid", "ts", "type"]
+COORDINATOR_ERRORS = {
+    KafkaError.NOT_COORDINATOR,
+    KafkaError.COORDINATOR_NOT_AVAILABLE,
+    KafkaError.COORDINATOR_LOAD_IN_PROGRESS,
+}
 BATCH = 8_192  # rows converted at a time: small, so that a conversion barely delays the schedule
 
 
@@ -144,7 +149,10 @@ def lag(bootstrap: str, topic: str, group: str, tries: int = 10) -> dict:
         try:
             return _lag(bootstrap, topic, group)
         except KafkaException as e:
-            if not e.args[0].retriable() or attempt == tries - 1:
+            # A new group's coordinator answers "not coordinator" for a moment after the group
+            # appears; librdkafka does not mark that one retriable.
+            transient = e.args[0].retriable() or e.args[0].code() in COORDINATOR_ERRORS
+            if not transient or attempt == tries - 1:
                 raise
             time.sleep(2)
     raise AssertionError("unreachable")
