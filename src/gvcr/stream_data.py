@@ -247,14 +247,29 @@ def prepare_replay(cfg: dict) -> Path:
     return write_result(p.results / "stream" / "replay.json", record)
 
 
+def first_week_end(cfg: dict) -> int:
+    """Seven days after the first event (ms): the end of the recovery test's replay (6.5-g)."""
+    first = pl.scan_parquet(Paths.from_config(cfg).train).select(pl.col("ts").min()).collect()
+    return int(first.item()) + 7 * 86_400_000
+
+
 def write_expected_windows(cfg: dict, at: str) -> Path:
-    """The windows the store must hold at the cut ("cut") or after the full replay ("end")."""
+    """The windows the store must hold at the cut ("cut"), after the full replay ("end"), or
+    after the first week ("week1", the recovery test, which also gets its own replay file of the
+    events before that time, `replay-week1.parquet`)."""
     p = Paths.from_config(cfg)
-    before = replay_cut(cfg) if at == "cut" else None
+    before = {"cut": replay_cut, "week1": first_week_end}.get(at, lambda _: None)(cfg)
     out = offline_windows(pl.scan_parquet(p.train), int(cfg["two_tower"]["window"]), before)
     path = stream_dir(cfg) / f"expected-{at}.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     out.write_parquet(path)
+    extra = {}
+    if at == "week1":
+        week = replay_path(cfg, "week1")
+        replay_order(
+            pl.scan_parquet(p.train).filter(pl.col("ts") < before)
+        ).collect().write_parquet(week, row_group_size=1_000_000)
+        extra = {"replay_file": str(week), "replay_sha256": sha256_file(week)}
     record = {
         "kind": "stream_expected_windows",
         **provenance(cfg, None),
@@ -266,6 +281,7 @@ def write_expected_windows(cfg: dict, at: str) -> Path:
         "clicks": int(out["count"].sum()),
         "window_clicks": int(out["aids"].list.len().sum()),
         "sha256": sha256_file(path),
+        **extra,
     }
     write_result(path.with_suffix(".json"), record)
     return path

@@ -4,6 +4,8 @@
                                                            # and results/m1/stream/replay.json (sizes)
     uv run python scripts/stream_data.py expected --at cut # data/stream/expected-cut.parquet: the
     uv run python scripts/stream_data.py expected --at end # windows the store must hold (6.5-g)
+    uv run python scripts/stream_data.py expected --at week1   # and replay-week1.parquet, for the
+                                                           # recovery test
     uv run python scripts/stream_data.py compare --at cut --label <run>   # a store dump against
                                                            # them: results/m1/stream/parity-*.json
     uv run python scripts/stream_data.py latency --raw data/stream/latency/<grid>.jsonl --label <grid>
@@ -27,7 +29,9 @@ from gvcr.stream_data import (
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("task", choices=["replay", "expected", "compare", "latency"])
-parser.add_argument("--at", choices=["cut", "end"], default="end", help="for expected, compare")
+parser.add_argument(
+    "--at", choices=["cut", "end", "week1"], default="end", help="for expected, compare"
+)
 parser.add_argument("--label", help="compare: the run whose store dump; latency: the grid")
 parser.add_argument("--raw", type=Path, help="latency: the grid's JSON lines")
 parser.add_argument("--config", default="configs/m1.toml")

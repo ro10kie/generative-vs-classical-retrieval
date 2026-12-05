@@ -17,7 +17,9 @@
 # expected windows of scripts/stream_data.py. Prints one JSON line per step; Flink's own output
 # goes to <data dir>/logs/<label>.log. The comparison runs in the main environment
 # (scripts/stream_data.py compare). Settings: PARTITIONS (4), EXEC_MODE (process), DEADLINE_S
-# (43200, per part), CHECKPOINT_MS (60000), KILL_AFTER. For the recovery test, take checkpoints
+# (43200, per part), CHECKPOINT_MS (60000), KILL_AFTER, PART_A (before_cut: the first part's
+# replay file is replay-<PART_A>.parquet), ONLY_PART_A (set: stop after the first part's dump;
+# the recovery test replays the first week only, PART_A=week1 ONLY_PART_A=1). For the recovery test, take checkpoints
 # often enough that some complete with real state before the kill (e.g. CHECKPOINT_MS=10000).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,6 +30,10 @@ exec_mode=${EXEC_MODE:-process}
 deadline_s=${DEADLINE_S:-43200}
 kill_after=${KILL_AFTER:-}
 checkpoint_ms=${CHECKPOINT_MS:-60000}
+part_a=${PART_A:-before_cut}
+at_a=cut
+[ "$part_a" = before_cut ] || at_a=$part_a   # names the dump after part 1: stored-<at_a>-<label>
+only_part_a=${ONLY_PART_A:-}
 job=/opt/venv/lib/python3.12/site-packages/gvcr_stream/job.py
 host_log=../${data#/}/logs/$label.log   # the tools container mounts ../data at /data
 mkdir -p "$(dirname "$host_log")"
@@ -61,7 +67,7 @@ log dc valkey valkey-cli FLUSHALL
 echo "{\"label\": \"$label\", \"images\": \"$(docker image inspect gvcr-flink --format '{{.Id}}')\"}"
 
 # Part 1: the events before the cut, from an empty state.
-sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-before_cut.parquet" \
+sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-$part_a.parquet" \
   --topic "$label-a" --partitions "$partitions" 2>>"$host_log")
 echo "$sent"
 events_a=$(echo "$sent" | jsonfield events)
@@ -86,7 +92,10 @@ savepoint=$(dc jobmanager flink stop --savepointPath /savepoints "$jid" 2>>"$hos
   | sed -n 's/.*Savepoint completed. Path: //p')
 [ -n "$savepoint" ] || fail "no savepoint"
 echo "{\"savepoint\": \"$savepoint\"}"
-dc tools python -m gvcr_stream.store dump --out "$data/stored-cut-$label.parquet"
+dc tools python -m gvcr_stream.store dump --out "$data/stored-$at_a-$label.parquet"
+if [ -n "$only_part_a" ]; then
+  exit 0
+fi
 # The cut's state for the latency runs (6.5-e): the savepoint and a snapshot of the store taken
 # while no job writes, kept in the Valkey volume.
 log dc valkey valkey-cli SAVE
