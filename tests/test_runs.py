@@ -817,6 +817,8 @@ def test_cpp_requests_by_session_read_the_store_and_merge_the_click(cfg, tmp_pat
                 stats = json.loads(resp.read())
             assert stats["store_batches"] > 0 and stats["store_keys"] >= len(rows)
             assert stats["store_failures"] == 0 and stats["store_read_us"]["p50"] > 0
+            assert len(stats["store_read_us_histogram"]) == 16 * 40 + 1
+            assert sum(stats["store_read_us_histogram"]) == stats["store_batches"]
     finally:
         store.delete(*sessions, *extra_ids)
 

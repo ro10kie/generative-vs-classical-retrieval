@@ -12,7 +12,8 @@
 //                    the request's click merged in ("count": the session's click count with this
 //                    click, 1 for its first); "click" may be left out. 400 for a bad body, 503
 //                    without --valkey or with the store unreachable, 500 for a malformed window
-//   GET  /stats      -> the store reads so far: batches, keys, failures, p50/p99/max time per read
+//   GET  /stats      -> the store reads so far: batches, keys, failures, p50/p99/max time per
+//                    read and the histogram behind them
 //   GET  /health     -> "ok"
 #include "batcher.h"
 #include "index.h"
@@ -205,7 +206,10 @@ int run(int argc, char** argv) {
                          {"store_read_us",
                           {{"p50", s.percentile_us(0.5)},
                            {"p99", s.percentile_us(0.99)},
-                           {"max_bucket_edge", s.percentile_us(1.0)}}}}
+                           {"max_bucket_edge", s.percentile_us(1.0)}}},
+                         // counts per bucket (16 per doubling from 1 us), so that a reader can
+                         // take the difference between two moments
+                         {"store_read_us_histogram", s.us_histogram}}
                         .dump(),
                     "application/json");
   });
