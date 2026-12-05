@@ -209,3 +209,19 @@ def test_serving_runs_refuse_a_label_that_contradicts_the_request_file(tmp_path)
     )
     with pytest.raises(ValueError, match="label says click"):
         serving_runs(tmp_path)
+
+
+def test_store_read_stats_take_the_difference_between_two_answers():
+    from gvcr.loadtest import store_read_stats
+
+    hist = [0] * 641
+    before = {"store_batches": 2, "store_keys": 10, "store_failures": 0}
+    before["store_read_us_histogram"] = list(hist)
+    hist[16 * 7 + 1] += 3  # reads of about 128-133 us
+    hist[16 * 10 + 1] += 1  # one of about 1 ms
+    after = {"store_batches": 6, "store_keys": 30, "store_failures": 1}
+    after["store_read_us_histogram"] = hist
+    r = store_read_stats(before, after)
+    assert (r["batches"], r["keys"], r["failures"]) == (4, 20, 1)
+    assert r["read_us"]["p50"] == 2 ** ((16 * 7 + 1) / 16)
+    assert r["read_us"]["max"] == 2 ** ((16 * 10 + 1) / 16)

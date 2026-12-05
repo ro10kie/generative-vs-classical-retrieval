@@ -5,6 +5,8 @@
 # the server's log, the image's build description and the machine's; gvcr.loadtest parses them.
 #
 #   run.sh <model dir> <requests.jsonl> <out dir> "<rates>" [extra serve options]
+# REQUEST_PATH (default /recommend) names the endpoint; /recommend/session needs --valkey among
+# the serve options. The server's /stats (store reads) is kept before and after each rate.
 #   e.g. run.sh /data/serving/<export> /data/serving/requests-click.jsonl /data/loadtest/x "2000 4000"
 set -euo pipefail
 MODEL=$1; REQUESTS=$2; OUT=$3; RATES=$4; shift 4
@@ -13,6 +15,7 @@ WARMUP=${WARMUP:-15}           # seconds at the first rate before measuring
 THREADS=${WRK_THREADS:-2}
 CONNECTIONS=${WRK_CONNECTIONS:-64}
 PORT=${PORT:-8080}
+REQUEST_PATH=${REQUEST_PATH:-/recommend}
 # cpp-httplib keeps one pool thread on one keep-alive connection (as long as the connection
 # stays open), so fewer HTTP threads than connections leaves connections unserved. The HTTP
 # threads mostly wait on the batcher; the CPU work is in the batch workers.
@@ -42,6 +45,7 @@ cp /usr/local/share/gvcr/build.txt "$OUT/build.txt"
   echo "model_index_sha256: $(sha256 "$MODEL/index.hnsw")"
   echo "requests: $(basename "$REQUESTS")"
   echo "requests_sha256: $(sha256 "$REQUESTS")"
+  echo "request_path: $REQUEST_PATH"
   echo "server_cpus: $SERVER_CPUS"
   echo "client_cpus: $CLIENT_CPUS"
   echo "serve_options: --threads $HTTP_THREADS $*"
@@ -67,13 +71,16 @@ listen_overflows() {
 }
 
 FIRST=${RATES%% *}
-REQUESTS=$REQUESTS taskset -c "$CLIENT_CPUS" wrk2 -t"$THREADS" -c"$CONNECTIONS" -d"${WARMUP}s" \
-  -R"$FIRST" -s /usr/local/share/gvcr/requests.lua "http://localhost:$PORT/recommend" > /dev/null
+REQUESTS=$REQUESTS REQUEST_PATH=$REQUEST_PATH taskset -c "$CLIENT_CPUS" wrk2 -t"$THREADS" \
+  -c"$CONNECTIONS" -d"${WARMUP}s" -R"$FIRST" -s /usr/local/share/gvcr/requests.lua \
+  "http://localhost:$PORT$REQUEST_PATH" > /dev/null
 for RATE in $RATES; do
   tcp_counters > "$OUT/tcp-$RATE-before.txt"
-  REQUESTS=$REQUESTS taskset -c "$CLIENT_CPUS" wrk2 -t"$THREADS" -c"$CONNECTIONS" \
-    -d"${DURATION}s" -R"$RATE" --latency -s /usr/local/share/gvcr/requests.lua \
-    "http://localhost:$PORT/recommend" > "$OUT/rate-$RATE.txt"
+  curl -sf "localhost:$PORT/stats" > "$OUT/stats-$RATE-before.json"
+  REQUESTS=$REQUESTS REQUEST_PATH=$REQUEST_PATH taskset -c "$CLIENT_CPUS" wrk2 -t"$THREADS" \
+    -c"$CONNECTIONS" -d"${DURATION}s" -R"$RATE" --latency -s /usr/local/share/gvcr/requests.lua \
+    "http://localhost:$PORT$REQUEST_PATH" > "$OUT/rate-$RATE.txt"
+  curl -sf "localhost:$PORT/stats" > "$OUT/stats-$RATE-after.json"
   tcp_counters > "$OUT/tcp-$RATE-after.txt"
   overflows=$(( $(listen_overflows "$OUT/tcp-$RATE-after.txt") - $(listen_overflows "$OUT/tcp-$RATE-before.txt") ))
   { grep -E '^ +(50|99)\.000%|Requests/sec' "$OUT/rate-$RATE.txt" | tr -s ' ' | paste -sd' ' -; } \

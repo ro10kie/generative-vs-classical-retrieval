@@ -89,6 +89,66 @@ def make_requests(cfg: dict, weighting: str = "click") -> Path:
     return path
 
 
+def store_requests(cfg: dict) -> dict[str, Path]:
+    """Two request files for the timing of the store read (docs/design.md, 6.5-h), over the same
+    sessions in the same order: `requests-store-clicks.jsonl` carries each session's window after
+    the full replay ({"clicks": [...]}), `requests-store-session.jsonl` only its id
+    ({"session": id}), so the service reads that same window from the store. The GRU and the
+    search do the same work for both; the difference is the read. Sessions are drawn as the click
+    workload draws them: one per click of the validation week, uniformly (serving.requests and
+    serving.request_seed)."""
+    from gvcr.stream_data import CLICK, replay_path, stream_dir
+
+    sc = cfg["serving"]
+    n, seed = int(sc["requests"]), int(sc["request_seed"])
+    clicks = (
+        pl.scan_parquet(replay_path(cfg, "from_cut"))
+        .filter(pl.col("type") == CLICK)
+        .select("session")
+        .collect()["session"]
+        .to_numpy()
+    )
+    rows = np.random.default_rng(seed).choice(len(clicks), min(n, len(clicks)), replace=False)
+    drawn = pl.DataFrame({"session": clicks[rows]}).with_row_index("i")
+    windows = pl.read_parquet(stream_dir(cfg) / "expected-end.parquet", columns=["session", "aids"])
+    joined = drawn.join(windows, on="session", how="left").sort("i")
+    if joined["aids"].null_count():
+        raise ValueError("a drawn session has no window after the full replay")
+    out = Paths.from_config(cfg).data / "serving"
+    out.mkdir(parents=True, exist_ok=True)
+    paths = {
+        "clicks": out / "requests-store-clicks.jsonl",
+        "session": out / "requests-store-session.jsonl",
+    }
+    with paths["clicks"].open("w") as fc, paths["session"].open("w") as fs:
+        for session, aids in joined.select("session", "aids").iter_rows():
+            fc.write(json.dumps({"clicks": aids}) + "\n")
+            fs.write(json.dumps({"session": session}) + "\n")
+    return paths
+
+
+def store_read_stats(before: dict, after: dict) -> dict:
+    """The store reads between two /stats answers of the service: counts and the time per read
+    (percentiles as upper edges of buckets of 16 per doubling from 1 us)."""
+    counts = np.array(after["store_read_us_histogram"]) - np.array(
+        before["store_read_us_histogram"]
+    )
+    n = int(counts.sum())
+
+    def percentile(q: float) -> float | None:
+        if n == 0:
+            return None
+        k = int(np.searchsorted(np.cumsum(counts), int(np.ceil(q * n))))
+        return 2.0 ** (k / 16)
+
+    return {
+        "batches": after["store_batches"] - before["store_batches"],
+        "keys": after["store_keys"] - before["store_keys"],
+        "failures": after["store_failures"] - before["store_failures"],
+        "read_us": {"p50": percentile(0.5), "p99": percentile(0.99), "max": percentile(1.0)},
+    }
+
+
 def _ms(value: str, unit: str) -> float:
     return float(value) * UNITS_MS[unit]
 
@@ -155,7 +215,7 @@ def parse_fields(text: str) -> dict[str, str]:
     }
 
 
-def summarize(cfg: dict, raw_dir: Path, label: str) -> Path:
+def summarize(cfg: dict, raw_dir: Path, label: str, subdir: str = "serving") -> Path:
     """Result file from a run.sh output folder: one entry per offered rate, with the kernel's
     TCP counters over that rate; the build the server came from (commit, -march=native or not,
     compiler) and the run's inputs (SHA-256 of serve, the model's manifest and index, and the
@@ -167,6 +227,14 @@ def summarize(cfg: dict, raw_dir: Path, label: str) -> Path:
         before, after = raw_dir / f"tcp-{rate}-before.txt", raw_dir / f"tcp-{rate}-after.txt"
         rates[rate]["offered_per_s"] = float(rate)
         rates[rate]["tcp"] = tcp_deltas(before.read_text(), after.read_text())
+        s_before, s_after = (
+            raw_dir / f"stats-{rate}-before.json",
+            raw_dir / f"stats-{rate}-after.json",
+        )
+        if s_before.exists() and s_after.exists():
+            rates[rate]["store"] = store_read_stats(
+                json.loads(s_before.read_text()), json.loads(s_after.read_text())
+            )
     if not rates:
         raise ValueError(f"no rate-*.txt in {raw_dir}")
     machine = (raw_dir / "machine.txt").read_text()
@@ -186,6 +254,4 @@ def summarize(cfg: dict, raw_dir: Path, label: str) -> Path:
         "by_offered_rate": rates,
         "summarized_by": provenance(cfg, seed=None),  # the code that parsed the raw output
     }
-    return write_result(
-        Paths.from_config(cfg).results / "serving" / f"loadtest-{label}.json", result
-    )
+    return write_result(Paths.from_config(cfg).results / subdir / f"loadtest-{label}.json", result)

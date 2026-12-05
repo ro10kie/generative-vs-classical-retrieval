@@ -57,6 +57,8 @@ services:
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
     volumes:
       - valkey:/data
+    ports:
+      - "127.0.0.1:6379:6379"  # for the service's load test (serving/loadtest), this host only
 
   jobmanager:
     <<: *flink
