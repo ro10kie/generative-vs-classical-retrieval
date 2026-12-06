@@ -386,7 +386,7 @@ Validation (33,094 cases, 27.9% of them unseen), the configurations frozen in `c
 | rung | configuration | config | seeds | recall@10 | ndcg@10 | recall@50 | ndcg@50 | recall@50 seen | ndcg@50 seen | recall@50 unseen | ndcg@50 unseen | unseen share |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | popularity | frozen | 752849e5f4 | 1 | 0.0211 | 0.0111 | 0.0649 | 0.0203 | 0.0899 | 0.0281 | 0.0000 | 0.0000 | 0.279 |
-| covisit | frozen | d5bd604389 | 1 | 0.0335 | 0.0192 | 0.0708 | 0.0273 | 0.0982 | 0.0378 | 0.0000 | 0.0000 | 0.279 |
+| covisit | frozen | d5bd604389 | 1 | 0.0335 | 0.0192 | 0.0709 | 0.0273 | 0.0983 | 0.0378 | 0.0000 | 0.0000 | 0.279 |
 | sasrec | reference size | a9b4095fb8 | 3 | 0.0409 ± 0.0010 | 0.0194 ± 0.0002 | 0.1028 ± 0.0014 | 0.0329 ± 0.0001 | 0.1426 ± 0.0019 | 0.0455 ± 0.0001 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.279 |
 | sasrec | tuned | 5184f3e778 | 3 | 0.0416 ± 0.0002 | 0.0214 ± 0.0001 | 0.1034 ± 0.0002 | 0.0347 ± 0.0001 | 0.1433 ± 0.0003 | 0.0481 ± 0.0002 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.279 |
 | random unseen items | 8.3-d | - | 0 | 0.0025 | 0.0012 | 0.0127 | 0.0033 | 0.0000 | 0.0000 | 0.0457 | 0.0118 | 0.279 |
@@ -398,7 +398,7 @@ Test period (41,465 cases, 60.3% of them unseen), each configuration evaluated o
 | rung | configuration | config | seeds | recall@10 | ndcg@10 | recall@50 | ndcg@50 | recall@50 seen | ndcg@50 seen | recall@50 unseen | ndcg@50 unseen | unseen share |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | popularity | final | 752849e5f4 | 1 | 0.0126 | 0.0068 | 0.0351 | 0.0116 | 0.0883 | 0.0292 | 0.0000 | 0.0000 | 0.603 |
-| covisit | final | d5bd604389 | 1 | 0.0182 | 0.0104 | 0.0389 | 0.0149 | 0.0980 | 0.0376 | 0.0000 | 0.0000 | 0.603 |
+| covisit | final | d5bd604389 | 1 | 0.0181 | 0.0104 | 0.0389 | 0.0149 | 0.0980 | 0.0376 | 0.0000 | 0.0000 | 0.603 |
 | sasrec | reference size | a9b4095fb8 | 3 | 0.0214 ± 0.0002 | 0.0103 ± 0.0003 | 0.0542 ± 0.0012 | 0.0174 ± 0.0001 | 0.1366 ± 0.0031 | 0.0439 ± 0.0003 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.603 |
 | sasrec | final | 5184f3e778 | 3 | 0.0222 ± 0.0005 | 0.0116 ± 0.0001 | 0.0550 ± 0.0007 | 0.0186 ± 0.0001 | 0.1385 ± 0.0017 | 0.0469 ± 0.0002 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.603 |
 | random unseen items | 8.3-d | - | 0 | 0.0023 | 0.0010 | 0.0114 | 0.0030 | 0.0000 | 0.0000 | 0.0190 | 0.0049 | 0.603 |
@@ -414,11 +414,12 @@ popularity (8.4-a); the numbers here are means over 3 seeds. None of these rungs
 item, so every number on unseen cases is 0.
 
 Tuning (`configs/m2.toml`; results in `results/m2/valid/`, `WORKLOG.md`): popularity's window
-among 30, 90 and 365 days and the whole period; co-visitation over 88 configurations in two
-stages; SASRec over width, dropout, learning rate, weight decay and depth in four stages, then
-4 finalists with 3 seeds. Only weight decay moved SASRec (validation NDCG@10 .0194 to .0214), and
-it moved hits from rare targets to popular ones (validation error analysis in
-`results/m2/slices/`).
+among 30, 90 and 365 days and the whole period; co-visitation over 87 configurations in two
+stages (64, then 24 around the best, one of them in both); SASRec over width, dropout, learning
+rate, weight decay and depth in four stages, then 4 finalists with 3 seeds. The frozen SASRec
+differs from the reference size only in its weight decay, the largest single effect found
+(validation NDCG@10 .0194 to .0214), and that moved hits from rare targets to popular ones
+(validation error analysis in `results/m2/slices/`).
 
 Hardware: SASRec trained on one NVIDIA L4 per run (Modal; PyTorch 2.15.0, CUDA 13.2); popularity,
 co-visitation and every test-period evaluation ran on an Apple M4 CPU. Data: Hugging Face commit
@@ -459,8 +460,9 @@ Milestone 2:
   user's earlier rows, timestamps lie in their file's period and never decrease along a user,
   positions run 0..n-1, no user-item pair repeats, every user and item has five rows, and no id or
   timestamp is missing or negative (`tests/test_m2_data.py` injects each fault). Every case's
-  20-item history (720,824 cases over the three periods) was compared with the official files'
-  history column, and the counts equal SpecGR's Table A2.
+  20-item history, as the harness builds it (719,824 cases over the three periods), equals the
+  last 20 items of the official files' history column, and the counts equal SpecGR's Table A2
+  (`results/m2/dataset/Video_Games.json`, written by `scripts/m2_prepare.py`).
 - The harness's ranks are tested against a plain sort with ties broken by item index, with items
   outside the period's catalogue and items a rung leaves out of its list; the random line against
   a simulation (`tests/test_m2_harness.py`); the test-period guard against its refusal rules
@@ -526,6 +528,7 @@ uv run python scripts/m2_sasrec.py valid --stage a    # also b, c, edge; finalis
 uv run python scripts/m2_sasrec.py valid              # the frozen configuration, 3 seeds
 uv run modal volume get gvcr-data /m2/checkpoints/<name> data/m2/checkpoints/   # each checkpoint
 uv run python scripts/m2_sasrec.py slices --seed 0 --checkpoints data/m2/checkpoints
+uv run python scripts/m2_sasrec.py slices --section sasrec_reference --seed 0 --checkpoints data/m2/checkpoints
 uv run python scripts/m2_baselines.py test popularity --allow-heldout   # once; also covisit
 uv run python scripts/m2_sasrec.py test --checkpoints data/m2/checkpoints --allow-heldout
 uv run python scripts/make_results_table.py --milestone m2
