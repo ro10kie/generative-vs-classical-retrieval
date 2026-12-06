@@ -247,9 +247,12 @@ code and the commands are in [`streaming/`](streaming/README.md). Tables generat
 Throughput over the full replay, and the recovery test: the first week replayed with the task
 manager killed 1,500 s after the job started (`seconds`: from the job's start to its last write;
 the events were in Kafka before the job started; part `a` from an empty state, part `b` the
-validation week, restored from part `a`'s savepoint). After a restore the job processes again
-the events since its last checkpoint; it writes their windows again (`clicks_written` above the
-week's 47,780,253 clicks), each write replacing a whole window.
+validation week, restored from part `a`'s savepoint; `uncommitted_at_kill`: events past the
+offsets committed at the last checkpoint, of which the job may already have read up to one
+checkpoint interval). After a restore the job processes again the events since its last
+checkpoint; it writes their windows again (`clicks_written` above the week's 47,780,253 clicks),
+each write replacing a whole window. Host: `results/m1/stream/host.txt`; full-1 ran the host
+scripts of af55521, week1-1 those of e960339, both with the Flink image built from af55521.
 
 <!-- results:m1-stream-replay:start -->
 | run | events | clicks_written | seconds | events_per_s | killed_after_s | uncommitted_at_kill | restored_from |
@@ -260,7 +263,8 @@ week's 47,780,253 clicks), each write replacing a whole window.
 <!-- results:m1-stream-replay:end -->
 
 Parity: every stored window against the session's last 51 clicks before that time computed
-offline from the same Parquet files, with the same click count and last time.
+offline from the same Parquet files, with the same click count and last time (`commit`: of the
+comparison).
 
 <!-- results:m1-stream-parity:start -->
 | at | run | commit | expected | stored | missing | extra | differ | duplicated | equal |
@@ -275,7 +279,7 @@ The store read in the service, one round, indicative: the same 100,000 sessions 
 the request and once read from Valkey (12,899,779 windows), on the load-test harness of 6.4
 (6 batch workers on 6 vCPUs, wrk2 on the other 2, Valkey on the same machine). `read_*_us`: one
 multi-key read per batch. These windows (33.5 clicks on average, counted from `requests-store-clicks.jsonl`) are
-longer than those of the click workload above (11.9), so the service saturates lower, near 6,400 requests/s, with or
+longer than those of the click workload above (11.9), so the service saturates lower, near 6,400-6,500 requests/s, with or
 without the store.
 
 <!-- results:m1-stream-read:start -->
@@ -293,7 +297,11 @@ restores the windows at the validation cut (job and store). `default`: Flink's a
 settings; `low`: Python bundles of 100 records or 5 ms, network buffers flushed every 5 ms,
 producer `linger.ms` 1. Percentiles are the upper edges of log-spaced histogram buckets (16 per
 doubling), at most about 4.4% above the value. `last_write_after_send_s`: from the producer's
-last event to the job's last write; a job that keeps up writes within its latency.
+last event to the job's last write; it grows with the latency, so on its own it does not tell
+whether the job keeps up. `consistent`: one writer per partition counted exactly the clicks sent
+(a restart in the middle of a run would add writers and count clicks twice). The first
+checkpoint after the restore is a full one, triggered at a random time within the first 60 s:
+inside the measured window of some grid-1 runs, inside the warm-up of every later run.
 `unread_at_*`: the Kafka records the job's source had not read at the end of the warm-up and at
 the producer's last event, sampled every 5 s from Flink's REST API (which refreshes every 10 s);
 not sampled in grid-1. grid-2 repeats the rates near saturation with a 120 s warm-up, to tell a
@@ -326,8 +334,8 @@ slow start after the restore from a job that cannot keep up.
 Where the backlog waits (grid-3: one round each, indicative; the job's vertices sampled every
 5 s with `FLINK_SAMPLES=1`, `streaming/bin/flink_sample.py`). `in_flight`: clicks the source
 chain (Kafka source and the Python parse step) has sent that the keyed window function has not
-read yet. Busy and backpressured: shares of time, means over subtasks and over the samples of
-the measured window; Flink itself averages each over the preceding 60 s (`TimerGauge`, Flink
+read yet; `in_flight_max` and `source_out_pool_max` are over every sample of the run. Busy and
+backpressured: shares of time, means over subtasks and over the samples of the measured window; Flink itself averages each over the preceding 60 s (`TimerGauge`, Flink
 source, release-2.3 branch). `source_out_pool_max`: the fullest output buffer pool of a source
 subtask; above 1 when it holds overdraft buffers (`LocalBufferPool`).
 
@@ -338,9 +346,10 @@ subtask; above 1 when it holds overdraft buffers (`LocalBufferPool`).
 | grid-3-low-6000-r1 | 935393c | 18295.7 | 16.81 | 6843 | 60563 | 91630 | 1.00 | 0.26 | 0.42 | 1.25 |
 <!-- results:m1-stream-backlog:end -->
 
-In both, the Python window function is the bottleneck and the backlog waits in the source's output
-buffers; the source keeps reading Kafka, so its lag stays at 0 until those buffers are full
-(`docs/design.md`, 6.5, "Measured runs").
+In both, the keyed window function (its Python update, its state and one store write per click)
+is the bottleneck and the backlog waits in the source's output buffers; the source keeps reading
+Kafka, so its lag stays at 0 until those buffers are full (`docs/design.md`, 6.5, "Measured
+runs").
 
 ## How results are verified
 
@@ -365,10 +374,11 @@ buffers; the source keeps reading Kafka, so its lag stays at 0 until those buffe
   at the validation cut, at the end of the replay and after a replay with the task manager
   killed; the window encoding and update are unit-tested without Flink (`streaming/tests/`).
   The service's store path is tested against Valkey in CI: its answer through the store equals
-  its answer for the same clicks in the request (`tests/test_runs.py -k cpp`). A latency run
-  counts only if the producer kept its schedule (at least 99% of the offered rate, p99 lateness
-  at most 1 ms); each run records the Flink image, the savepoint and store snapshot it restored,
-  and the commit; the summaries are unit-tested (`tests/test_stream_data.py`).
+  its answer for the same clicks in the request (`tests/test_runs.py -k cpp`). Each latency run is
+  checked: the producer kept its schedule (at least 99% of the offered rate, p99 lateness at most
+  1 ms), and the job's statistics come from one writer per partition and count exactly the clicks
+  sent; all 51 runs pass. Each run records the Flink image, the savepoint and store snapshot it
+  restored, and the commit; the summaries are unit-tested (`tests/test_stream_data.py`).
 
 ## Reproducing
 
@@ -401,6 +411,7 @@ uv run python scripts/loadtest.py store-requests    # request files for the stor
 uv run python scripts/stream_data.py compare --at cut --label <run>   # parity; also end, week1
 uv run python scripts/stream_data.py latency --raw <grid>.jsonl --label <grid>
 uv run python scripts/make_results_table.py         # this README's tables
+uv run python scripts/make_figures.py               # docs/figures/ (the write-up's figure)
 ```
 
 The same experiments can be run cell by cell from `notebooks/` (the notebooks call the same

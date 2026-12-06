@@ -10,25 +10,28 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - Parallelism (smoke sample, on the host): 10,900 events/s with 4 subtasks, 13,800 with 6, 16,700 with 8.
 - Full replay (`results/m1/stream/replay-full-1.jsonl`): 163,955,180 events before the cut at 10,046 events/s and 52,760,916 after it at 10,109, about 1,260 per vCPU, from filled topics.
 - Parity (compared on the Apple M4 at commit e960339): exact at the cut (11,096,179 windows) and at the end (12,899,779).
-- Recovery (`replay-week1-1.jsonl`, parity at commit 3163be1): the task manager killed 1,500 s after the job started, with 38,083,816 events unread; Flink restored checkpoint 25; the job wrote 48,350,388 clicks for the week's 47,780,253; the 5,344,296 windows at the end are exact.
+- Recovery (`replay-week1-1.jsonl`, parity at commit 3163be1): the task manager killed 1,500 s after the job started, with 38,083,816 events past the committed offsets (up to one checkpoint interval of them may already have been read); Flink restored checkpoint 25; the job wrote 48,350,388 clicks for the week's 47,780,253; the 5,344,296 windows at the end are exact.
 - Store read (one round, serving image of e960339): one MGET per batch 76-103 us at the median and 0.3-1.2 ms at p99 between 2,000 and 6,000 requests/s, no failed read; the end-to-end p50 0.04-0.9 ms above the same windows sent in the request; both saturate near 6,400 requests/s on windows of 33.5 clicks.
 - Latency, grid-1 (three rounds, 120 s after 20 s of warm-up): defaults, median 1.8-2.3 s and p99 3.0-4.2 s from 90 to 6,000 events/s, at 9,000/s median 1.8 s and p99 7.1 s; low-latency settings, median 13 ms at 90/s to 36 ms at 3,000/s with p99 at most 211 ms, 131 ms at 4,000/s, behind at 6,000/s and above.
 - grid-2 (three rounds, 120 s of warm-up): latency rose with time at all three rates near saturation (defaults at 9,000/s, median 5.2 s; low-latency at 4,000/s, 230 ms; at 6,000/s, 18.3 s), so the job does not keep up there.
-- The source's Kafka lag stayed at 0 while the backlog grew, except with the low-latency settings at 6,000/s, where it appeared after 100 s or more. grid-3 (one round each): the Python window function was busy 100% of the time, the source chain 14-26%; up to 45,494 (defaults, 9,000/s) and 91,630 (low-latency, 6,000/s) clicks waited between them, in the source subtasks' output buffers (one task manager, local channels). The source is backpressured, and Kafka lag builds up, only once those buffers are full, which happened only with the low-latency settings.
+- The source's Kafka lag stayed at 0 while the backlog grew, except with the low-latency settings at 6,000/s, where it appeared after 100 s or more. grid-3 (one round each): the keyed window function (its Python update, its state and one store write per click) was busy 100% of the time, the source chain 14-26%; up to 45,494 (defaults, 9,000/s) and 91,630 (low-latency, 6,000/s) clicks waited between them, in the source subtasks' output buffers (one task manager, local channels). The source is backpressured, and Kafka lag builds up, only once those buffers are full, which happened only with the low-latency settings.
 
 **Failed.**
 - Two requests to raise the account's vCPU quota from 8 to 16 were refused; the runs used the 8-vCPU m7i.2xlarge instead of the planned c7i.4xlarge.
 - grid-1 did not record the consumer lag that the design lists for each latency run. It was added for grid-2, and does not show this job's backlog.
 - The first reading of grid-1, that the high latency near saturation came from a slow start after the restore, was wrong: with a 120 s warm-up the latency was higher, not lower. grid-1's 120 s runs were too short to show that the defaults fall behind at 9,000 events/s.
 - A rule that a run kept up when its last write came within p99.9 + 1 s of the producer's last event marked saturated runs as kept up, because that time grows with the latency. It was dropped; the figure plots every rate.
+- Not separated in grid-1: the first checkpoint after the restore is a full one (NO_CLAIM restore of incremental checkpoints) and comes at a random time within the first 60 s, inside the measured window of some runs; and the completion check reads the store once a second while a job that fell behind drains.
+- The service's store read sent a timed-out MGET once more on a new connection, doubling the wait before its 503: outside Windows hiredis 1.5.1 reports a reply timeout as an I/O error with the message of EAGAIN, not as a timeout. Fixed, with a test against a store that never answers.
 
 **Technical decisions.**
 - 8 subtasks and 8 partitions for every measured run (rejected: the planned 6, 17% slower in the pilot).
 - Latency grid fixed after the scouting run: 90 to 9,000 events/s, 120 s measured after 20 s of warm-up (rejected: the script's 180 s, about 4 hours for the grid).
 - The grid samples the source's unread Kafka records every 5 s, and with `FLINK_SAMPLES=1` each vertex's records, busy and backpressured time and buffer use, from Flink's REST API (refreshed every 10 s; busy and backpressured time averaged by Flink over 60 s).
-- For this job, a backlog is read from the time between the producer's last event and the job's last write, not from the consumer lag.
+- For this job, a backlog is read from latency that rises with the run's length and from the clicks waiting between the job's vertices, not from the consumer lag, nor from the time between the producer's last event and the job's last write, which grows with the latency either way.
+- Each latency run is checked for one writer per partition and exactly the clicks sent, so a restart in the middle of a run cannot pass unnoticed; all 51 runs pass.
 
-**Next.** Open: the cost per click of the Python window function, the stream's bottleneck (not profiled), and the highest rate each configuration holds (between 6,000 and 9,000 events/s for the defaults, about 4,000 or less for the low-latency settings).
+**Next.** Open: which part of the keyed window function, the stream's bottleneck, costs most per click (not profiled), and the highest rate each configuration holds (between 6,000 and 9,000 events/s for the defaults, about 4,000 or less for the low-latency settings).
 
 ## 2026-12-04 (online path: requests by session)
 
