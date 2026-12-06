@@ -1,0 +1,4752 @@
+{
+  "kind": "stream_latency",
+  "commit": "3be288e",
+  "dirty": false,
+  "started_at": "2026-12-06T05:28:05+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "label": "grid-3",
+  "raw_sha256": "dee7cd5fc89d1044f2fa8fe58cf1dc67b1b460d35719b87516e109d0a06c4fff",
+  "rule": {
+    "min_achieved": 0.99,
+    "max_late_p99_us": 1000
+  },
+  "rows": [
+    {
+      "config": "default",
+      "rate": 9000,
+      "rounds": 1,
+      "warmup_s": [
+        120.0
+      ],
+      "p50_ms": {
+        "median": 5208.729188611062,
+        "min": 5208.729188611062,
+        "max": 5208.729188611062
+      },
+      "p99_ms": {
+        "median": 11360.318915079193,
+        "min": 11360.318915079193,
+        "max": 11360.318915079193
+      },
+      "p999_ms": {
+        "median": 14732.510922524743,
+        "min": 14732.510922524743,
+        "max": 14732.510922524743
+      },
+      "achieved_rate": {
+        "median": 8999.999137500083,
+        "min": 8999.999137500083,
+        "max": 8999.999137500083
+      },
+      "last_write_after_send_s": {
+        "median": 9.16909,
+        "min": 9.16909,
+        "max": 9.16909
+      },
+      "pending_records": {
+        "at_warmup_end": {
+          "median": 0.0,
+          "min": 0,
+          "max": 0
+        },
+        "at_send_end": {
+          "median": 0.0,
+          "min": 0,
+          "max": 0
+        },
+        "max": {
+          "median": 0.0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "producer_late_p99_us_max": 215.2694823049509,
+      "measured_clicks": 964017,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "rounds": 1,
+      "warmup_s": [
+        120.0
+      ],
+      "p50_ms": {
+        "median": 18295.683780595285,
+        "min": 18295.683780595285,
+        "max": 18295.683780595285
+      },
+      "p99_ms": {
+        "median": 32131.834165177203,
+        "min": 32131.834165177203,
+        "max": 32131.834165177203
+      },
+      "p999_ms": {
+        "median": 35040.01362184345,
+        "min": 35040.01362184345,
+        "max": 35040.01362184345
+      },
+      "achieved_rate": {
+        "median": 6000.002150000771,
+        "min": 6000.002150000771,
+        "max": 6000.002150000771
+      },
+      "last_write_after_send_s": {
+        "median": 16.809319,
+        "min": 16.809319,
+        "max": 16.809319
+      },
+      "pending_records": {
+        "at_warmup_end": {
+          "median": 676.0,
+          "min": 676,
+          "max": 676
+        },
+        "at_send_end": {
+          "median": 6843.0,
+          "min": 6843,
+          "max": 6843
+        },
+        "max": {
+          "median": 6843.0,
+          "min": 6843,
+          "max": 6843
+        }
+      },
+      "producer_late_p99_us_max": 206.14276248950455,
+      "measured_clicks": 642946,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    }
+  ],
+  "runs": [
+    {
+      "config": "default",
+      "rate": 9000,
+      "round": 1,
+      "run": "grid-3-default-9000-r1",
+      "duration_s": 120,
+      "warmup_s": 120,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "935393c",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-3-default-9000-r1",
+        "events": 2160000,
+        "clicks": 1941434,
+        "measured_clicks": 964017,
+        "warmup_s": 120.0,
+        "offered_rate": 9000.0,
+        "seconds": 240.000023,
+        "achieved_rate": 8999.999137500083,
+        "linger_ms": 5.0,
+        "start_us": 1796534178671856,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 215.2694823049509,
+          "0.999": 1069.3363532056717,
+          "1.0": 5547.030720253512
+        }
+      },
+      "job": {
+        "run": "grid-3-default-9000-r1",
+        "writers": 8,
+        "clicks": 1941434,
+        "measured_clicks": 964017,
+        "first_write_us": 1796534179827262,
+        "last_write_us": 1796534427840969,
+        "latency_ms": {
+          "0.5": 5208.729188611062,
+          "0.99": 11360.318915079193,
+          "0.999": 14732.510922524743,
+          "max_bucket_edge": 16777.216
+        },
+        "negative": 0
+      },
+      "pending_records": [
+        [
+          1796534173307864,
+          null
+        ],
+        [
+          1796534178383586,
+          null
+        ],
+        [
+          1796534183489419,
+          null
+        ],
+        [
+          1796534188603052,
+          0
+        ],
+        [
+          1796534193712719,
+          0
+        ],
+        [
+          1796534198829660,
+          0
+        ],
+        [
+          1796534203935013,
+          0
+        ],
+        [
+          1796534209035798,
+          0
+        ],
+        [
+          1796534214141647,
+          0
+        ],
+        [
+          1796534219241230,
+          0
+        ],
+        [
+          1796534224336933,
+          0
+        ],
+        [
+          1796534229429118,
+          0
+        ],
+        [
+          1796534234537552,
+          0
+        ],
+        [
+          1796534239645466,
+          0
+        ],
+        [
+          1796534244756516,
+          0
+        ],
+        [
+          1796534249869156,
+          0
+        ],
+        [
+          1796534254972148,
+          0
+        ],
+        [
+          1796534260083586,
+          0
+        ],
+        [
+          1796534265195108,
+          0
+        ],
+        [
+          1796534270298063,
+          0
+        ],
+        [
+          1796534275415627,
+          0
+        ],
+        [
+          1796534280525980,
+          0
+        ],
+        [
+          1796534285636980,
+          0
+        ],
+        [
+          1796534290761056,
+          0
+        ],
+        [
+          1796534295874368,
+          0
+        ],
+        [
+          1796534300981214,
+          0
+        ],
+        [
+          1796534306087153,
+          0
+        ],
+        [
+          1796534311196785,
+          0
+        ],
+        [
+          1796534316308055,
+          0
+        ],
+        [
+          1796534321416843,
+          0
+        ],
+        [
+          1796534326516177,
+          0
+        ],
+        [
+          1796534331620236,
+          0
+        ],
+        [
+          1796534336730220,
+          0
+        ],
+        [
+          1796534341838590,
+          0
+        ],
+        [
+          1796534346948563,
+          0
+        ],
+        [
+          1796534352056286,
+          0
+        ],
+        [
+          1796534357165332,
+          0
+        ],
+        [
+          1796534362275096,
+          0
+        ],
+        [
+          1796534367376176,
+          0
+        ],
+        [
+          1796534372483140,
+          0
+        ],
+        [
+          1796534377583594,
+          0
+        ],
+        [
+          1796534382692370,
+          0
+        ],
+        [
+          1796534387795199,
+          0
+        ],
+        [
+          1796534392903958,
+          0
+        ],
+        [
+          1796534398009323,
+          0
+        ],
+        [
+          1796534403110616,
+          0
+        ],
+        [
+          1796534408226680,
+          0
+        ],
+        [
+          1796534413333383,
+          0
+        ],
+        [
+          1796534418441055,
+          0
+        ],
+        [
+          1796534423542166,
+          0
+        ],
+        [
+          1796534428614988,
+          0
+        ],
+        [
+          1796534433694625,
+          0
+        ],
+        [
+          1796534438768830,
+          0
+        ],
+        [
+          1796534443859798,
+          0
+        ],
+        [
+          1796534448947709,
+          0
+        ],
+        [
+          1796534454020883,
+          0
+        ],
+        [
+          1796534459092966,
+          0
+        ],
+        [
+          1796534464172184,
+          0
+        ],
+        [
+          1796534469252141,
+          0
+        ],
+        [
+          1796534474334486,
+          0
+        ],
+        [
+          1796534479406701,
+          0
+        ],
+        [
+          1796534484479763,
+          0
+        ],
+        [
+          1796534489549954,
+          0
+        ],
+        [
+          1796534494632078,
+          0
+        ]
+      ],
+      "flink_samples": [
+        {
+          "t_us": 1796534173289261,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.353125,
+              "idle_ratio_mean": 0.646875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534178364299,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.141375,
+              "idle_ratio_mean": 0.858625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.719125,
+              "idle_ratio_mean": 0.280875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534183467488,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.141375,
+              "idle_ratio_mean": 0.858625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.719125,
+              "idle_ratio_mean": 0.280875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534188579115,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 88471,
+              "write_records": 75886,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.134875,
+              "idle_ratio_mean": 0.865125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.4322916625,
+              "outPoolUsage_max": 0.5833333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 66428,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.69725,
+              "idle_ratio_mean": 0.30275,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534193694186,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 88471,
+              "write_records": 75886,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.134875,
+              "idle_ratio_mean": 0.865125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.4322916625,
+              "outPoolUsage_max": 0.5833333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 66428,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.69725,
+              "idle_ratio_mean": 0.30275,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534198812832,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 180596,
+              "write_records": 161737,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.137,
+              "idle_ratio_mean": 0.863,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3697916675,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 157266,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.759125,
+              "idle_ratio_mean": 0.240875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534203925125,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 180596,
+              "write_records": 161737,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.137,
+              "idle_ratio_mean": 0.863,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3697916675,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 157266,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.759125,
+              "idle_ratio_mean": 0.240875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534209027551,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 272526,
+              "write_records": 243137,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1385,
+              "idle_ratio_mean": 0.8614999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.33854167249999995,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 242431,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.761125,
+              "idle_ratio_mean": 0.238875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534214127738,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 272526,
+              "write_records": 243137,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1385,
+              "idle_ratio_mean": 0.8614999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.33854167249999995,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 242431,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.761125,
+              "idle_ratio_mean": 0.238875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534219235389,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 364438,
+              "write_records": 329332,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.09025,
+              "idle_ratio_mean": 0.9097500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416666999999996,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 328453,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.71925,
+              "idle_ratio_mean": 0.28075,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534224342380,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 364438,
+              "write_records": 329332,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.09025,
+              "idle_ratio_mean": 0.9097500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416666999999996,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 328453,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.71925,
+              "idle_ratio_mean": 0.28075,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534229442992,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 456165,
+              "write_records": 414395,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.11125,
+              "idle_ratio_mean": 0.88875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.33854167249999995,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 409604,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.679875,
+              "idle_ratio_mean": 0.320125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534234541999,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 456165,
+              "write_records": 414395,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.11125,
+              "idle_ratio_mean": 0.88875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.33854167249999995,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 409604,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.679875,
+              "idle_ratio_mean": 0.320125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534239660974,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 547781,
+              "write_records": 495270,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.135125,
+              "idle_ratio_mean": 0.864875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.38541666999999996,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 489078,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.75025,
+              "idle_ratio_mean": 0.24975,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534244773418,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 547781,
+              "write_records": 495270,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.135125,
+              "idle_ratio_mean": 0.864875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.38541666999999996,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 489078,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.75025,
+              "idle_ratio_mean": 0.24975,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534249880934,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 639994,
+              "write_records": 578900,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.140375,
+              "idle_ratio_mean": 0.859625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3645833375,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 571033,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.809625,
+              "idle_ratio_mean": 0.190375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534254989828,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 639994,
+              "write_records": 578900,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.140375,
+              "idle_ratio_mean": 0.859625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3645833375,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 571033,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.809625,
+              "idle_ratio_mean": 0.190375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534260104070,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 731720,
+              "write_records": 661643,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.36979166999999996,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 653987,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.81325,
+              "idle_ratio_mean": 0.18675,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534265213961,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 731720,
+              "write_records": 661643,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.36979166999999996,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 653987,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.81325,
+              "idle_ratio_mean": 0.18675,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534270329665,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 823908,
+              "write_records": 744897,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3697916675,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 735940,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.851375,
+              "idle_ratio_mean": 0.148625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534275434910,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 823908,
+              "write_records": 744897,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3697916675,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 735940,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.851375,
+              "idle_ratio_mean": 0.148625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534280551367,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 915833,
+              "write_records": 825381,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.141375,
+              "idle_ratio_mean": 0.858625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.4062500025,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 816892,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.913375,
+              "idle_ratio_mean": 0.08662500000000001,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534285664172,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 915833,
+              "write_records": 825381,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.141375,
+              "idle_ratio_mean": 0.858625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.4062500025,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 816892,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.913375,
+              "idle_ratio_mean": 0.08662500000000001,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534290777619,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1007818,
+              "write_records": 906770,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143125,
+              "idle_ratio_mean": 0.8568749999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416667,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 893997,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.981625,
+              "idle_ratio_mean": 0.018375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534295910635,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1007818,
+              "write_records": 906770,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143125,
+              "idle_ratio_mean": 0.8568749999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416667,
+              "outPoolUsage_max": 0.375
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 893997,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.981625,
+              "idle_ratio_mean": 0.018375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534301027162,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1099849,
+              "write_records": 990734,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14425,
+              "idle_ratio_mean": 0.85575,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.44270833749999994,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 966495,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.9995,
+              "idle_ratio_mean": 0.0005,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534306140978,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1099849,
+              "write_records": 990734,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14425,
+              "idle_ratio_mean": 0.85575,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.44270833749999994,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 966495,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.9995,
+              "idle_ratio_mean": 0.0005,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534311253247,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1191935,
+              "write_records": 1073584,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143625,
+              "idle_ratio_mean": 0.856375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.44270833499999995,
+              "outPoolUsage_max": 0.5416667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1046447,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.9995,
+              "idle_ratio_mean": 0.0005,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534316360998,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1191935,
+              "write_records": 1073584,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143625,
+              "idle_ratio_mean": 0.856375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.44270833499999995,
+              "outPoolUsage_max": 0.5416667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1046447,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.9995,
+              "idle_ratio_mean": 0.0005,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534321469692,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1283954,
+              "write_records": 1154793,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143375,
+              "idle_ratio_mean": 0.856625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.473958335,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1126396,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.999875,
+              "idle_ratio_mean": 0.000125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534326579239,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1283954,
+              "write_records": 1154793,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.143375,
+              "idle_ratio_mean": 0.856625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.473958335,
+              "outPoolUsage_max": 0.5
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1126396,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.999875,
+              "idle_ratio_mean": 0.000125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534331689927,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1375639,
+              "write_records": 1236602,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1425,
+              "idle_ratio_mean": 0.8574999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5260416725,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1205347,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534336801610,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1375639,
+              "write_records": 1236602,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1425,
+              "idle_ratio_mean": 0.8574999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5260416725,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1205347,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534341908709,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1467761,
+              "write_records": 1318719,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1405,
+              "idle_ratio_mean": 0.8594999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5416666674999999,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1285298,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534347019827,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1467761,
+              "write_records": 1318719,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.1405,
+              "idle_ratio_mean": 0.8594999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5416666674999999,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1285298,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534352123842,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1559780,
+              "write_records": 1401711,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.53645835,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1365248,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534357230140,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1559780,
+              "write_records": 1401711,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.14,
+              "idle_ratio_mean": 0.86,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.53645835,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1365248,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534362342345,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1651583,
+              "write_records": 1482001,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.139125,
+              "idle_ratio_mean": 0.860875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5156250075,
+              "outPoolUsage_max": 0.5833333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1444023,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534367452565,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1651583,
+              "write_records": 1482001,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.139125,
+              "idle_ratio_mean": 0.860875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5156250075,
+              "outPoolUsage_max": 0.5833333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1444023,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534372566191,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1743479,
+              "write_records": 1563890,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.13874999999999998,
+              "idle_ratio_mean": 0.86125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5364583325,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1523977,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534377679318,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1743479,
+              "write_records": 1563890,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.13874999999999998,
+              "idle_ratio_mean": 0.86125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5364583325,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1523977,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534382789306,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1835285,
+              "write_records": 1647738,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.138125,
+              "idle_ratio_mean": 0.861875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.536458325,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1606930,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534387894744,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1835285,
+              "write_records": 1647738,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.138125,
+              "idle_ratio_mean": 0.861875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.536458325,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1606930,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534392999016,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1927336,
+              "write_records": 1728167,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.138375,
+              "idle_ratio_mean": 0.861625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5677083425,
+              "outPoolUsage_max": 0.75
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1686881,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534398109364,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1927336,
+              "write_records": 1728167,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.138375,
+              "idle_ratio_mean": 0.861625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5677083425,
+              "outPoolUsage_max": 0.75
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1686881,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534403219015,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2019262,
+              "write_records": 1810599,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.140125,
+              "idle_ratio_mean": 0.859875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.55729168,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1767837,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534408333123,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2019262,
+              "write_records": 1810599,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.140125,
+              "idle_ratio_mean": 0.859875,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.55729168,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1767837,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534413443004,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2111127,
+              "write_records": 1892067,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.142375,
+              "idle_ratio_mean": 0.8574999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5677083375,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1846573,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534418557761,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2111127,
+              "write_records": 1892067,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.142375,
+              "idle_ratio_mean": 0.8574999999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5677083375,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1846573,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534423668189,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.13825,
+              "idle_ratio_mean": 0.861625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.37500000000000006,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1930774,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534428758945,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.13825,
+              "idle_ratio_mean": 0.861625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.37500000000000006,
+              "outPoolUsage_max": 0.41666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1930774,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534433836228,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.115375,
+              "idle_ratio_mean": 0.8845000000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.889125,
+              "idle_ratio_mean": 0.110875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534438915365,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.115375,
+              "idle_ratio_mean": 0.8845000000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.889125,
+              "idle_ratio_mean": 0.110875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534443988429,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.09175,
+              "idle_ratio_mean": 0.9081250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.722375,
+              "idle_ratio_mean": 0.277625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534449072292,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.09175,
+              "idle_ratio_mean": 0.9081250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.722375,
+              "idle_ratio_mean": 0.277625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534454152055,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.06875,
+              "idle_ratio_mean": 0.9311250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.55575,
+              "idle_ratio_mean": 0.44425000000000003,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534459230638,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.06875,
+              "idle_ratio_mean": 0.9311250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.55575,
+              "idle_ratio_mean": 0.44425000000000003,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534464304507,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.045625,
+              "idle_ratio_mean": 0.9542499999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.38887499999999997,
+              "idle_ratio_mean": 0.611125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534469383441,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.000125,
+              "busy_ratio_mean": 0.045625,
+              "idle_ratio_mean": 0.9542499999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.38887499999999997,
+              "idle_ratio_mean": 0.611125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534474468458,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.0205,
+              "idle_ratio_mean": 0.9795,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.22525,
+              "idle_ratio_mean": 0.77475,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534479550735,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.0205,
+              "idle_ratio_mean": 0.9795,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.22525,
+              "idle_ratio_mean": 0.77475,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534484635551,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.000625,
+              "idle_ratio_mean": 0.999375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.058625000000000003,
+              "idle_ratio_mean": 0.941375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534489712666,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.000625,
+              "idle_ratio_mean": 0.999375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.058625000000000003,
+              "idle_ratio_mean": 0.941375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534494788194,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 2160000,
+              "write_records": 1941434,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.000375,
+              "idle_ratio_mean": 0.999625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1941434,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.003375,
+              "idle_ratio_mean": 0.996625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        }
+      ],
+      "kept_schedule": true,
+      "last_write_after_send_s": 9.16909,
+      "pending": {
+        "at_warmup_end": 0,
+        "at_send_end": 0,
+        "max": 0
+      },
+      "flink": {
+        "in_flight_at_send_end": 45494,
+        "in_flight_max": 45494,
+        "source_busy": 0.14092708333333334,
+        "keyed_busy": 0.99990625,
+        "source_backpressured": 1.0416666666666666e-05,
+        "source_out_pool_max": 0.75,
+        "samples_measured": 24
+      }
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "round": 1,
+      "run": "grid-3-low-6000-r1",
+      "duration_s": 120,
+      "warmup_s": 120,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "935393c",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-3-low-6000-r1",
+        "events": 1440000,
+        "clicks": 1298274,
+        "measured_clicks": 642946,
+        "warmup_s": 120.0,
+        "offered_rate": 6000.0,
+        "seconds": 239.999914,
+        "achieved_rate": 6000.002150000771,
+        "linger_ms": 1.0,
+        "start_us": 1796534542467471,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 206.14276248950455,
+          "0.999": 724.0773439350247,
+          "1.0": 6316.895540870925
+        }
+      },
+      "job": {
+        "run": "grid-3-low-6000-r1",
+        "writers": 8,
+        "clicks": 1298274,
+        "measured_clicks": 642946,
+        "first_write_us": 1796534542686547,
+        "last_write_us": 1796534799276704,
+        "latency_ms": {
+          "0.5": 18295.683780595285,
+          "0.99": 32131.834165177203,
+          "0.999": 35040.01362184345,
+          "max_bucket_edge": 36591.36756119057
+        },
+        "negative": 0
+      },
+      "pending_records": [
+        [
+          1796534537073118,
+          null
+        ],
+        [
+          1796534542190224,
+          null
+        ],
+        [
+          1796534547303673,
+          null
+        ],
+        [
+          1796534552413468,
+          0
+        ],
+        [
+          1796534557524119,
+          0
+        ],
+        [
+          1796534562631664,
+          0
+        ],
+        [
+          1796534567745008,
+          0
+        ],
+        [
+          1796534572860444,
+          0
+        ],
+        [
+          1796534577968949,
+          0
+        ],
+        [
+          1796534583081933,
+          0
+        ],
+        [
+          1796534588191445,
+          0
+        ],
+        [
+          1796534593305102,
+          0
+        ],
+        [
+          1796534598410093,
+          0
+        ],
+        [
+          1796534603524383,
+          0
+        ],
+        [
+          1796534608635163,
+          0
+        ],
+        [
+          1796534613741753,
+          0
+        ],
+        [
+          1796534618855056,
+          0
+        ],
+        [
+          1796534623966365,
+          0
+        ],
+        [
+          1796534629080403,
+          0
+        ],
+        [
+          1796534634196459,
+          0
+        ],
+        [
+          1796534639298196,
+          0
+        ],
+        [
+          1796534644404247,
+          0
+        ],
+        [
+          1796534649514648,
+          0
+        ],
+        [
+          1796534654625098,
+          676
+        ],
+        [
+          1796534659727299,
+          676
+        ],
+        [
+          1796534664837026,
+          0
+        ],
+        [
+          1796534669952060,
+          0
+        ],
+        [
+          1796534675062565,
+          0
+        ],
+        [
+          1796534680175223,
+          0
+        ],
+        [
+          1796534685287767,
+          0
+        ],
+        [
+          1796534690398264,
+          0
+        ],
+        [
+          1796534695507920,
+          995
+        ],
+        [
+          1796534700618320,
+          995
+        ],
+        [
+          1796534705727085,
+          805
+        ],
+        [
+          1796534710832356,
+          805
+        ],
+        [
+          1796534715943281,
+          1045
+        ],
+        [
+          1796534721045680,
+          1045
+        ],
+        [
+          1796534726157167,
+          219
+        ],
+        [
+          1796534731262627,
+          219
+        ],
+        [
+          1796534736370845,
+          0
+        ],
+        [
+          1796534741477737,
+          0
+        ],
+        [
+          1796534746585793,
+          1293
+        ],
+        [
+          1796534751695045,
+          1293
+        ],
+        [
+          1796534756808751,
+          3585
+        ],
+        [
+          1796534761923508,
+          3585
+        ],
+        [
+          1796534767027496,
+          4150
+        ],
+        [
+          1796534772137500,
+          4150
+        ],
+        [
+          1796534777245786,
+          6843
+        ],
+        [
+          1796534782357151,
+          6843
+        ],
+        [
+          1796534787460196,
+          1396
+        ],
+        [
+          1796534792566694,
+          1396
+        ],
+        [
+          1796534797666089,
+          0
+        ],
+        [
+          1796534802744397,
+          0
+        ],
+        [
+          1796534807830463,
+          0
+        ],
+        [
+          1796534812902179,
+          0
+        ],
+        [
+          1796534817985688,
+          0
+        ],
+        [
+          1796534823057273,
+          0
+        ],
+        [
+          1796534828143420,
+          0
+        ],
+        [
+          1796534833226542,
+          0
+        ],
+        [
+          1796534838315451,
+          0
+        ],
+        [
+          1796534843391033,
+          0
+        ],
+        [
+          1796534848466411,
+          0
+        ],
+        [
+          1796534853539930,
+          0
+        ],
+        [
+          1796534858612359,
+          0
+        ]
+      ],
+      "flink_samples": [
+        {
+          "t_us": 1796534537055734,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.260625,
+              "idle_ratio_mean": 0.739375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534542161981,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.10475,
+              "idle_ratio_mean": 0.89525,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.703,
+              "idle_ratio_mean": 0.297,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534547289382,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.10475,
+              "idle_ratio_mean": 0.89525,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 0,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.703,
+              "idle_ratio_mean": 0.297,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534552400344,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 59187,
+              "write_records": 54021,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.20925,
+              "idle_ratio_mean": 0.7907500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5781250075,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 28767,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.7625,
+              "idle_ratio_mean": 0.2375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534557524563,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 59187,
+              "write_records": 54021,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.20925,
+              "idle_ratio_mean": 0.7907500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5781250075,
+              "outPoolUsage_max": 0.6666667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 28767,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.7625,
+              "idle_ratio_mean": 0.2375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534562636029,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 120480,
+              "write_records": 110048,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.26375000000000004,
+              "idle_ratio_mean": 0.73625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5468749975,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 69594,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.81525,
+              "idle_ratio_mean": 0.18475,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534567750036,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 120480,
+              "write_records": 110048,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.26375000000000004,
+              "idle_ratio_mean": 0.73625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.5468749975,
+              "outPoolUsage_max": 0.625
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 69594,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.81525,
+              "idle_ratio_mean": 0.18475,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534572868607,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 181843,
+              "write_records": 166119,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.29625,
+              "idle_ratio_mean": 0.70375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.6770833375,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 113319,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.84925,
+              "idle_ratio_mean": 0.15075,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534577984679,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 181843,
+              "write_records": 166119,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.29625,
+              "idle_ratio_mean": 0.70375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.6770833375,
+              "outPoolUsage_max": 0.7083333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 113319,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.84925,
+              "idle_ratio_mean": 0.15075,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534583099643,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 243163,
+              "write_records": 222099,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.302125,
+              "idle_ratio_mean": 0.6978749999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7135416625,
+              "outPoolUsage_max": 0.7916667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 159542,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.861625,
+              "idle_ratio_mean": 0.138375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534588211427,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 243163,
+              "write_records": 222099,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.302125,
+              "idle_ratio_mean": 0.6978749999999999,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7135416625,
+              "outPoolUsage_max": 0.7916667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 159542,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.861625,
+              "idle_ratio_mean": 0.138375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534593324274,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 298886,
+              "write_records": 273214,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.37575000000000003,
+              "idle_ratio_mean": 0.62425,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9843749875000001,
+              "outPoolUsage_max": 1.0416666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 213070,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.904625,
+              "idle_ratio_mean": 0.095375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534598435399,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 298886,
+              "write_records": 273214,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.37575000000000003,
+              "idle_ratio_mean": 0.62425,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9843749875000001,
+              "outPoolUsage_max": 1.0416666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 213070,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.904625,
+              "idle_ratio_mean": 0.095375,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534603549659,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 365821,
+              "write_records": 334656,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0415,
+              "busy_ratio_mean": 0.431875,
+              "idle_ratio_mean": 0.526625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.78645835,
+              "outPoolUsage_max": 0.9166667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 269647,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.986,
+              "idle_ratio_mean": 0.014,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534608671149,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 365821,
+              "write_records": 334656,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0415,
+              "busy_ratio_mean": 0.431875,
+              "idle_ratio_mean": 0.526625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.78645835,
+              "outPoolUsage_max": 0.9166667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 269647,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.986,
+              "idle_ratio_mean": 0.014,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534613784778,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 427197,
+              "write_records": 390784,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.044125000000000004,
+              "busy_ratio_mean": 0.429625,
+              "idle_ratio_mean": 0.52625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7656250124999999,
+              "outPoolUsage_max": 0.875
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 320386,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534618902797,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 427197,
+              "write_records": 390784,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.044125000000000004,
+              "busy_ratio_mean": 0.429625,
+              "idle_ratio_mean": 0.52625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7656250124999999,
+              "outPoolUsage_max": 0.875
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 320386,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534624025508,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 488490,
+              "write_records": 446707,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.053875,
+              "busy_ratio_mean": 0.427,
+              "idle_ratio_mean": 0.5191250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.8229166625,
+              "outPoolUsage_max": 0.9583333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 374709,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534629138642,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 488490,
+              "write_records": 446707,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.053875,
+              "busy_ratio_mean": 0.427,
+              "idle_ratio_mean": 0.5191250000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.8229166625,
+              "outPoolUsage_max": 0.9583333
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 374709,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534634252623,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 549863,
+              "write_records": 502262,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.06325,
+              "busy_ratio_mean": 0.423,
+              "idle_ratio_mean": 0.51375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7812500125000001,
+              "outPoolUsage_max": 0.9166667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 430234,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534639365609,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 549863,
+              "write_records": 502262,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.06325,
+              "busy_ratio_mean": 0.423,
+              "idle_ratio_mean": 0.51375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.7812500125000001,
+              "outPoolUsage_max": 0.9166667
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 430234,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534644480353,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 610342,
+              "write_records": 556759,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.078375,
+              "busy_ratio_mean": 0.416375,
+              "idle_ratio_mean": 0.50525,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.890625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 479359,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534649593141,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 610342,
+              "write_records": 556759,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.078375,
+              "busy_ratio_mean": 0.416375,
+              "idle_ratio_mean": 0.50525,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.890625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 479359,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534654707574,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 659150,
+              "write_records": 600701,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.10412500000000001,
+              "busy_ratio_mean": 0.404375,
+              "idle_ratio_mean": 0.4915,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.06770835,
+              "outPoolUsage_max": 1.25
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 534884,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534659822533,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 659150,
+              "write_records": 600701,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.10412500000000001,
+              "busy_ratio_mean": 0.404375,
+              "idle_ratio_mean": 0.4915,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.06770835,
+              "outPoolUsage_max": 1.25
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 534884,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534664934462,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 732369,
+              "write_records": 666435,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.168375,
+              "busy_ratio_mean": 0.376125,
+              "idle_ratio_mean": 0.4555,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9010416625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 589924,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534670049861,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 732369,
+              "write_records": 666435,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.168375,
+              "busy_ratio_mean": 0.376125,
+              "idle_ratio_mean": 0.4555,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9010416625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 589924,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534675166194,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 792129,
+              "write_records": 719926,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.2155,
+              "busy_ratio_mean": 0.349,
+              "idle_ratio_mean": 0.4355,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.911458325,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 637107,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534680276924,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 792129,
+              "write_records": 719926,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.2155,
+              "busy_ratio_mean": 0.349,
+              "idle_ratio_mean": 0.4355,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.911458325,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 637107,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534685390899,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 853026,
+              "write_records": 774293,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.264,
+              "busy_ratio_mean": 0.323625,
+              "idle_ratio_mean": 0.412375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9218749875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 686431,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534690506654,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 853026,
+              "write_records": 774293,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.264,
+              "busy_ratio_mean": 0.323625,
+              "idle_ratio_mean": 0.412375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9218749875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 686431,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534695620448,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 909406,
+              "write_records": 824777,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.319375,
+              "busy_ratio_mean": 0.298,
+              "idle_ratio_mean": 0.382625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.94791665,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 736355,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534700732401,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 909406,
+              "write_records": 824777,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.319375,
+              "busy_ratio_mean": 0.298,
+              "idle_ratio_mean": 0.382625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.94791665,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 736355,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534705840745,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 968931,
+              "write_records": 878147,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.384875,
+              "busy_ratio_mean": 0.2695,
+              "idle_ratio_mean": 0.345625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9687499875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 790380,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534710954497,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 968931,
+              "write_records": 878147,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.384875,
+              "busy_ratio_mean": 0.2695,
+              "idle_ratio_mean": 0.345625,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9687499875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 790380,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534716065456,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1007122,
+              "write_records": 912244,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.457125,
+              "busy_ratio_mean": 0.2385,
+              "idle_ratio_mean": 0.304375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.07291665,
+              "outPoolUsage_max": 1.1666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 849903,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534721171801,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1007122,
+              "write_records": 912244,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.457125,
+              "busy_ratio_mean": 0.2385,
+              "idle_ratio_mean": 0.304375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.07291665,
+              "outPoolUsage_max": 1.1666666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 849903,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534726282521,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1092573,
+              "write_records": 988472,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.504,
+              "busy_ratio_mean": 0.220625,
+              "idle_ratio_mean": 0.275375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9583333375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 907797,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534731396228,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1092573,
+              "write_records": 988472,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.504,
+              "busy_ratio_mean": 0.220625,
+              "idle_ratio_mean": 0.275375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9583333375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 907797,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534736509348,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1149036,
+              "write_records": 1038887,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.5425,
+              "busy_ratio_mean": 0.2095,
+              "idle_ratio_mean": 0.248,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.927083325,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 957629,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534741621325,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1149036,
+              "write_records": 1038887,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.5425,
+              "busy_ratio_mean": 0.2095,
+              "idle_ratio_mean": 0.248,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.927083325,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 957629,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534746733863,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1213115,
+              "write_records": 1096067,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.554875,
+              "busy_ratio_mean": 0.203625,
+              "idle_ratio_mean": 0.2415,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1005452,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534751846856,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1213115,
+              "write_records": 1096067,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.554875,
+              "busy_ratio_mean": 0.203625,
+              "idle_ratio_mean": 0.2415,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1005452,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534756961374,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1271727,
+              "write_records": 1148290,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.5845,
+              "busy_ratio_mean": 0.191375,
+              "idle_ratio_mean": 0.224125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9739583375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1056777,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534762076399,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1271727,
+              "write_records": 1148290,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.5845,
+              "busy_ratio_mean": 0.191375,
+              "idle_ratio_mean": 0.224125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9739583375,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1056777,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534767186198,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1331437,
+              "write_records": 1201432,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.591625,
+              "busy_ratio_mean": 0.1885,
+              "idle_ratio_mean": 0.21987500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9791666625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1109802,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534772294674,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1331437,
+              "write_records": 1201432,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.591625,
+              "busy_ratio_mean": 0.1885,
+              "idle_ratio_mean": 0.21987500000000001,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.9791666625,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1109802,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534777401145,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1363861,
+              "write_records": 1230389,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.595875,
+              "busy_ratio_mean": 0.187,
+              "idle_ratio_mean": 0.217125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.0052083125000002,
+              "outPoolUsage_max": 1.0416666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1169826,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534782511034,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1363861,
+              "write_records": 1230389,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.595875,
+              "busy_ratio_mean": 0.187,
+              "idle_ratio_mean": 0.217125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 1.0052083125000002,
+              "outPoolUsage_max": 1.0416666
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1169826,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534787615207,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1435965,
+              "write_records": 1294666,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.58675,
+              "busy_ratio_mean": 0.175875,
+              "idle_ratio_mean": 0.237375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.8124999875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1231524,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534792727909,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1435965,
+              "write_records": 1294666,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.58675,
+              "busy_ratio_mean": 0.175875,
+              "idle_ratio_mean": 0.237375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.8124999875000001,
+              "outPoolUsage_max": 1.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1231524,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 1.0,
+              "idle_ratio_mean": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534797833305,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.518875,
+              "busy_ratio_mean": 0.136875,
+              "idle_ratio_mean": 0.34425,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416667249999995,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1293149,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.975,
+              "idle_ratio_mean": 0.025,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534802919612,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.518875,
+              "busy_ratio_mean": 0.136875,
+              "idle_ratio_mean": 0.34425,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.35416667249999995,
+              "outPoolUsage_max": 0.45833334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1293149,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.975,
+              "idle_ratio_mean": 0.025,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534807995288,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.450875,
+              "busy_ratio_mean": 0.093625,
+              "idle_ratio_mean": 0.4555,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.823375,
+              "idle_ratio_mean": 0.176625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534813070418,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.450875,
+              "busy_ratio_mean": 0.093625,
+              "idle_ratio_mean": 0.4555,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.823375,
+              "idle_ratio_mean": 0.176625,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534818155004,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.3585,
+              "busy_ratio_mean": 0.060375,
+              "idle_ratio_mean": 0.581125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.656875,
+              "idle_ratio_mean": 0.343125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534823236103,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "high",
+              "backpressured_ratio_mean": 0.3585,
+              "busy_ratio_mean": 0.060375,
+              "idle_ratio_mean": 0.581125,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.656875,
+              "idle_ratio_mean": 0.343125,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534828311453,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.25625,
+              "busy_ratio_mean": 0.031,
+              "idle_ratio_mean": 0.71275,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.49,
+              "idle_ratio_mean": 0.51,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534833389573,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.25625,
+              "busy_ratio_mean": 0.031,
+              "idle_ratio_mean": 0.71275,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.3333333399999999,
+              "outPoolUsage_max": 0.33333334
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.49,
+              "idle_ratio_mean": 0.51,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534838470546,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.121,
+              "busy_ratio_mean": 0.01625,
+              "idle_ratio_mean": 0.86275,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.32475,
+              "idle_ratio_mean": 0.67525,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534843550196,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "low",
+              "backpressured_ratio_mean": 0.121,
+              "busy_ratio_mean": 0.01625,
+              "idle_ratio_mean": 0.86275,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.32475,
+              "idle_ratio_mean": 0.67525,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534848623910,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.007625,
+              "busy_ratio_mean": 0.001375,
+              "idle_ratio_mean": 0.991,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.158125,
+              "idle_ratio_mean": 0.841875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534853699716,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.007625,
+              "busy_ratio_mean": 0.001375,
+              "idle_ratio_mean": 0.991,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.158125,
+              "idle_ratio_mean": 0.841875,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        },
+        {
+          "t_us": 1796534858776651,
+          "vertices": [
+            {
+              "name": "Source: events -> FlatMap, _stream_key_by_map_operator",
+              "read_records": 1440000,
+              "write_records": 1298274,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.000625,
+              "idle_ratio_mean": 0.999375,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0
+            },
+            {
+              "name": "KEYED PROCESS",
+              "read_records": 1298274,
+              "write_records": 0,
+              "backpressure_level": "ok",
+              "backpressured_ratio_mean": 0.0,
+              "busy_ratio_mean": 0.0165,
+              "idle_ratio_mean": 0.9835,
+              "outPoolUsage_mean": 0.0,
+              "outPoolUsage_max": 0.0,
+              "inPoolUsage_mean": 0.0,
+              "inPoolUsage_max": 0.0
+            }
+          ]
+        }
+      ],
+      "kept_schedule": true,
+      "last_write_after_send_s": 16.809319,
+      "pending": {
+        "at_warmup_end": 676,
+        "at_send_end": 6843,
+        "max": 6843
+      },
+      "flink": {
+        "in_flight_at_send_end": 60563,
+        "in_flight_max": 91630,
+        "source_busy": 0.25755434782608694,
+        "keyed_busy": 1.0,
+        "source_backpressured": 0.4247554347826087,
+        "source_out_pool_max": 1.25,
+        "samples_measured": 23
+      }
+    }
+  ]
+}

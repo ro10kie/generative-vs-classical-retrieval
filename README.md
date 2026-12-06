@@ -319,7 +319,24 @@ slow start after the restore from a job that cannot keep up.
 | grid-2 | 8ef09fb | default | 9000 | 3 | 120 | 5208.7 (4987.9-5680.2) | 10878.7 (9552.9-10878.7) | 12388.5 | 9000 | 8.76 (7.68-9.06) | 0 (0-0) | 0 (0-0) | yes |
 | grid-2 | 8ef09fb | low | 4000 | 3 | 120 | 230.2 (211.1-230.2) | 844.4 (808.6-920.8) | 1247.0 | 4000 | 0.32 (0.32-0.37) | 0 (0-0) | 0 (0-0) | yes |
 | grid-2 | 8ef09fb | low | 6000 | 3 | 120 | 18295.7 (17520.0-18295.7) | 30769.5 (29465.0-38211.4) | 36591.4 | 6000 | 17.08 (16.75-17.82) | 0 (0-0) | 5442 (1566-12468) | yes |
+| grid-3 | 935393c | default | 9000 | 1 | 120 | 5208.7 (5208.7-5208.7) | 11360.3 (11360.3-11360.3) | 14732.5 | 9000 | 9.17 (9.17-9.17) | 0 (0-0) | 0 (0-0) | yes |
+| grid-3 | 935393c | low | 6000 | 1 | 120 | 18295.7 (18295.7-18295.7) | 32131.8 (32131.8-32131.8) | 35040.0 | 6000 | 16.81 (16.81-16.81) | 676 (676-676) | 6843 (6843-6843) | yes |
 <!-- results:m1-stream-latency:end -->
+
+Where the backlog waits (grid-3: one round each, indicative; the job's vertices sampled every
+5 s with `FLINK_SAMPLES=1`, `streaming/bin/flink_sample.py`). `in_flight`: clicks the source
+chain (Kafka source and the Python parse step) has sent that the keyed window function has not
+read yet. Busy and backpressured: shares of time, means over subtasks and over the samples of
+the measured window; Flink itself averages each over the preceding 60 s (`TimerGauge`, Flink
+source, release-2.2 branch). `source_out_pool_max`: the fullest output buffer pool of a source
+subtask.
+
+<!-- results:m1-stream-backlog:start -->
+| run | commit | p50_ms | last_write_after_send_s | kafka_unread_at_send_end | in_flight_at_send_end | in_flight_max | keyed_busy | source_busy | source_backpressured | source_out_pool_max |
+|---|---|---|---|---|---|---|---|---|---|---|
+| grid-3-default-9000-r1 | 935393c | 5208.7 | 9.17 | 0 | 45494 | 45494 | 1.00 | 0.14 | 0.00 | 0.75 |
+| grid-3-low-6000-r1 | 935393c | 18295.7 | 16.81 | 6843 | 60563 | 91630 | 1.00 | 0.26 | 0.42 | 1.25 |
+<!-- results:m1-stream-backlog:end -->
 
 ## How results are verified
 
