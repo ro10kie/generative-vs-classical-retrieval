@@ -2,15 +2,17 @@
 and the test-period evaluation.
 
     uv run python scripts/m2_sasrec.py valid [--section sasrec_reference|sasrec] [--set KEY=VALUE]
-                                             [--variants JSON] [--seeds 0 1 2] [--gpu L4] [--smoke]
+                                             [--stage NAME | --variants JSON] [--seeds 0 1 2]
+                                             [--gpu L4] [--smoke]
     uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR [--smoke]
     uv run python scripts/m2_sasrec.py test --checkpoints DIR --allow-heldout   # last step, once
 
 valid: one Modal GPU container per seed (and per --set variant), all in parallel; result files
 are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --set KEY=VALUE
 overrides a key of the section, for example --set hidden=128; give it several times.
---variants '[{"hidden": 128, "inner": 512}, ...]' runs every listed variant (each on top of the
---set overrides), every seed, in parallel: one stage of the tuning on validation.
+--stage NAME runs the variants of that stage of [sasrec_tuning] in configs/m2.toml, seed 0 unless
+--seeds says otherwise; --variants '[{"hidden": 128, "inner": 512}, ...]' runs a list given here.
+Each variant goes on top of the --set overrides; all run in parallel.
 slices: the error analysis of a trained seed on validation (8.3-e), from a local checkpoint
 (copy it from the volume with `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
@@ -30,6 +32,7 @@ parser.add_argument("mode", choices=["valid", "slices", "test"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--section", default="sasrec", choices=["sasrec_reference", "sasrec"])
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
+parser.add_argument("--stage", default=None, help="valid: a stage of [sasrec_tuning]")
 parser.add_argument("--variants", default=None, help="valid: a JSON list of overrides")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
@@ -41,8 +44,14 @@ args = parser.parse_args()
 
 if args.mode == "valid":
     fixed = parse_overrides(args.set)
-    variants = [fixed | v for v in json.loads(args.variants)] if args.variants else [fixed]
-    run_valid(args.config, args.section, variants, args.seeds, smoke=args.smoke, gpu=args.gpu)
+    listed = None
+    if args.stage:
+        listed = load_config(args.config, smoke=args.smoke)["sasrec_tuning"][args.stage]
+    elif args.variants:
+        listed = json.loads(args.variants)
+    variants = [fixed | v for v in listed] if listed else [fixed]
+    seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
+    run_valid(args.config, args.section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
 elif args.mode == "slices":
     cfg = load_config(args.config, smoke=args.smoke)
     out = sasrec_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")

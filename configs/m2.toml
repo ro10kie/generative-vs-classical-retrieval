@@ -34,11 +34,17 @@ top_k = 200                       # neighbours kept per item
 # Placeholders until chosen on validation over [covisit_grid]. Lists continue with the
 # popularity rung's list as configured above (8.4-a, option b).
 
-[covisit_grid]                    # every combination is scored on validation
+[covisit_grid.stage1]             # every combination is scored on validation
 window = [1, 3, 10, 20]
 distance_decay = [1.0, 0.5]
 recency_decay = [1.0, 0.6, 0.3, 0.1]
 top_k = [50, 200]
+
+[covisit_grid.stage2]             # around stage 1's best (window 20, no distance decay,
+window = [20, 50]                 # recency 0.1, 200 neighbours), which lay on the grid's edge
+distance_decay = [1.0, 0.8]
+recency_decay = [0.1, 0.03, 0.01]
+top_k = [200, 500]
 
 [sasrec_reference]                # gvcr.m2.sasrec; fixed in advance (8.3-i): RecBole 1.2.1's
                                   # SASRec.yaml and overall.yaml, read 2026-12-06
@@ -57,6 +63,27 @@ max_epochs = 300                  # epochs
 patience = 10                     # stopping_step, on validation NDCG@10 ([eval] select)
 seeds = [0, 1, 2]
 gpu = "L4"
+
+[sasrec_tuning]                   # stages of the tuning on validation (8.4): one seed each,
+                                  # every variant on top of [sasrec]; scripts/m2_sasrec.py
+                                  # valid --stage <name>. Results in WORKLOG.md
+a = [  # width and dropout; (64, 0.5) is the reference-size configuration, run with 3 seeds
+  {hidden = 64, inner = 256, dropout_hidden = 0.2, dropout_attn = 0.2},
+  {hidden = 128, inner = 512, dropout_hidden = 0.2, dropout_attn = 0.2},
+  {hidden = 128, inner = 512, dropout_hidden = 0.5, dropout_attn = 0.5},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.5, dropout_attn = 0.5},
+]
+b = [  # learning rate and weight decay (L2, as Adam applies it) at width 64, dropout 0.5
+  {lr = 0.0003},
+  {lr = 0.0001},
+  {weight_decay = 1e-5},
+  {weight_decay = 1e-4},
+  {lr = 0.0003, weight_decay = 1e-5},
+  {lr = 0.0003, weight_decay = 1e-4},
+  {lr = 0.0001, weight_decay = 1e-5},
+  {lr = 0.0001, weight_decay = 1e-4},
+]
 
 [sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
                                   # frozen, the same as [sasrec_reference]

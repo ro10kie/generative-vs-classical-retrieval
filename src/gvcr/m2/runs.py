@@ -6,11 +6,13 @@ validation results to <results_dir>/valid/, test-period results only through gvc
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
-from gvcr.config import config_hash
+from gvcr.config import config_hash, load_config
 from gvcr.m2 import sasrec
 from gvcr.m2.baselines import (
     covisitation,
@@ -59,13 +61,14 @@ def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
     return config_hash(rung.replace("_reference", ""), config), config
 
 
-def grid_overrides(cfg: dict, rung: str) -> list[dict]:
-    """One override per configuration of a rung's validation grid ([popularity] days_grid;
-    [covisit_grid] for co-visitation, every combination)."""
+def grid_overrides(cfg: dict, rung: str, stage: str | None = None) -> list[dict]:
+    """One override per configuration of a rung's validation grid: [popularity] days_grid, or
+    every combination of one stage of [covisit_grid] (default: the first)."""
     if rung == "popularity":
         return [{"popularity": {"days": int(d)}} for d in cfg["popularity"]["days_grid"]]
     if rung == "covisit":
-        g = cfg["covisit_grid"]
+        stages = cfg["covisit_grid"]
+        g = stages[stage or next(iter(stages))]
         return [
             {"covisit": {"window": w, "distance_decay": dd, "recency_decay": rd, "top_k": k}}
             for w in g["window"]
@@ -74,6 +77,24 @@ def grid_overrides(cfg: dict, rung: str) -> list[dict]:
             for k in g["top_k"]
         ]
     raise ValueError(f"no grid for {rung!r}")
+
+
+def run_baseline_grid(
+    config: str, rung: str, stage: str | None = None, smoke: bool = False
+) -> pl.DataFrame:
+    """Score every configuration of a grid on validation, one result file each; returns them,
+    best validation selection metric first."""
+    base = load_config(config, smoke=smoke)
+    rows = []
+    for overrides in grid_overrides(base, rung, stage):
+        cfg = load_config(config, smoke=smoke, overrides=overrides)
+        record = json.loads(run_baseline_valid(cfg, rung).read_text())
+        m = record["metrics"]["all"]
+        own = record["config"]["covisit" if rung == "covisit" else "popularity"]
+        rows.append(
+            {**own, **{k: m[k] for k in m if k != "cases"}, "config": record["config_hash"]}
+        )
+    return pl.DataFrame(rows).sort(base["eval"]["select"], descending=True)
 
 
 def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -> Path:
