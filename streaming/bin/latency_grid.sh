@@ -14,7 +14,8 @@
 # (that configuration's rates, instead of RATES), DURATION_S (180, measured), WARMUP_S (20),
 # ROUNDS (3), CONFIGS ("default low"), PARTITIONS (4), EXEC_MODE (process), CHECKPOINT_MS
 # (60000), GVCR_COMMIT (recorded with each run). Each line also carries the source's unread
-# Kafka records, sampled every 5 s from the job's start to its last write (bin/common.sh).
+# Kafka records, sampled every 5 s from the job's start to its last write (bin/common.sh), and
+# with FLINK_SAMPLES=1 the job's backpressure and buffer use (bin/flink_sample.py).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 data=$1
@@ -62,7 +63,7 @@ wait_written() {  # run, clicks: until the run's statistics count every click se
 }
 
 run_one() {  # configuration, rate, round
-  local config=$1 rate=$2 round=$3 run jid sent clicks stats sampler pending
+  local config=$1 rate=$2 round=$3 run jid sent clicks stats sampler pending flink fsampler=
   run="$label-$config-$rate-r$round"
   cancel_jobs
   restore_store "$snapshot"
@@ -74,6 +75,11 @@ run_one() {  # configuration, rate, round
   pending=$(mktemp)
   sample_pending "$jid" "$pending" &
   sampler=$!
+  flink=$(mktemp)
+  if [ "${FLINK_SAMPLES:-0}" = 1 ]; then
+    sample_flink "$jid" "$flink" &
+    fsampler=$!
+  fi
   sleep 5
   sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-from_cut.parquet" \
     --topic "$run" --topic-exists --rate "$rate" --warmup-s "$warmup_s" \
@@ -84,19 +90,25 @@ run_one() {  # configuration, rate, round
   stats=$(dc tools python -m gvcr_stream.store stats --run "$run")
   kill "$sampler"
   wait "$sampler" 2>/dev/null || true
+  if [ -n "$fsampler" ]; then
+    kill "$fsampler"
+    wait "$fsampler" 2>/dev/null || true
+  fi
   log dc jobmanager flink cancel "$jid"
-  python3 - "$sent" "$stats" "$pending" >>"$out" <<EOF
+  python3 - "$sent" "$stats" "$pending" "$flink" >>"$out" <<EOF
 import json, sys
 sent, stats = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 pending = [[int(t), json.loads(n)] for t, n in (line.split() for line in open(sys.argv[3]))]
+flink = [json.loads(line) for line in open(sys.argv[4])]
 print(json.dumps({"config": "$config", "rate": $rate, "round": $round, "run": "$run",
                   "duration_s": $duration_s, "warmup_s": $warmup_s, "partitions": $partitions,
                   "execution_mode": "$exec_mode", "savepoint": "$savepoint",
                   "store_snapshot": "$snapshot", "image": "$image",
                   "commit": "${GVCR_COMMIT:-unknown}", "producer": sent, "job": stats,
-                  "pending_records": pending}))
+                  "pending_records": pending}
+                 | ({"flink_samples": flink} if flink else {})))
 EOF
-  rm -f "$pending"
+  rm -f "$pending" "$flink"
   tail -n 1 "$out" | python3 -c "
 import json,sys; d=json.load(sys.stdin); l=d['job']['latency_ms']; p=d['producer']
 print(json.dumps({'run': d['run'], 'p50_ms': l['0.5'], 'p99_ms': l['0.99'], 'p999_ms': l['0.999'],

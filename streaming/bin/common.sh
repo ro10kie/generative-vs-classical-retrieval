@@ -34,6 +34,13 @@ print(time.time_ns() // 1000, 'null' if total is None else int(total))" >>"$file
   done
 }
 
+sample_flink() {  # job id, file: every 5 s until killed, one line of bin/flink_sample.py
+  while true; do
+    python3 bin/flink_sample.py "$1" >>"$2" 2>/dev/null || true
+    sleep 5
+  done
+}
+
 cancel_jobs() { for j in $(running_job); do log dc jobmanager flink cancel "$j"; done; }
 
 submit() {  # topic, run, savepoint or "", job arguments...: start the job, print its id once its
