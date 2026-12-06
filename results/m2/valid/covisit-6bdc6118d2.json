@@ -80,10 +80,10 @@
     },
     "catalogue_items": 24070
   },
-  "code_digest": "384f157bad2ca743",
-  "commit": "8ddf90e",
+  "code_digest": "687ab0ba81e9183f",
+  "commit": "8b94a0b",
   "dirty": false,
-  "started_at": "2026-12-06T18:09:13+00:00",
+  "started_at": "2026-12-06T20:26:30+00:00",
   "seed": null,
   "config_source": [
     "configs/m2.toml",

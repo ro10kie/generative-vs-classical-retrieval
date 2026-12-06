@@ -148,6 +148,32 @@
       "matches": true
     }
   },
+  "history_check": {
+    "train": {
+      "cases": 645265,
+      "file_rows_with_history": 645265,
+      "matched": 645265,
+      "mismatches": 0
+    },
+    "valid": {
+      "cases": 33094,
+      "file_rows_with_history": 33094,
+      "matched": 33094,
+      "mismatches": 0
+    },
+    "test": {
+      "cases": 41465,
+      "file_rows_with_history": 41465,
+      "matched": 41465,
+      "mismatches": 0
+    }
+  },
+  "item_order": {
+    "spearman_first_ts_asin_order": 0.9542619850854589,
+    "spearman_first_ts_item_index": -0.006829055341110385,
+    "share_without_training_row_last_tenth_of_asin_order": 0.7305739945333855,
+    "share_without_training_row_first_half_of_asin_order": 0.0
+  },
   "item_text": {
     "meta_records": 137269,
     "meta_repeated_parent_asin": 0,
@@ -179,10 +205,10 @@
       "has_categories": 2590
     }
   },
-  "code_digest": "f164d576e84e239c",
-  "commit": "457c5b3",
+  "code_digest": "0437e6f93a60858d",
+  "commit": "8131717",
   "dirty": false,
-  "started_at": "2026-12-06T18:01:49+00:00",
+  "started_at": "2026-12-06T20:24:26+00:00",
   "seed": null,
   "config_source": [
     "configs/m2.toml"
