@@ -74,6 +74,8 @@ events_a=$(echo "$sent" | jsonfield events)
 jid=$(submit "$label-a" "$label-a" "") || fail "part 1 did not start"
 if [ -n "$kill_after" ]; then
   sleep "$kill_after"
+  # Events past the offsets committed at the last checkpoint: the job may already have read up
+  # to a checkpoint interval of them (recorded as events_unread_at_kill).
   left=$(lag "$label-a" "$label-a")
   [ "$left" -gt 0 ] || fail "the job had read everything before the kill: raise the backlog"
   log docker compose kill taskmanager

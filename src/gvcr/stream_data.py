@@ -358,7 +358,10 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
     within its latency; a job that falls behind works through its backlog for longer). Where the
     runs carry samples of the source's unread Kafka records (`pending_records`, [time us, count
     or None]), also the count at the end of the warm-up, at the producer's last event, and the
-    largest: the last sample at or before each time, None if there is none. Where they carry
+    largest: the last sample at or before each time, None if there is none. A run is
+    `consistent` when the job's statistics come from one writer per partition and count the clicks
+    the producer sent, the measured ones too, with no negative latency; a restart of the job in
+    the middle of a run would add writers and count clicks twice. Where they carry
     samples of the job's vertices (`flink_samples`, bin/flink_sample.py), also `flink`: see
     flink_backlog."""
     runs = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
@@ -370,6 +373,13 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
         )
         send_end_us = p["start_us"] + p["seconds"] * 1e6
         r["last_write_after_send_s"] = (r["job"]["last_write_us"] - send_end_us) / 1e6
+        job = r["job"]
+        r["consistent"] = (
+            job.get("writers") == r.get("partitions")
+            and job.get("clicks") == p.get("clicks")
+            and job["measured_clicks"] == p.get("measured_clicks")
+            and job["negative"] == 0
+        )
         samples = [(t, n) for t, n in r.get("pending_records", []) if n is not None]
         if samples:
 
@@ -416,6 +426,7 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
                 "measured_clicks": sum(r["job"]["measured_clicks"] for r in group),
                 "negative_latencies": sum(r["job"]["negative"] for r in group),
                 "all_rounds_kept_schedule": all(r["kept_schedule"] for r in group),
+                "all_rounds_consistent": all(r["consistent"] for r in group),
             }
         )
     record = {

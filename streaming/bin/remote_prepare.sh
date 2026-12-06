@@ -20,10 +20,11 @@ remote "bash gvcr/streaming/bin/host_setup.sh"
 
 for dir in data/smoke/stream data/stream; do
   remote "mkdir -p gvcr/$dir"
-  rsync -a --partial --progress -e "ssh ${ssh_opts[*]}" \
-    "$dir"/replay-before_cut.parquet "$dir"/replay-from_cut.parquet "$user@$host:gvcr/$dir/"
+  files=("$dir"/replay-before_cut.parquet "$dir"/replay-from_cut.parquet)
+  [ -f "$dir"/replay-week1.parquet ] && files+=("$dir"/replay-week1.parquet)  # the recovery test
+  rsync -a --partial --progress -e "ssh ${ssh_opts[*]}" "${files[@]}" "$user@$host:gvcr/$dir/"
 done
 # The tools container writes into data/ as the login user (compose.yaml, GVCR_UID).
 remote "cd gvcr/streaming && sudo docker build --pull -t gvcr-flink -f docker/flink/Dockerfile ."
 echo "ready: ssh to $host, then in ~/gvcr/streaming:"
-echo "  GVCR_UID=\$(id -u) GVCR_GID=\$(id -g) GVCR_SLOTS=6 GVCR_TM_MEMORY=12g docker compose up -d"
+echo "  GVCR_UID=\$(id -u) GVCR_GID=\$(id -g) GVCR_SLOTS=8 GVCR_TM_MEMORY=12g docker compose up -d"

@@ -33,6 +33,7 @@ job=/opt/venv/lib/python3.12/site-packages/gvcr_stream/job.py
 host_log=../${data#/}/logs/$label.log   # the tools container mounts ../data at /data
 out=../${data#/}/latency/$label.jsonl
 mkdir -p "$(dirname "$host_log")" "$(dirname "$out")"
+[ ! -s "$out" ] || { echo "{\"error\": \"$out exists: use a new grid label\"}"; exit 1; }
 : >"$host_log"
 source bin/common.sh
 
@@ -62,6 +63,10 @@ wait_written() {  # run, clicks: until the run's statistics count every click se
   fail "$1: $have of $2 clicks written after 10 minutes"
 }
 
+samplers=()  # the running run's background samplers, stopped if the script ends early
+stop_samplers() { [ ${#samplers[@]} -eq 0 ] || kill "${samplers[@]}" 2>/dev/null || true; }
+trap stop_samplers EXIT
+
 run_one() {  # configuration, rate, round
   local config=$1 rate=$2 round=$3 run jid sent clicks stats sampler pending flink fsampler=
   run="$label-$config-$rate-r$round"
@@ -75,10 +80,12 @@ run_one() {  # configuration, rate, round
   pending=$(mktemp)
   sample_pending "$jid" "$pending" &
   sampler=$!
+  samplers=("$sampler")
   flink=$(mktemp)
   if [ "${FLINK_SAMPLES:-0}" = 1 ]; then
     sample_flink "$jid" "$flink" &
     fsampler=$!
+    samplers+=("$fsampler")
   fi
   sleep 5
   sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-from_cut.parquet" \
@@ -94,6 +101,7 @@ run_one() {  # configuration, rate, round
     kill "$fsampler"
     wait "$fsampler" 2>/dev/null || true
   fi
+  samplers=()
   log dc jobmanager flink cancel "$jid"
   python3 - "$sent" "$stats" "$pending" "$flink" >>"$out" <<EOF
 import json, sys

@@ -469,7 +469,7 @@ def stream_replay_table(results_dir: Path) -> pl.DataFrame:
                     "seconds": round(x["seconds_from_job_start"]),
                     "events_per_s": round(x["events_per_s"]),
                     "killed_after_s": str(kill["killed_task_manager_after_s"]) if killed else "-",
-                    "unread_at_kill": str(kill["events_unread_at_kill"]) if killed else "-",
+                    "uncommitted_at_kill": str(kill["events_unread_at_kill"]) if killed else "-",
                     "restored_from": restore["restored_from"].rsplit("/", 1)[-1]
                     if killed and restore
                     else "-",
@@ -533,6 +533,7 @@ def stream_latency_table(results_dir: Path) -> pl.DataFrame:
                         for pending in [row.get("pending_records")]
                     },
                     "kept_schedule": "yes" if row["all_rounds_kept_schedule"] else "no",
+                    "consistent": "yes" if row.get("all_rounds_consistent") else "no",
                 }
             )
     if not rows:

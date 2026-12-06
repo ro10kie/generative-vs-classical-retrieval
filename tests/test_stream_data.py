@@ -215,12 +215,15 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
 
     from gvcr.stream_data import summarize_latency
 
-    def run(config, rate, rnd, p50, achieved, late_p99, pending=None):
+    def run(config, rate, rnd, p50, achieved, late_p99, pending=None, writers=4):
         return {
             "config": config,
             "rate": rate,
             "round": rnd,
+            "partitions": 4,
             "producer": {
+                "clicks": 12,
+                "measured_clicks": 10,
                 "offered_rate": rate,
                 "achieved_rate": achieved,
                 "late_us": {"0.99": late_p99},
@@ -230,6 +233,8 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
             },
             "job": {
                 "latency_ms": {"0.5": p50, "0.99": 2 * p50, "0.999": 3 * p50},
+                "writers": writers,
+                "clicks": 12,
                 "measured_clicks": 10,
                 "negative": 0,
                 "last_write_us": 11_000_000 + int(p50 * 1000),  # p50 after the last send
@@ -251,6 +256,7 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
         run("low", 1000, 2, 30.0, 999.0, 80, [[2_000_000, 2], [10_000_000, 9]]),
         run("low", 1000, 3, 25.0, 1000.0, 60, [[3_000_000, 6], [11_000_000, 5]]),
         run("default", 1000, 1, 1000.0, 980.0, 50),  # under 99% of the offered rate
+        run("default", 2000, 1, 1000.0, 2000.0, 50, writers=8),  # restarted: twice the writers
     ]
     raw.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
     cfg = {"paths": {"data_dir": str(tmp_path / "d"), "results_dir": str(tmp_path / "r")}}
@@ -260,6 +266,8 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
     assert low["rounds"] == 3 and low["p50_ms"] == {"median": 25.0, "min": 20.0, "max": 30.0}
     assert low["all_rounds_kept_schedule"] and low["measured_clicks"] == 30
     assert not rows[("default", 1000)]["all_rounds_kept_schedule"]
+    assert low["all_rounds_consistent"] and rows[("default", 1000)]["all_rounds_consistent"]
+    assert not rows[("default", 2000)]["all_rounds_consistent"]
     assert low["last_write_after_send_s"] == {"median": 0.025, "min": 0.02, "max": 0.03}
     assert low["warmup_s"] == [2.0]
     assert low["pending_records"] == {
@@ -300,7 +308,7 @@ def test_stream_tables_read_the_driver_lines_and_skip_smoke_parity(tmp_path):
     ]
     (d / "replay-w.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
     t = {r["run"]: r for r in stream_replay_table(tmp_path).to_dicts()}
-    assert t["w-a"]["restored_from"] == "chk-3" and t["w-a"]["unread_at_kill"] == "500"
+    assert t["w-a"]["restored_from"] == "chk-3" and t["w-a"]["uncommitted_at_kill"] == "500"
     assert t["w-b"]["killed_after_s"] == "-" and t["w-b"]["events_per_s"] == 100
 
     def parity(label, smoke):
