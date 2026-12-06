@@ -20,8 +20,9 @@ select = "ndcg@10"                # models are selected on this, over all valida
 case_chunk = 4096                 # cases scored at once (memory: chunk x items scores)
 
 [popularity]                      # gvcr.m2.baselines; docs/design.md, 8.4
-days = 0                          # training rows of the last N days before the first cut-off;
-                                  # 0: all. To be chosen on validation among days_grid
+days = 90                         # training rows of the last N days before the first cut-off
+                                  # (0: all); chosen on validation NDCG@10 among days_grid
+                                  # on 2026-12-06
 days_grid = [30, 90, 365, 0]
 
 [covisit]                         # gvcr.m2.baselines; docs/design.md, 8.4 and 8.4-a
