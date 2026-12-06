@@ -18,6 +18,7 @@ from gvcr.m2.baselines import (
     popularity,
     popularity_scorer,
 )
+from gvcr.m2.download import REPO, REVISION
 from gvcr.m2.harness import (
     HeldoutAccessError,
     cases,
@@ -85,10 +86,13 @@ def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -
         "category": cfg["data"]["category"],
         "config_hash": key,
         "config": config,
+        "dataset": {"repo": REPO, "revision": REVISION},
         **payload,
         "code_digest": code_digest("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs"),
         **provenance(cfg, seed=seed),
     }
+    if "hardware" not in record:  # a run on this machine; a remote run records its own
+        record["hardware"] = {"device": "cpu", "machine": record["environment"]["machine"]}
     return write_result(Path(cfg["paths"]["results_dir"]) / "valid" / f"{name}.json", record)
 
 
@@ -154,7 +158,25 @@ def train_sasrec_valid(
         _popularity(cfg, tr),
         after_checkpoint,
     )
-    return {"section": section, "checkpoint": checkpoint_name(cfg, section, seed), **out}
+    return {
+        "section": section,
+        "checkpoint": checkpoint_name(cfg, section, seed),
+        "hardware": hardware(device),
+        **out,
+    }
+
+
+def hardware(device: str) -> dict:
+    """Where a run trained: the GPU and the library versions in the process that ran it."""
+    import platform
+
+    import torch
+
+    out = {"device": device, "machine": f"{platform.machine()} {platform.system()}",
+           "torch": torch.__version__}  # fmt: skip
+    if device == "cuda":
+        out |= {"gpu": torch.cuda.get_device_name(0), "cuda": torch.version.cuda}
+    return out
 
 
 def write_sasrec_valid(cfg: dict, section: str, seed: int, out: dict) -> Path:

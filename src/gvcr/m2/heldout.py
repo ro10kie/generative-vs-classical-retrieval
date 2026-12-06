@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import platform
 from pathlib import Path
 
 import numpy as np
 
 from gvcr.config import config_hash
+from gvcr.m2.download import REPO, REVISION
 from gvcr.m2.harness import HeldoutAccessError, ScoreFn, cases, evaluate, load_dataset
 from gvcr.provenance import current_git, provenance, write_result
 
@@ -163,6 +165,8 @@ def evaluate_test(
         "category": category,
         "config_hash": key,
         "config": config,
+        "dataset": {"repo": REPO, "revision": REVISION},
+        "hardware": {"device": device, "machine": platform.machine() + " " + platform.system()},
         "seeds": list(per_seed),
         "metrics": _mean_and_spread(per_seed),
         "metrics_per_seed": per_seed,
