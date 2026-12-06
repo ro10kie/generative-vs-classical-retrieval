@@ -1,0 +1,7 @@
+{"label": "week1-1", "images": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8"}
+{"file": "/data/stream/replay-week1.parquet", "topic": "week1-1-a", "events": 53160879, "clicks": 47780253, "measured_clicks": 47780253, "warmup_s": 0, "offered_rate": null, "seconds": 286.503552, "achieved_rate": 185550.50584503746, "linger_ms": 5, "start_us": 1796510139481738}
+{"killed_task_manager_after_s": 1500, "events_unread_at_kill": 38083816}
+{"restored_from": "file:/checkpoints/a117ff034d5d32a80880ef305b4b34d4/chk-25", "checkpoints_completed": 88}
+{"run": "week1-1-a", "events": 53160879, "clicks_written": 48350388, "seconds_from_job_start": 5262.75079, "events_per_s": 10101.348348284604, "execution_mode": "process"}
+{"savepoint": "file:/savepoints/savepoint-a117ff-18606a16669c"}
+{"sessions": 5344296, "out": "/data/stream/stored-week1-week1-1.parquet"}

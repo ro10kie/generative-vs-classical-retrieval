@@ -1,0 +1,9 @@
+{"label": "full-1", "images": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8"}
+{"file": "/data/stream/replay-before_cut.parquet", "topic": "full-1-a", "events": 163955180, "clicks": 147407286, "measured_clicks": 147407286, "warmup_s": 0, "offered_rate": null, "seconds": 878.159769, "achieved_rate": 186703.13283276817, "linger_ms": 5, "start_us": 1796483326274753}
+{"run": "full-1-a", "events": 163955180, "clicks_written": 147407286, "seconds_from_job_start": 16320.048452, "events_per_s": 10046.2434582973, "execution_mode": "process"}
+{"savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0"}
+{"sessions": 11096179, "out": "/data/stream/stored-cut-full-1.parquet"}
+{"cut_state": "/data/stream/cut-state-full-1.json"}
+{"file": "/data/stream/replay-from_cut.parquet", "topic": "full-1-b", "events": 52760916, "clicks": 47313668, "measured_clicks": 47313668, "warmup_s": 0, "offered_rate": null, "seconds": 284.97523, "achieved_rate": 185142.1121758547, "linger_ms": 5, "start_us": 1796500692023871}
+{"run": "full-1-b", "events": 52760916, "clicks_written": 47313668, "seconds_from_job_start": 5219.442664, "events_per_s": 10108.53445405335, "execution_mode": "process"}
+{"sessions": 12899779, "out": "/data/stream/stored-end-full-1.parquet"}
