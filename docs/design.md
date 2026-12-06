@@ -772,3 +772,26 @@ Under every option the text itself is the metadata crawl of September 2023 (8.2)
 - The reference-size configuration of 8.3-i (kind 1), written into `configs/m2.toml` and committed before anything is evaluated on the test period: sentence-t5-base over SpecGR's item text; residual k-means with 3 levels of 144 and the collision code; the encoder-decoder at SpecGR's Video_Games sizes and optimiser; 50 beams constrained by the trie; 3 seeds.
 - Order: embeddings; tokenizer, with its collisions counted; the decoder with its tests; beam search with the trie and the KV cache, tested cached against uncached; a timing run; the reference-size runs; tuning on validation; the content tower; error analysis on validation (8.3-e); freezing; then, as the last step and on the owner's go-ahead, the test period: the reference-size and the final generative configuration and the final content tower, once each.
 - Cost, a guess until the timing run: a decoder run of up to 200,000 steps with an evaluation every 10,000 is estimated at 40 to 60 minutes on one L4 (about $0.6 to $0.9); 3 reference seeds, about 15 tuning runs, 3 final seeds and about 10 content-tower runs come to $20 to $25 of the checkpoint's $60. The embeddings take minutes on one GPU or on the laptop's CPU.
+
+**8.8-h Tuning the decoder (decided 2026-12-06, after the reference-size runs).** This revises the order of 8.8-d's tuning stages and adds a probe of the batch size.
+
+What the reference-size runs show (`results/m2/valid/genret-ed41d308a5-seed*.json`, three seeds on an H100):
+
+- Validation NDCG@10 rises while the cosine schedule lowers the learning rate, and is flat over the last 20,000 to 30,000 steps (seed 0: .01998, .01995 and .01998 at steps 180,000, 190,000 and 200,000). A best step near the end of the schedule is what the schedule produces; it is not evidence that more steps would help.
+- After about 79 passes over the training examples, validation NDCG@10 has not turned down: no sign of overfitting at width 64, so the model's size is the first thing to vary.
+- A step takes about as long on an H100, an H200 and a B200 (66 to 73 s for 4,000 steps with TF32, `results/m2/valid/genret-75d268a7c2-seed*.json`), although their matrix throughput differs by about a factor of two: the step time is set by fixed costs per step, not by the GPU's arithmetic. A wider model or a larger batch should add little time per step.
+- An estimate, not a measurement: on seen cases SASRec's test numbers are 0.958 to 0.975 of its validation numbers (both of its configurations). If the generative retriever shifts the same way, its reference size lands at a Recall@50 of .131 to .132 and an NDCG@50 of .0438 to .0443 on seen test cases, at or just under the floor (.1325 and .0437).
+
+Rejected: training longer (400,000 steps) as the first change. The curves above do not support it, it doubles the time of every run, and 8.8-d caps training at 200,000 steps. It is considered again only if the final configuration's validation NDCG@10 still rises over the last 20,000 steps of its schedule.
+
+Stages, each with seed 0, the variants of a stage in parallel, every variant on top of `[genret_reference]` (`[genret_tuning]` in `configs/m2.toml`):
+
+- **a.** Width 128 and 256, batches of 256. A batch probe at width 64: batches of 1,024, learning rate 0.002, 2,500 warm-up steps, 50,000 steps and an evaluation every 2,500 steps, so that the examples seen, the warm-up and the evaluations match the reference size. The learning rate follows the square root of the batch ratio, a common rule for Adam; whether it holds here is what the probe tests. AdamW's total weight decay over a run follows the sum of its learning rates, which the probe halves; stage c varies the weight decay. Rule, fixed before the run: the later stages use the probe's batch settings if its validation NDCG@10 is at least .0192 (the reference size's seed 0, .0200, less .0008, twice the spread over seeds); otherwise they keep batches of 256.
+- **b.** Depth 2 and 6, at stage a's better width.
+- **c.** Dropout (0 and 0.2), learning rate (half and twice) and weight decay (0 and 0.1), one at a time from stage b's best, in parallel; then the best value of each together, in one run.
+- **d.** Codebooks of 64 and 256 codes (8.8-b), if the error analysis of the reference size shows that a large share of the missed seen cases already have a list item with the target's first three codes, that is, that the misses happen at the collision code.
+- **Final.** The best configuration with seeds 0, 1 and 2; the error analysis by slices; then freezing (8.8-g).
+
+Noise. The three reference seeds spread by .0004 (standard deviation) in validation NDCG@10. A difference under .0008 between two single-seed runs is not taken as a ranking: the close candidates get seeds 1 and 2 before one is chosen.
+
+Cost. 8.8-g's guess assumed an L4. On the H100 a reference-size run takes 53 to 58 minutes, at about $4.5 an hour.

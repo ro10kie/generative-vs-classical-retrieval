@@ -151,6 +151,16 @@ matmul_precision = "high"         # TF32 matrix products (torch.set_float32_matm
 seeds = [0, 1, 2]
 gpu = "H100"
 
+[genret_tuning]                   # stages of the tuning on validation (8.8-h): one seed each,
+                                  # every variant on top of [genret_reference]; scripts/m2_genret.py
+                                  # valid --stage <name>. Results in WORKLOG.md
+a = [  # width; and a batch probe at width 64 with the reference size's examples seen, warm-up
+       # and evaluations (8.8-h: its settings carry on if its NDCG@10 is at least .0192)
+  {width = 128},
+  {width = 256},
+  {batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+]
+
 [genret]                          # tuned on validation (8.8-d); until frozen, the reference size
 levels = 3
 codebook = 144
