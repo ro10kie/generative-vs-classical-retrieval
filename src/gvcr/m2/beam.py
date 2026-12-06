@@ -1,0 +1,124 @@
+"""Beam search over semantic IDs, constrained by a trie of the catalogue, with a KV cache
+(docs/design.md, 8.8-e).
+
+The trie. The catalogue's items, sorted by their codes, give per code position l a table of the
+prefixes of length l that occur ("nodes") and, for each node and code, the node it leads to, or -1
+where no item continues that way. At the last position the "node" reached is the item itself.
+
+The search. Each case keeps `beams` partial codes. At position l every beam's next-code log-
+probabilities (a log-softmax over the whole vocabulary, as the model was trained) are added to the
+beam's score; codes the trie does not allow are set to -inf; the best `beams` of all extensions are
+kept. A case starts with one live beam, so no path is counted twice. After the last position each
+beam is an item of the catalogue, scored by the log-probability of its whole semantic ID; a beam
+whose score is -inf (fewer paths than beams) holds no item.
+
+The cache. The encoder runs once per case; its keys and values for cross-attention are computed
+once per case and shared by all its beams: at a step the beams are the queries of one attention
+over the case's encoder output. Each beam keeps its own self-attention keys and values, reordered
+with the beams. A step therefore costs one position per beam.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from gvcr.m2.genret import DEC_START, SemanticDecoder
+
+
+@dataclass(frozen=True)
+class Trie:
+    children: list[torch.Tensor]  # per position l: [nodes at l, size_l] -> node at l+1, or -1
+    item_of_leaf: torch.Tensor  # [leaves] -> item index
+
+    @classmethod
+    def build(cls, codes: np.ndarray, items: np.ndarray, sizes: tuple[int, ...]) -> Trie:
+        """codes [n_items, L] of every item; `items`: the indices of the catalogue's items."""
+        c = codes[items]
+        children = []
+        node = np.zeros(len(items), dtype=np.int64)  # every item starts at the root
+        for l, size in enumerate(sizes):
+            key = node * size + c[:, l]
+            uniq, nxt = np.unique(key, return_inverse=True)
+            table = np.full((int(node.max()) + 1, size), -1, dtype=np.int64)
+            table[uniq // size, uniq % size] = np.arange(len(uniq))
+            children.append(torch.from_numpy(table))
+            node = nxt
+        if len(np.unique(node)) != len(items):
+            raise ValueError("two items of the catalogue share a semantic ID")
+        leaf_item = np.empty(len(items), dtype=np.int64)
+        leaf_item[node] = items
+        return cls(children, torch.from_numpy(leaf_item))
+
+    def to(self, device) -> Trie:
+        return Trie([t.to(device) for t in self.children], self.item_of_leaf.to(device))
+
+
+def _layer_step(layer, x, mem_kv, mem_mask, cache):
+    """One decoder layer for one new position of every beam. x [b, B, w]; mem_kv: this layer's
+    cross-attention keys and values [b, h, T, d]; cache: (keys, values) [b*B, h, t, d] or None."""
+    b, beams, w = x.shape
+    h = layer.norm1(x).reshape(b * beams, 1, w)
+    k = layer.self_attn.split(layer.self_attn.k(h))
+    v = layer.self_attn.split(layer.self_attn.v(h))
+    if cache is not None:
+        k, v = torch.cat([cache[0], k], 2), torch.cat([cache[1], v], 2)
+    a = layer.self_attn(h, k, v)  # the newest position sees all of its beam's positions
+    x = x + layer.drop1(a.reshape(b, beams, w))
+    x = x + layer.drop2(layer.cross_attn(layer.norm2(x), *mem_kv, mask=mem_mask))
+    return x + layer.drop3(layer.ff(layer.norm3(x))), (k, v)
+
+
+@torch.no_grad()
+def beam_search(
+    model: SemanticDecoder,
+    codes: torch.Tensor,
+    n_items: torch.Tensor,
+    trie: Trie,
+    beams: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Items [b, beams] (-1 where a beam holds none) and their log-probabilities [b, beams], best
+    first, for histories `codes` [b, max_items, L] with `n_items` [b]."""
+    model.eval()
+    s = model.s
+    device = codes.device
+    b = len(codes)
+    ids, lev, keep = model.encoder_input(codes, n_items)
+    memory, mem_mask = model.encode(ids, lev, keep)
+    mem_kv = model.memory_kv(memory)
+    offsets = s.offsets
+    score = torch.full((b, beams), -torch.inf, device=device)
+    score[:, 0] = 0.0
+    node = torch.zeros((b, beams), dtype=torch.long, device=device)
+    token = torch.full((b, beams), DEC_START, dtype=torch.long, device=device)
+    caches = [None] * len(model.decoder)
+    rows = torch.arange(b, device=device)[:, None]
+    for l, size in enumerate(s.sizes):
+        x = model.embed_decoder(token.reshape(b * beams, 1), l).reshape(b, beams, -1)
+        for i, layer in enumerate(model.decoder):
+            x, caches[i] = _layer_step(layer, x, mem_kv[i], mem_mask, caches[i])
+        logp = F.log_softmax(model.head(model.dec_norm(x)), dim=-1)  # [b, B, vocab]
+        logp = logp[..., offsets[l] : offsets[l] + size]
+        child = trie.children[l][node.clamp_min(0)]  # [b, B, size]
+        allowed = (child >= 0) & (node >= 0)[..., None]
+        total = torch.where(allowed, score[..., None] + logp, -torch.inf).reshape(b, -1)
+        score, flat = total.topk(beams, dim=1)
+        parent, code = flat // size, flat % size
+        node = torch.where(torch.isfinite(score), child.reshape(b, -1)[rows, flat], -1)
+        token = code + offsets[l]
+        index = (rows * beams + parent).reshape(-1)
+        caches = [(k[index], v[index]) for k, v in caches]
+    item = torch.where(node >= 0, trie.item_of_leaf[node.clamp_min(0)], -1)
+    return item, score
+
+
+def as_scores(items: torch.Tensor, scores: torch.Tensor, n_items: int) -> torch.Tensor:
+    """The harness's form of the lists (8.3-f): each listed item's score, -inf elsewhere."""
+    out = torch.full((len(items), n_items), -torch.inf, device=items.device)
+    found = items >= 0
+    rows = torch.arange(len(items), device=items.device)[:, None].expand_as(items)
+    out[rows[found], items[found]] = scores[found]
+    return out
