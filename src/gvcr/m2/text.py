@@ -78,7 +78,13 @@ def embed_items(cfg: dict, device: str = "cpu", batch_size: int = 64) -> dict:
 
     paths = M2Paths.from_config(cfg)
     texts = item_texts(paths.meta_file, pl.read_parquet(paths.items))
-    model = SentenceTransformer(str(model_dir(paths.data, ENCODER)), device=device)
+    import torch
+
+    # float32 explicitly: the checkpoint's configuration names float16, which recent versions of
+    # transformers load as such; SpecGR's vectors were computed in float32.
+    model = SentenceTransformer(
+        str(model_dir(paths.data, ENCODER)), device=device, model_kwargs={"dtype": torch.float32}
+    )
     tokens = model.tokenizer(texts, add_special_tokens=True)["input_ids"]
     t0 = time.time()
     vectors = model.encode(
@@ -103,6 +109,7 @@ def embed_items(cfg: dict, device: str = "cpu", batch_size: int = 64) -> dict:
                           float(np.linalg.norm(vectors, axis=1).max())],
         "vectors_sha256_16": hashlib.sha256(vectors.tobytes()).hexdigest()[:16],
         "device": device,
+        "dtype": str(next(model.parameters()).dtype),
         "seconds": round(seconds, 1),
         **provenance(cfg, seed=None),
     }  # fmt: skip
