@@ -1,0 +1,50 @@
+"""The data record's cross-checks: histories against the official files, and the item order."""
+
+import polars as pl
+import pytest
+from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
+
+from gvcr.m2.data import M2Paths, convert
+from gvcr.m2.harness import load_dataset
+from gvcr.m2.prepare import history_check, item_order
+
+
+@pytest.fixture
+def paths(tmp_path):
+    write_split_files(tmp_path / "data", official_lines(synthetic_sequences()))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=3)
+    convert(cfg)
+    return cfg, M2Paths.from_config(cfg)
+
+
+def test_histories_match_the_official_column(paths):
+    cfg, p = paths
+    out = history_check(p, load_dataset(cfg, allow_heldout=True), 3)
+    for block in out.values():
+        assert block["cases"] == block["file_rows_with_history"] == block["matched"]
+        assert block["mismatches"] == 0
+    assert sum(b["cases"] for b in out.values()) > 0
+
+
+def test_a_wrong_item_mapping_is_caught(paths):
+    cfg, p = paths
+    items = pl.read_parquet(p.items)
+    asins = items["parent_asin"].to_list()
+    asins[0], asins[1] = asins[1], asins[0]  # two items' ids swapped in the item table
+    items.with_columns(pl.Series("parent_asin", asins)).write_parquet(p.items)
+    out = history_check(p, load_dataset(cfg, allow_heldout=True), 3)
+    assert sum(b["mismatches"] for b in out.values()) > 0
+
+
+def test_item_order_measures():
+    items = pl.DataFrame(
+        {
+            "item": [2, 0, 3, 1],  # a hash order
+            "parent_asin": ["A", "B", "C", "D"],  # string order follows first_ts
+            "first_ts": [1, 2, 3, 4],
+            "train_rows": [3, 2, 1, 0],
+        }
+    )
+    out = item_order(items)
+    assert out["spearman_first_ts_asin_order"] == pytest.approx(1.0)
+    assert out["share_without_training_row_first_half_of_asin_order"] == 0.0
