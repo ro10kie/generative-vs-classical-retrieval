@@ -3,7 +3,7 @@
     uv run python scripts/m2_prepare.py [--config configs/m2.toml] [--smoke] [--force]
 
 Needs scripts/m2_download.py first (the smoke stand-in needs the real processed tables). Writes
-<data_dir>/processed/<category>/ and <results_dir>/data/<category>.json. Same as
+<data_dir>/processed/<category>/ and <results_dir>/dataset/<category>.json. Same as
 notebooks/m2_01_data_and_cases.ipynb. Logic: gvcr.m2.prepare.
 """
 

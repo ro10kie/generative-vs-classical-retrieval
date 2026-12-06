@@ -4,7 +4,7 @@ Converts and checks the split files (gvcr.m2.data; for the smoke configuration, 
 stand-in, gvcr.m2.smoke), then counts without any prediction (docs/design.md, 8.3-i, step 1):
 the cases and their unseen share against SpecGR's Table A2 (8.3-b), the same-timestamp cases
 (8.3-g), the cases the history cap cuts, and the items with a title and a description (8.2).
-The counts go to <results_dir>/data/<category>.json.
+The counts go to <results_dir>/dataset/<category>.json.
 """
 
 from __future__ import annotations
@@ -67,5 +67,5 @@ def prepare(cfg: dict, force: bool = False) -> dict:
         "code_digest": code_digest("m2/data", "m2/harness", "m2/smoke", "m2/prepare"),
         **provenance(cfg, seed=None),
     }
-    write_result(paths.results / "data" / f"{paths.category}.json", record)
+    write_result(paths.results / "dataset" / f"{paths.category}.json", record)
     return record
