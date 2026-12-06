@@ -102,6 +102,11 @@ finalists = [  # the four best of stages b and c by validation NDCG@10, within .
   {lr = 0.0003, weight_decay = 1e-4, layers = 1},
   {lr = 0.0003, weight_decay = 1e-4},
 ]
+edge = [  # the finalists' best (lr 1e-3, weight decay 3e-4) had the largest learning rate and,
+          # at that rate, the largest weight decay tried: one step beyond each, seed 0
+  {weight_decay = 1e-3},
+  {lr = 0.003, weight_decay = 3e-4},
+]
 
 [sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
                                   # frozen, the same as [sasrec_reference]
