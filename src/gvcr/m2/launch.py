@@ -62,8 +62,16 @@ def run_valid(
             fn = train_sasrec.with_options(gpu=gpu or cfg[section]["gpu"])
             overrides = {"_git": state, **({section: variant} if variant else {})}
             calls.append((variant, seed, cfg, fn.spawn(config, overrides, section, seed)))
+        failed = []
         for variant, seed, cfg, call in calls:
-            out = wait_for(call)
+            try:
+                out = wait_for(call)
+            # A remote run can fail with any exception; one failure must not stop the others,
+            # which leaving the app would.
+            except Exception as e:  # noqa: BLE001
+                failed.append(f"{json.dumps(variant)} seed {seed}: {type(e).__name__}: {e}")
+                print(f"FAILED {failed[-1]}", flush=True)
+                continue
             path = write_sasrec_valid({**cfg, "_git": state}, section, seed, out)
             m = out["metrics"]["all"]
             print(
@@ -72,4 +80,6 @@ def run_valid(
                 flush=True,
             )
             paths.append(path)
+    if failed:
+        raise RuntimeError(f"{len(failed)} of {len(calls)} runs failed: {failed}")
     return paths

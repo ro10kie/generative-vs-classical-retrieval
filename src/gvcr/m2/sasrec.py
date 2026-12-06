@@ -185,7 +185,9 @@ def train(
     )
     state = {"epoch": 0, "best": -1.0, "best_epoch": 0, "bad": 0, "curve": [], "best_state": None}
     if checkpoint.exists():
-        saved = torch.load(checkpoint, map_location=device, weights_only=False)
+        # Loaded to the CPU: the random-number states must stay CPU byte tensors, and the
+        # weights and optimizer state are copied to the model's device by load_state_dict.
+        saved = load_checkpoint(checkpoint)
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         state = saved["state"]
@@ -193,6 +195,7 @@ def train(
         if device == "cuda" and saved.get("rng_cuda") is not None:
             torch.cuda.set_rng_state(saved["rng_cuda"])
         log(f"resumed after epoch {state['epoch']}")
+    resumed_after = state["epoch"]
     gen = torch.Generator(device="cpu")
     batch, n = int(c["batch_size"]), len(seq)
     t0 = time.time()
@@ -245,6 +248,7 @@ def train(
         "metrics": state["best_metrics"],
         "curve": state["curve"],
         "seconds_this_run": round(time.time() - t0, 1),
+        "resumed_after_epoch": resumed_after,  # 0: trained in one go
         "vocab_items": len(vocab),
     }
 
@@ -255,6 +259,10 @@ def load_best(
     """The best epoch's model from a finished run's checkpoint."""
     vocab = Vocab.from_training(tr)
     model = SASRec(len(vocab), int(ev["history_cap"]), c).to(device)
-    saved = torch.load(checkpoint, map_location=device, weights_only=False)
-    model.load_state_dict(saved["state"]["best_state"])
+    model.load_state_dict(load_checkpoint(checkpoint)["state"]["best_state"])
     return model.eval(), vocab
+
+
+def load_checkpoint(checkpoint: Path) -> dict:
+    """A checkpoint written by `train`, every tensor on the CPU."""
+    return torch.load(checkpoint, map_location="cpu", weights_only=False)

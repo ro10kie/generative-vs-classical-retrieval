@@ -168,3 +168,17 @@ def test_sasrec_ranks_a_case_with_nothing_to_read_by_popularity(data):
     expected = torch.from_numpy(pop.astype(np.float32))
     assert torch.equal(s[0], expected)  # nothing to read: the popularity list (8.4-a)
     assert not torch.equal(s[1], expected)  # one item to read: the model
+
+
+def test_a_checkpoint_loads_to_the_cpu_whatever_device_wrote_it(data, tmp_path):
+    ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
+    path = tmp_path / "one.pt"
+    pop = popularity(tr, 0, 1_000)
+    one = {**SMALL, "max_epochs": 1}
+    sasrec.train(one, cfg["eval"], tr, ds, cases(ds, "valid", CAP), 0, "cpu", path, pop, log=print)
+    saved = sasrec.load_checkpoint(path)
+    # What torch.set_rng_state needs, and what a GPU run's map_location="cuda" once broke.
+    assert saved["rng_cpu"].dtype == torch.uint8 and saved["rng_cpu"].device.type == "cpu"
+    torch.set_rng_state(saved["rng_cpu"])
+    out = sasrec.train(SMALL, cfg["eval"], tr, ds, cases(ds, "valid", CAP), 0, "cpu", path, pop)
+    assert out["resumed_after_epoch"] == 1 and out["epochs"] == 2
