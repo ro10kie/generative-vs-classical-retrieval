@@ -1,0 +1,29 @@
+"""Draw the figures for the README and the M1 write-up from the result files in results/m1/.
+
+    uv run python scripts/make_figures.py [--grid grid-1]
+
+Logic: gvcr.figures. Writes docs/figures/.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from gvcr.config import load_config
+from gvcr.figures import stream_latency_vs_delay
+from gvcr.paths import Paths
+from gvcr.report import m1_tables
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--grid", default="grid-1", help="the latency grid's label")
+parser.add_argument("--config", default="configs/m1.toml")
+args = parser.parse_args()
+
+cfg = load_config(args.config)
+latency = json.loads(
+    (Paths.from_config(cfg).results / "stream" / f"latency-{args.grid}.json").read_text()
+)
+if latency.get("dirty") or latency.get("smoke"):
+    raise SystemExit(f"latency-{args.grid}.json is from a dirty tree or a smoke run")
+delay = m1_tables(cfg)["m1-delay"]
+print(stream_latency_vs_delay(latency["rows"], delay, Path("docs/figures/m1-stream-latency.png")))

@@ -16,6 +16,7 @@ dependencies = [
     "lightgbm>=4.7.0",
     "torch>=2.15.0",
     "hnswlib>=0.8.0",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]
