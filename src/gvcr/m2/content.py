@@ -13,6 +13,8 @@ without a user's other targets that reached the batch only through that user's o
 and uniform negatives drawn from the items with a training row (8.3-c), a candidate equal to the
 example's own target masked. When the uniform draws would be at least as many as those items,
 every such item is taken once instead (a full softmax over them, 8.8-f), and no logQ is needed.
+The in-batch candidates then count each of their items a second time; the variant `in_batch =
+false` drops them and is plain cross-entropy over the items with a training row (8.8-f).
 
 Training follows gvcr.m2.sasrec: Adam, an evaluation on the validation cases after every pass,
 the pass with the best validation NDCG@10 kept, a stop after `patience` passes without a better
@@ -87,15 +89,23 @@ def loss(
 ) -> torch.Tensor:
     """Mean cross-entropy over a batch of examples. text [n_items, text_dim]; history [P, cap]
     item indices (padding: 0, masked by `lengths`); positives, users [P]; trained_items: the items
-    with a training row; log_p [n_items]: log of each item's share of the training targets."""
+    with a training row, ascending; log_p [n_items]: log of each item's share of the training
+    targets. With c["in_batch"] false, the full softmax alone: every item with a training row
+    once, the target among them, no in-batch candidates, no logQ and no own-user rule."""
     temp = float(c["temperature"])
     hist_vec = model.item_vectors(text[history])  # [P, cap, dim]
     q = model.queries(hist_vec, lengths)
+    n_uniform = int(c["n_uniform"])
+    if not c.get("in_batch", True):
+        if n_uniform < len(trained_items):
+            raise ValueError("in_batch = false is the full softmax: n_uniform must reach "
+                             f"the {len(trained_items)} items with a training row")  # fmt: skip
+        logits = q @ model.item_vectors(text[trained_items]).T / temp
+        return F.cross_entropy(logits, torch.searchsorted(trained_items, positives))
     candidates, target = torch.unique(positives, return_inverse=True)
     logits = q @ model.item_vectors(text[candidates]).T / temp
     logits = logits - (math.log(len(positives)) + log_p[candidates])[None, :]
     logits = logits.masked_fill(own_user_only(users, target, len(candidates)), float("-inf"))
-    n_uniform = int(c["n_uniform"])
     if n_uniform >= len(trained_items):
         uniform, correction = trained_items, 0.0  # every item with a training row, once
     else:

@@ -56,6 +56,30 @@ def test_the_full_softmax_branch_takes_every_trained_item_once(setup):
     assert torch.isfinite(full) and torch.isfinite(sampled) and full != sampled
 
 
+def test_without_in_batch_candidates_the_loss_is_cross_entropy_over_trained_items(setup):
+    _cfg, ds, text, _ = setup
+    tr = training(ds, 3)
+    torch.manual_seed(0)
+    model = content.ContentTwoTower(6, C)
+    ex = tr.examples
+    trained = torch.from_numpy(np.flatnonzero(np.bincount(tr.item, minlength=tr.n_items) > 0))
+    t = torch.from_numpy(text)
+    hist = torch.from_numpy(np.where(ex.history >= 0, ex.history, 0))
+    n = torch.from_numpy(ex.hist_len.astype(np.int64))
+    pos = torch.from_numpy(ex.target.astype(np.int64))
+    users = torch.from_numpy(ex.user.astype(np.int64))
+    got = content.loss(model, t, hist, n, pos, users, trained, torch.zeros(tr.n_items),
+                       dict(C, in_batch=False))  # fmt: skip
+    # By hand: each example's softmax over every trained item, its own target among them.
+    scores = model.queries(model.item_vectors(t[hist]), n) @ model.item_vectors(t[trained]).T
+    scores = scores / C["temperature"]
+    picked = torch.stack([scores[i, int((trained == pos[i]).nonzero())] for i in range(len(pos))])
+    assert torch.allclose(got, (torch.logsumexp(scores, 1) - picked).mean())
+    with pytest.raises(ValueError, match="full softmax"):  # a sampled softmax has no such variant
+        content.loss(model, t, hist, n, pos, users, trained, torch.zeros(tr.n_items),
+                     dict(C, in_batch=False, n_uniform=3))  # fmt: skip
+
+
 def test_training_resumes_exactly(setup):
     cfg, ds, text, tmp = setup
     tr, valid = training(ds, 3), cases(ds, "valid", 3)
