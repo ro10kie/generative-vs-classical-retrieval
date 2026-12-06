@@ -1,0 +1,66 @@
+"""Training of the semantic-ID decoder (docs/design.md, 8.8-d): it runs, selects on validation,
+and resumes exactly."""
+
+import numpy as np
+import pytest
+import torch
+from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
+
+from gvcr.m2.data import convert
+from gvcr.m2.genret_train import load_best, train
+from gvcr.m2.harness import cases, catalogue, load_dataset, training
+from gvcr.m2.tokenizer import semantic_ids
+
+C = {"levels": 2, "codebook": 3, "width": 16, "layers": 1, "heads": 2, "head_dim": 8, "ff": 32,
+     "dropout": 0.1, "lr": 0.01, "warmup": 2, "weight_decay": 0.0, "batch_size": 8,
+     "max_steps": 12, "eval_every": 4, "patience": 5, "beams": 5, "eval_chunk": 4}  # fmt: skip
+
+
+@pytest.fixture
+def setup(tmp_path):
+    write_split_files(tmp_path / "data", official_lines(synthetic_sequences()))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=3)
+    convert(cfg)
+    ds = load_dataset(cfg)
+    vectors = np.random.default_rng(0).standard_normal((ds.n_items, 4))
+    codes, _ = semantic_ids(vectors, ds.item_seen, catalogue(ds, "valid"), 2, 3, seed=0)
+    args = (C, cfg["eval"], codes, training(ds, 3).examples, ds, cases(ds, "valid", 3),
+            np.flatnonzero(catalogue(ds, "valid")), 0, "cpu")  # fmt: skip
+    return args, tmp_path
+
+
+class Preempted(Exception):
+    pass
+
+
+def test_training_selects_on_validation_and_resumes_exactly(setup):
+    args, tmp = setup
+    quiet = {"log": lambda _: None}
+    straight = train(*args, tmp / "a.pt", **quiet)
+    assert straight["steps"] == 12 and len(straight["curve"]) == 3
+    best = max(straight["curve"], key=lambda e: e["ndcg@1"])
+    assert straight["best_step"] == best["step"]
+
+    def stop_after_first(saved=[]):  # noqa: B006 (counts the checkpoints written)
+        saved.append(1)
+        if len(saved) == 1:
+            raise Preempted
+
+    with pytest.raises(Preempted):
+        train(*args, tmp / "b.pt", after_checkpoint=stop_after_first, **quiet)
+    resumed = train(*args, tmp / "b.pt", **quiet)
+    assert resumed["resumed_after_step"] == 4
+    a = torch.load(tmp / "a.pt", weights_only=False)["model"]
+    b = torch.load(tmp / "b.pt", weights_only=False)["model"]
+    assert all(torch.equal(a[k], b[k]) for k in a)
+    _, codes = load_best(tmp / "a.pt", "cpu")
+    assert np.array_equal(codes, args[2])
+
+
+def test_a_checkpoint_with_other_semantic_ids_is_refused(setup):
+    args, tmp = setup
+    train(*args, tmp / "c.pt", log=lambda _: None)
+    other = args[2].copy()
+    other[0, -1] = other[:, -1].max() + 1  # a new collision code: still unique, but different
+    with pytest.raises(RuntimeError, match="other semantic IDs"):
+        train(args[0], args[1], other, *args[3:], tmp / "c.pt", log=lambda _: None)
