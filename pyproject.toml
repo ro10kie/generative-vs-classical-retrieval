@@ -17,6 +17,7 @@ dependencies = [
     "torch>=2.15.0",
     "hnswlib>=0.8.0",
     "matplotlib>=3.11.2",
+    "sentence-transformers>=5.0",
 ]
 
 [dependency-groups]

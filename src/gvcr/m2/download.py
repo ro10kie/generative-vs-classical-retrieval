@@ -1,9 +1,11 @@
-"""Download the pinned Amazon Reviews 2023 files as plain files (docs/design.md, 8.2).
+"""Download pinned files from Hugging Face as plain files: the Amazon Reviews 2023 files
+(docs/design.md, 8.2) under <data_dir>/hf/, and the text encoder (8.8-a) under
+<data_dir>/models/<name>/.
 
-The files come from the Hugging Face repository at one fixed commit; the dataset's loading script
-is not used. Each file is checked against the size and SHA-256 that the repository's file listing
-gives for that commit (the Git LFS object id), so a file is either exactly the pinned one or it is
-not kept. Files are written under <data_dir>/hf/ with the repository's own paths.
+Every file comes from its repository at one fixed commit; the dataset's loading script is not
+used. Each file is checked against the size and hash that the repository's file listing gives for
+that commit (the Git LFS object id, a SHA-256, for large files; the git blob id, a SHA-1 of the
+file's git object, for small ones), so a file is either exactly the pinned one or it is not kept.
 """
 
 from __future__ import annotations
@@ -23,11 +25,16 @@ USER_AGENT = "gvcr-download/0.1"
 class PinnedFile:
     path: str  # path inside the Hugging Face repository
     size: int  # bytes
-    sha256: str  # Git LFS object id at REVISION
+    sha256: str | None  # Git LFS object id at the revision, for a file stored in LFS
+    git_oid: str | None = None  # git blob id, for a small file not stored in LFS
+    repo: str = REPO
+    revision: str = REVISION
+    repo_type: str = "datasets"  # or "models"
 
     @property
     def url(self) -> str:
-        return f"https://huggingface.co/datasets/{REPO}/resolve/{REVISION}/{self.path}"
+        kind = "datasets/" if self.repo_type == "datasets" else ""
+        return f"https://huggingface.co/{kind}{self.repo}/resolve/{self.revision}/{self.path}"
 
 
 _SPLIT = "benchmark/5core/timestamp_w_his"
@@ -60,6 +67,45 @@ PINNED: dict[str, dict[str, PinnedFile]] = {
 }
 
 
+ENCODER = "sentence-t5-base"
+_ST5 = {"repo": "sentence-transformers/sentence-t5-base", "repo_type": "models",
+        "revision": "fc5d4628481afbbaaacd7af6bb07cf9d3865f781"}  # fmt: skip
+
+# Read from https://huggingface.co/api/models/sentence-transformers/sentence-t5-base/tree/main at
+# that commit on 2026-12-06. Only what loading the model needs: the safetensors weights, the
+# tokenizer and the configuration; not the pickled weights, the scripts or the notebook.
+PINNED_MODELS: dict[str, list[PinnedFile]] = {
+    ENCODER: [
+        PinnedFile("model.safetensors", 219_268_776,
+                   "bb38b5739d7360837bd928e9483f975594cb849ccc22c03e089daf3f336e3adc", **_ST5),
+        PinnedFile("2_Dense/model.safetensors", 2_359_416,
+                   "0a6d7cd055587034fc62b37fb66ec1b525b5ff4ce6964c3aef9c4d3388fa7aaf", **_ST5),
+        PinnedFile("spiece.model", 791_656,
+                   "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86", **_ST5),
+        PinnedFile("tokenizer.json", 1_387_554, None,
+                   "e7a70b5d1de022d917e9b9fbe66f4cf3ce2348ee", **_ST5),
+        PinnedFile("tokenizer_config.json", 1_923, None,
+                   "2de6c1b26a1bce0469edb96d44e44dc4016c9882", **_ST5),
+        PinnedFile("special_tokens_map.json", 1_786, None,
+                   "881bdbffc06e471924ecea57f962bc5f8e2a9f21", **_ST5),
+        PinnedFile("config.json", 1_386, None, "13d54a79e334e758c9e707c755eb84ef34bb6b44", **_ST5),
+        PinnedFile("modules.json", 461, None, "678c8bb71e6e7258ef1338d8439a42c4f0a54ac4", **_ST5),
+        PinnedFile("sentence_bert_config.json", 53, None,
+                   "59d594003bf59880a884c574bf88ef7555bb0202", **_ST5),
+        PinnedFile("config_sentence_transformers.json", 122, None,
+                   "96cafb1a99306435fd68448f16fb5adf3ea49a6d", **_ST5),
+        PinnedFile("1_Pooling/config.json", 190, None,
+                   "4e09f293dfe90bba49f87cfe7996271f07be2666", **_ST5),
+        PinnedFile("2_Dense/config.json", 115, None,
+                   "145b627d7a75afe7a76d3e0153749b2f9db1859d", **_ST5),
+    ],
+}  # fmt: skip
+
+
+def model_dir(data_dir: Path, name: str) -> Path:
+    return Path(data_dir) / "models" / name
+
+
 def local_path(data_dir: Path, f: PinnedFile) -> Path:
     return Path(data_dir) / "hf" / f.path
 
@@ -72,14 +118,27 @@ def sha256_of(path: Path, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+def git_blob_oid(path: Path) -> str:
+    """The id git gives the file's content: SHA-1 of "blob <size>\\0" followed by the bytes."""
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def verify(path: Path, f: PinnedFile) -> None:
     """Raise unless `path` is exactly the pinned file."""
     size = path.stat().st_size
     if size != f.size:
         raise ValueError(f"{path}: {size:,} bytes, pinned {f.size:,}")
-    digest = sha256_of(path)
-    if digest != f.sha256:
-        raise ValueError(f"{path}: sha256 {digest}, pinned {f.sha256}")
+    if f.sha256 is not None:
+        digest = sha256_of(path)
+        if digest != f.sha256:
+            raise ValueError(f"{path}: sha256 {digest}, pinned {f.sha256}")
+    elif f.git_oid is not None:
+        oid = git_blob_oid(path)
+        if oid != f.git_oid:
+            raise ValueError(f"{path}: git blob id {oid}, pinned {f.git_oid}")
+    else:
+        raise ValueError(f"{f.path} is pinned without a hash")
 
 
 def fetch(f: PinnedFile, dst: Path) -> str:
@@ -100,6 +159,12 @@ def fetch(f: PinnedFile, dst: Path) -> str:
         raise
     part.rename(dst)
     return f"downloaded, verified: {dst} ({f.size:,} bytes)"
+
+
+def download_model(data_dir: Path, name: str) -> dict[str, str]:
+    """Fetch the pinned files of a model into <data_dir>/models/<name>/."""
+    root = model_dir(data_dir, name)
+    return {f.path: fetch(f, root / f.path) for f in PINNED_MODELS[name]}
 
 
 def download_category(data_dir: Path, category: str) -> dict[str, str]:
