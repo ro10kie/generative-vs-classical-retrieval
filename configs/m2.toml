@@ -84,6 +84,16 @@ b = [  # learning rate and weight decay (L2, as Adam applies it) at width 64, dr
   {lr = 0.0001, weight_decay = 1e-5},
   {lr = 0.0001, weight_decay = 1e-4},
 ]
+c = [  # around stage b's best (lr 3e-4, weight decay 1e-4, the largest tried): stronger weight
+       # decay, depth, dropout and width
+  {lr = 0.0003, weight_decay = 3e-4},
+  {lr = 0.0003, weight_decay = 1e-3},
+  {lr = 0.001, weight_decay = 3e-4},
+  {lr = 0.0003, weight_decay = 1e-4, layers = 1},
+  {lr = 0.0003, weight_decay = 1e-4, layers = 3},
+  {lr = 0.0003, weight_decay = 1e-4, dropout_hidden = 0.3, dropout_attn = 0.3},
+  {lr = 0.0003, weight_decay = 1e-4, hidden = 128, inner = 512},
+]
 
 [sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
                                   # frozen, the same as [sasrec_reference]
