@@ -65,3 +65,26 @@ def valid_table(results_dir: Path, rung: str, keys: tuple[str, ...] = ()) -> pl.
     if not rows:
         return pl.DataFrame()
     return pl.DataFrame(rows, strict=False).sort("ndcg@10", descending=True)
+
+
+def slices_table(record: dict | Path) -> pl.DataFrame:
+    """The error analysis of one run (8.3-e): Recall@50 and NDCG@10 by slice. `record` is a
+    result file, its path, or the dict that gvcr.m2.runs.sasrec_slices returns."""
+    if isinstance(record, Path | str):
+        record = json.loads(Path(record).read_text())
+    rows = []
+    for name, groups in record["slices"].items():
+        for label, m in groups.items():
+            rows.append(
+                {
+                    "slice": name,
+                    "group": label,
+                    "share": m["share"],
+                    "cases": m["cases"],
+                    "recall@10": m.get("recall@10"),
+                    "ndcg@10": m.get("ndcg@10"),
+                    "recall@50": m.get("recall@50"),
+                    "ndcg@50": m.get("ndcg@50"),
+                }
+            )
+    return pl.DataFrame(rows, strict=False)
