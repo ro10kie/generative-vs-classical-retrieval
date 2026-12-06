@@ -54,12 +54,19 @@ def valid_table(results_dir: Path, rung: str, keys: tuple[str, ...] = ()) -> pl.
             "recall@50": m["all"]["recall@50"],
             "ndcg@50": m["all"]["ndcg@50"],
             "recall@50_seen": m["seen"]["recall@50"],
+            "ndcg@50_seen": m["seen"]["ndcg@50"],
             "recall@50_unseen": m["unseen"]["recall@50"],
         }
         if "best_epoch" in r:
             row |= {
                 "best_epoch": r["best_epoch"],
                 "epochs": r["epochs"],
+                "seconds": r.get("seconds_this_run"),
+            }
+        if "best_step" in r:
+            row |= {
+                "best_step": r["best_step"],
+                "steps": r["steps"],
                 "seconds": r.get("seconds_this_run"),
             }
         rows.append(row)
@@ -88,6 +95,22 @@ def slices_table(record: dict | Path) -> pl.DataFrame:
                     "ndcg@50": m.get("ndcg@50"),
                 }
             )
+    return pl.DataFrame(rows, strict=False)
+
+
+def code_depth_table(record: dict | Path) -> pl.DataFrame:
+    """The generative retriever's error analysis (gvcr.m2.runs.genret_slices): per group of
+    cases, the shares by how many of the target's leading codes the list reaches, and by the
+    rank the model gives the target's first code before decoding."""
+    if isinstance(record, Path | str):
+        record = json.loads(Path(record).read_text())
+    rows = []
+    for name, prefix in (("code_depth", "depth "), ("first_code_rank", "rank ")):
+        for group, shares in record[name].items():
+            if group == "positions":
+                continue
+            rows.append({"table": name, "group": group, "cases": shares["cases"]}
+                        | {prefix + k: v for k, v in shares.items() if k != "cases"})  # fmt: skip
     return pl.DataFrame(rows, strict=False)
 
 
