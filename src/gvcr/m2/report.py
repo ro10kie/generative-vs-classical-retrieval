@@ -91,7 +91,6 @@ def slices_table(record: dict | Path) -> pl.DataFrame:
     return pl.DataFrame(rows, strict=False)
 
 
-METRICS = ("recall@10", "ndcg@10", "recall@50", "ndcg@50")
 GROUPS = ("all", "seen", "unseen")
 
 
@@ -104,11 +103,15 @@ def _fmt(values: list[float]) -> str:
 
 
 def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share: float) -> dict:
+    """Every metric over all cases; on seen and unseen cases, those at the largest K only, to
+    keep the table readable."""
     row = {"rung": rung, "configuration": label, "config": config, "seeds": len(per_seed)}
+    names = [k for k in per_seed[0]["all"] if k != "cases"]
+    top_k = max(int(k.split("@")[1]) for k in names)
     for group in GROUPS:
-        for name in METRICS:
-            if group != "all" and name.endswith("@10"):
-                continue  # seen and unseen: K = 50 only, to keep the table readable
+        for name in names:
+            if group != "all" and int(name.split("@")[1]) != top_k:
+                continue
             key = name if group == "all" else f"{name} {group}"
             row[key] = _fmt([m[group][name] for m in per_seed])
     row["unseen share"] = f"{unseen_share:.3f}"
@@ -153,13 +156,17 @@ def _random_row(random_line: dict, unseen_share: float) -> dict:
     return row
 
 
-def test_ladder(results_dir: Path) -> pl.DataFrame:
-    """Every standing test-period evaluation (results/m2/test/), with the random line."""
+def test_ladder(cfg: dict) -> pl.DataFrame:
+    """The configured category's standing test-period evaluations, as the held-out log lists
+    them (voided ones left out), with the random line."""
+    from gvcr.m2.heldout import standing_evaluations
+
     rows, line = [], None
-    for f in sorted((Path(results_dir) / "test").glob("*.json")):
-        r = json.loads(f.read_text())
-        if r.get("smoke"):
+    category = cfg["data"]["category"]
+    for entry in standing_evaluations(cfg):
+        if entry["category"] != category:
             continue
+        r = json.loads(Path(entry["result_file"]).read_text())
         per_seed = list(r["metrics_per_seed"].values())
         label = {"reference": "reference size", "final": "final"}[r["role"]]
         rows.append(
@@ -181,5 +188,5 @@ def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
     return {
         "m2-data": specgr_table(record),
         "m2-valid": valid_ladder(cfg),
-        "m2-test": test_ladder(results),
+        "m2-test": test_ladder(cfg),
     }

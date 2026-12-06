@@ -110,3 +110,16 @@ def test_count_reads_are_logged_and_refuse_nothing(cfg):
     (entry,) = read_log(cfg)
     assert entry["kind"] == "test_period_counts" and entry["category"] == "Video_Games"
     _run(cfg)  # a count read is not an evaluation
+
+
+def test_the_test_table_leaves_out_voided_and_other_categories(cfg):
+    from gvcr.m2.report import test_ladder
+
+    _run(cfg, rung="popularity")
+    _run(cfg, rung="covisit")
+    covisit = next(e for e in standing_evaluations(cfg) if e["rung"] == "covisit")["id"]
+    void_result(cfg, covisit, "a fault")
+    table = test_ladder(cfg)
+    assert table["rung"].to_list() == ["popularity", "random unseen items"]
+    home = {**cfg, "data": {"category": "Home_and_Kitchen"}}
+    assert test_ladder(home).is_empty()
