@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import numpy as np
+
 from gvcr.config import config_hash
 from gvcr.m2 import sasrec
 from gvcr.m2.baselines import (
@@ -38,14 +40,18 @@ def _eval_key(cfg: dict) -> dict:
 
 def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
     """A rung's configuration and its hash: the data, split and evaluation settings, and the
-    rung's own section(s). Co-visitation fills its lists by popularity, so it carries that too."""
+    rung's own section(s). Co-visitation and SASRec fall back on popularity (8.4-a), so they
+    carry its window too."""
     base = {"data": cfg["data"], "split": cfg["split"], "eval": _eval_key(cfg)}
     if rung == "popularity":
         own = {"popularity": {"days": cfg["popularity"]["days"]}}
     elif rung == "covisit":
         own = {"popularity": {"days": cfg["popularity"]["days"]}, "covisit": cfg["covisit"]}
     elif rung in SASREC_SECTIONS:
-        own = {"sasrec": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL}}
+        own = {  # a case with nothing to read is ranked by popularity (8.4-a)
+            "popularity": {"days": cfg["popularity"]["days"]},
+            "sasrec": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
+        }
     else:
         raise ValueError(f"unknown rung {rung!r}")
     config = copy.deepcopy({**base, **own})
@@ -86,9 +92,12 @@ def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -
     return write_result(Path(cfg["paths"]["results_dir"]) / "valid" / f"{name}.json", record)
 
 
+def _popularity(cfg: dict, tr) -> np.ndarray:
+    return popularity(tr, int(cfg["popularity"]["days"]), int(cfg["split"]["valid_start_ms"]))
+
+
 def _scorer(cfg: dict, rung: str, tr):
-    valid_start = int(cfg["split"]["valid_start_ms"])
-    pop = popularity(tr, int(cfg["popularity"]["days"]), valid_start)
+    pop = _popularity(cfg, tr)
     if rung == "popularity":
         return popularity_scorer(pop)
     c = cfg["covisit"]
@@ -142,6 +151,7 @@ def train_sasrec_valid(
         seed,
         device,
         Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        _popularity(cfg, tr),
         after_checkpoint,
     )
     return {"section": section, "checkpoint": checkpoint_name(cfg, section, seed), **out}
@@ -161,7 +171,8 @@ def sasrec_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
     model, vocab = sasrec.load_best(
         cfg[section], ev, tr, Path(checkpoint_dir) / checkpoint_name(cfg, section, seed), device
     )
-    out = evaluate(sasrec.scorer(model, vocab, ds.n_items, device), ds, cs, ks, chunk, device, True)
+    fn = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
+    out = evaluate(fn, ds, cs, ks, chunk, device, return_ranks=True)
     return {
         "metrics": {k: v for k, v in out.items() if k != "ranks"},
         "slices": error_slices(out["ranks"], ds, cs, ks),
@@ -202,7 +213,7 @@ def run_sasrec_test(
         for seed in [int(s) for s in cfg[section]["seeds"]]:
             path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
             model, vocab = sasrec.load_best(cfg[section], ev, tr, path, device)
-            fns[str(seed)] = sasrec.scorer(model, vocab, tr.n_items, device)
+            fns[str(seed)] = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
         config = configs[section][1]
         results.append(evaluate_test(cfg, "sasrec", ROLE[section], config, fns, True, device))
     return results

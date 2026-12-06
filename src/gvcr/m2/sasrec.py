@@ -9,8 +9,8 @@ item embeddings; weights drawn from N(0, 0.02). It differs in four ways:
 
 - the vocabulary is the items with a training row; the padding row is not among the logits;
 - the input is the harness's history (the last 20 items before the case, 8.3-b), from which
-  items without a training row are skipped after the cut (8.4); a case left with no item gets
-  the output for a single padding item;
+  items without a training row are skipped after the cut (8.4); a case left with no item is
+  ranked by the popularity rung's list (8.4-a, option b);
 - attention uses torch's scaled_dot_product_attention with a causal mask (histories are packed
   to the left, so no position attends to padding);
 - one example per training example, every epoch (RecBole's sequential loader does the same).
@@ -125,17 +125,23 @@ class SASRec(nn.Module):
         return h @ self.item.weight[1:].T
 
 
-def scorer(model: SASRec, vocab: Vocab, n_items: int, device: str) -> Callable:
-    """Scores over the item table for the harness: -inf for items without a training row."""
+def scorer(model: SASRec, vocab: Vocab, fallback: np.ndarray, device: str) -> Callable:
+    """Scores over the item table for the harness: -inf for items without a training row. A
+    case none of whose history items has a training row gets `fallback`, the popularity rung's
+    scores (8.4-a, option b)."""
     item_of = torch.from_numpy(vocab.item_of).to(device)
+    fallback_t = torch.from_numpy(fallback.astype(np.float32)).to(device)
 
     @torch.no_grad()
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         model.eval()
         seq, lengths = encode(history, hist_len, vocab)
-        h = model(torch.from_numpy(seq).to(device), torch.from_numpy(lengths).to(device))
-        out = torch.full((len(seq), n_items), -math.inf, device=device)
+        seq_t = torch.from_numpy(seq).to(device)
+        h = model(seq_t, torch.from_numpy(lengths).to(device))
+        out = torch.full((len(seq), len(fallback)), -math.inf, device=device)
         out[:, item_of] = model.logits(h)
+        empty = ~(seq_t > 0).any(1)
+        out[empty] = fallback_t
         return out
 
     return score
@@ -155,11 +161,13 @@ def train(
     seed: int,
     device: str,
     checkpoint: Path,
+    fallback: np.ndarray,
     after_checkpoint: Callable[[], None] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict:
     """Train one seed; returns the best epoch's validation metrics and the training curve. The
-    checkpoint file holds the latest epoch and the best weights; it is resumed if present."""
+    checkpoint file holds the latest epoch and the best weights; it is resumed if present.
+    `fallback`: the popularity scores for cases with nothing to read (see `scorer`)."""
     vocab = Vocab.from_training(tr)
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     select = ev["select"]
@@ -204,7 +212,7 @@ def train(
             total_t += loss.detach() * len(idx)  # summed on the device: no sync per step
         total = float(total_t)
         state["epoch"] += 1
-        metrics = evaluate(scorer(model, vocab, tr.n_items, device), ds, valid, ks, chunk, device)
+        metrics = evaluate(scorer(model, vocab, fallback, device), ds, valid, ks, chunk, device)
         value = metrics["all"][select]
         state["curve"].append({"epoch": state["epoch"], "loss": total / n, select: value})
         if value > state["best"]:

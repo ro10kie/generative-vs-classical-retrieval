@@ -134,12 +134,14 @@ def test_sasrec_output_ignores_what_follows_the_last_item():
 def test_sasrec_resumes_exactly(data, tmp_path):
     ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
     valid = cases(ds, "valid", CAP)
+    pop = popularity(tr, 0, 1_000)
+    quiet = {"log": lambda _: None}
     straight = tmp_path / "straight.pt"
-    sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", straight, log=lambda _: None)
+    sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", straight, pop, **quiet)
     resumed = tmp_path / "resumed.pt"
-    sasrec.train({**SMALL, "max_epochs": 1}, cfg["eval"], tr, ds, valid, 0, "cpu", resumed,
-                 log=lambda _: None)  # fmt: skip
-    out = sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", resumed, log=lambda _: None)
+    one = {**SMALL, "max_epochs": 1}
+    sasrec.train(one, cfg["eval"], tr, ds, valid, 0, "cpu", resumed, pop, **quiet)
+    out = sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", resumed, pop, **quiet)
     assert out["epochs"] == 2
     a = torch.load(straight, weights_only=False)["model"]
     b = torch.load(resumed, weights_only=False)["model"]
@@ -151,5 +153,18 @@ def test_sasrec_scores_unseen_items_minus_infinity(data):
     vocab = sasrec.Vocab.from_training(tr)
     model = sasrec.SASRec(len(vocab), CAP, SMALL)
     cs = cases(ds, "valid", CAP)
-    s = sasrec.scorer(model, vocab, ds.n_items, "cpu")(cs.history, cs.hist_len)
+    s = sasrec.scorer(model, vocab, popularity(tr, 0, 1_000), "cpu")(cs.history, cs.hist_len)
     assert torch.isinf(s[:, ~ds.item_seen]).all() and torch.isfinite(s[:, ds.item_seen]).all()
+
+
+def test_sasrec_ranks_a_case_with_nothing_to_read_by_popularity(data):
+    ds, tr = data["ds"], data["tr"]
+    vocab = sasrec.Vocab.from_training(tr)
+    model = sasrec.SASRec(len(vocab), CAP, SMALL)
+    pop = popularity(tr, 0, 1_000)
+    unseen, seen = np.flatnonzero(~ds.item_seen), np.flatnonzero(ds.item_seen)
+    history = np.array([[unseen[0], unseen[1], -1], [seen[0], unseen[0], -1]], np.int32)
+    s = sasrec.scorer(model, vocab, pop, "cpu")(history, np.array([2, 2], np.int32))
+    expected = torch.from_numpy(pop.astype(np.float32))
+    assert torch.equal(s[0], expected)  # nothing to read: the popularity list (8.4-a)
+    assert not torch.equal(s[1], expected)  # one item to read: the model
