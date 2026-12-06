@@ -291,11 +291,34 @@ Event-to-feature latency: from an event's scheduled send time to the store's ack
 the write that holds it, for the validation week's clicks sent at a constant rate. Every run
 restores the windows at the validation cut (job and store). `default`: Flink's and PyFlink's
 settings; `low`: Python bundles of 100 records or 5 ms, network buffers flushed every 5 ms,
-producer `linger.ms` 1. `last_write_after_send_s`: from the producer's last event to the job's
-last write; a job that keeps up writes within its latency.
+producer `linger.ms` 1. Percentiles are the upper edges of log-spaced histogram buckets (16 per
+doubling), at most about 4.4% above the value. `last_write_after_send_s`: from the producer's
+last event to the job's last write; a job that keeps up writes within its latency.
+`unread_at_*`: the Kafka records the job's source had not read at the end of the warm-up and at
+the producer's last event, sampled every 5 s from Flink's REST API (which refreshes every 10 s);
+not sampled in grid-1. grid-2 repeats the rates near saturation with a 120 s warm-up, to tell a
+slow start after the restore from a job that cannot keep up.
 
 <!-- results:m1-stream-latency:start -->
-*(no results yet)*
+| grid | commit | config | offered | rounds | warmup_s | p50_ms | p99_ms | p99.9_ms | achieved | last_write_after_send_s | unread_at_warmup_end | unread_at_send_end | kept_schedule |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| grid-1 | e960339 | default | 90 | 3 | 20 | 1923.1 (1763.5-2287.0) | 4016.5 (4016.5-4016.5) | 4194.3 | 90 | 3.43 (2.51-3.44) | - | - | yes |
+| grid-1 | e960339 | default | 1000 | 3 | 20 | 1923.1 (1763.5-2287.0) | 4016.5 (3527.0-4194.3) | 4194.3 | 1000 | 2.36 (2.12-3.42) | - | - | yes |
+| grid-1 | e960339 | default | 2000 | 3 | 20 | 1763.5 (1688.7-2388.2) | 3234.3 (3097.1-4016.5) | 4194.3 | 2000 | 2.76 (2.64-3.05) | - | - | yes |
+| grid-1 | e960339 | default | 3000 | 3 | 20 | 2287.0 (2097.2-2388.2) | 4194.3 (3527.0-4194.3) | 4194.3 | 3000 | 2.74 (2.37-3.73) | - | - | yes |
+| grid-1 | e960339 | default | 4000 | 3 | 20 | 2190.0 (2097.2-2287.0) | 4016.5 (3846.2-4016.5) | 4194.3 | 4000 | 3.66 (3.43-3.95) | - | - | yes |
+| grid-1 | e960339 | default | 6000 | 3 | 20 | 1763.5 (1763.5-1763.5) | 2965.8 (2965.8-3097.1) | 4016.5 | 6000 | 3.50 (3.46-3.84) | - | - | yes |
+| grid-1 | e960339 | default | 9000 | 3 | 20 | 1841.6 (1763.5-1923.1) | 7054.0 (6754.9-7366.3) | 8760.0 | 9000 | 6.00 (5.64-6.42) | - | - | yes |
+| grid-1 | e960339 | low | 90 | 3 | 20 | 12.6 (12.6-12.6) | 120.2 (77.9-155.9) | 370.7 | 90 | 0.01 (0.01-0.01) | - | - | yes |
+| grid-1 | e960339 | low | 1000 | 3 | 20 | 17.1 (17.1-17.9) | 68.4 (65.5-211.1) | 774.3 | 1000 | 0.02 (0.02-0.02) | - | - | yes |
+| grid-1 | e960339 | low | 2000 | 3 | 20 | 23.2 (23.2-23.2) | 211.1 (162.8-211.1) | 1763.5 | 2000 | 0.03 (0.02-0.03) | - | - | yes |
+| grid-1 | e960339 | low | 3000 | 3 | 20 | 35.7 (35.7-37.3) | 211.1 (136.9-273.8) | 2008.2 | 3000 | 0.04 (0.03-0.04) | - | - | yes |
+| grid-1 | e960339 | low | 4000 | 3 | 20 | 131.1 (120.2-136.9) | 710.0 (597.1-741.5) | 2008.2 | 4000 | 0.18 (0.16-0.18) | - | - | yes |
+| grid-1 | e960339 | low | 6000 | 3 | 20 | 13509.8 (12937.0-14107.9) | 23726.6 (22720.6-23726.6) | 25874.0 | 6000 | 13.33 (13.32-14.07) | - | - | yes |
+| grid-1 | e960339 | low | 9000 | 3 | 20 | 20834.9 (19951.6-20834.9) | 43514.7 (41669.8-43514.7) | 47453.1 | 9000 | 36.87 (36.72-36.98) | - | - | yes |
+| grid-2 | 8ef09fb | default | 9000 | 3 | 120 | 5208.7 (4987.9-5680.2) | 10878.7 (9552.9-10878.7) | 12388.5 | 9000 | 8.76 (7.68-9.06) | 0 (0-0) | 0 (0-0) | yes |
+| grid-2 | 8ef09fb | low | 4000 | 3 | 120 | 230.2 (211.1-230.2) | 844.4 (808.6-920.8) | 1247.0 | 4000 | 0.32 (0.32-0.37) | 0 (0-0) | 0 (0-0) | yes |
+| grid-2 | 8ef09fb | low | 6000 | 3 | 120 | 18295.7 (17520.0-18295.7) | 30769.5 (29465.0-38211.4) | 36591.4 | 6000 | 17.08 (16.75-17.82) | 0 (0-0) | 5442 (1566-12468) | yes |
 <!-- results:m1-stream-latency:end -->
 
 ## How results are verified

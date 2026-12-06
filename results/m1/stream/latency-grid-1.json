@@ -1,0 +1,2660 @@
+{
+  "kind": "stream_latency",
+  "commit": "dca6f3a",
+  "dirty": false,
+  "started_at": "2026-12-06T04:14:55+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m1.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "label": "grid-1",
+  "raw_sha256": "ad20e0a21e754c757be61bd284a2519849aea00d133301fd2bd297cb136eebf8",
+  "rule": {
+    "min_achieved": 0.99,
+    "max_late_p99_us": 1000
+  },
+  "rows": [
+    {
+      "config": "default",
+      "rate": 90,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 1923.0968632147626,
+        "min": 1763.4875990421579,
+        "max": 2286.9604725744107
+      },
+      "p99_ms": {
+        "median": 4016.4792706471503,
+        "min": 4016.4792706471503,
+        "max": 4016.4792706471503
+      },
+      "p999_ms": {
+        "median": 4194.304,
+        "min": 4194.304,
+        "max": 4194.304
+      },
+      "achieved_rate": {
+        "median": 90.00702697717757,
+        "min": 90.00698839974218,
+        "max": 90.00705398140204
+      },
+      "last_write_after_send_s": {
+        "median": 3.434001,
+        "min": 2.508795,
+        "max": 3.443355
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 234.75303506039583,
+      "measured_clicks": 29559,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 1000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 1923.0968632147626,
+        "min": 1763.4875990421579,
+        "max": 2286.9604725744107
+      },
+      "p99_ms": {
+        "median": 4016.4792706471503,
+        "min": 3526.9751980843157,
+        "max": 4194.304
+      },
+      "p999_ms": {
+        "median": 4194.304,
+        "min": 4016.4792706471503,
+        "max": 4194.304
+      },
+      "achieved_rate": {
+        "median": 1000.0066071865117,
+        "min": 1000.0054000291601,
+        "max": 1000.0066857589848
+      },
+      "last_write_after_send_s": {
+        "median": 2.358066,
+        "min": 2.122477,
+        "max": 3.417224
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 206.14276248950455,
+      "measured_clicks": 329340,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 2000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 1763.4875990421579,
+        "min": 1688.7215103140213,
+        "max": 2388.2128629572653
+      },
+      "p99_ms": {
+        "median": 3234.250516925914,
+        "min": 3097.128905609313,
+        "max": 4016.4792706471503
+      },
+      "p999_ms": {
+        "median": 4194.304,
+        "min": 4194.304,
+        "max": 4194.304
+      },
+      "achieved_rate": {
+        "median": 2000.0061285902084,
+        "min": 2000.0051285845798,
+        "max": 2000.0062285908264
+      },
+      "last_write_after_send_s": {
+        "median": 2.761569,
+        "min": 2.644548,
+        "max": 3.045579
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 128.0,
+      "measured_clicks": 658437,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 3000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 2286.9604725744107,
+        "min": 2097.152,
+        "max": 2388.2128629572653
+      },
+      "p99_ms": {
+        "median": 4194.304,
+        "min": 3526.9751980843157,
+        "max": 4194.304
+      },
+      "p999_ms": {
+        "median": 4194.304,
+        "min": 4194.304,
+        "max": 4380.001702730431
+      },
+      "achieved_rate": {
+        "median": 3000.005142865959,
+        "min": 3000.0045000067503,
+        "max": 3000.00540000972
+      },
+      "last_write_after_send_s": {
+        "median": 2.741624,
+        "min": 2.369226,
+        "max": 3.726454
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 158.95779994540595,
+      "measured_clicks": 988518,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 4000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 2190.0008513652156,
+        "min": 2097.152,
+        "max": 2286.9604725744107
+      },
+      "p99_ms": {
+        "median": 4016.4792706471503,
+        "min": 3846.193726429525,
+        "max": 4016.4792706471503
+      },
+      "p999_ms": {
+        "median": 4194.304,
+        "min": 4194.304,
+        "max": 4194.304
+      },
+      "achieved_rate": {
+        "median": 4000.004171432922,
+        "min": 4000.0037714321275,
+        "max": 4000.004771434263
+      },
+      "last_write_after_send_s": {
+        "median": 3.661484,
+        "min": 3.426773,
+        "max": 3.951053
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 145.76494524885652,
+      "measured_clicks": 1314759,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 6000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 1763.4875990421579,
+        "min": 1763.4875990421579,
+        "max": 1763.4875990421579
+      },
+      "p99_ms": {
+        "median": 2965.8208007578614,
+        "min": 2965.8208007578614,
+        "max": 3097.128905609313
+      },
+      "p999_ms": {
+        "median": 4016.4792706471503,
+        "min": 3846.193726429525,
+        "max": 5208.729188611062
+      },
+      "achieved_rate": {
+        "median": 5999.998757143114,
+        "min": 5999.997557143852,
+        "max": 6000.002742858397
+      },
+      "last_write_after_send_s": {
+        "median": 3.497778,
+        "min": 3.458858,
+        "max": 3.835937
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 181.01933598375618,
+      "measured_clicks": 1959279,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "default",
+      "rate": 9000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 1841.563865315593,
+        "min": 1763.4875990421579,
+        "max": 1923.0968632147626
+      },
+      "p99_ms": {
+        "median": 7053.950396168631,
+        "min": 6754.886041256085,
+        "max": 7366.255461262372
+      },
+      "p999_ms": {
+        "median": 8760.003405460862,
+        "min": 8032.958541294301,
+        "max": 8760.003405460862
+      },
+      "achieved_rate": {
+        "median": 9000.001992857584,
+        "min": 9000.001864286101,
+        "max": 9000.002185714817
+      },
+      "last_write_after_send_s": {
+        "median": 6.001711,
+        "min": 5.635316,
+        "max": 6.418239
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 215.2694823049509,
+      "measured_clicks": 2920149,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 90,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 12.633791081741851,
+        "min": 12.633791081741851,
+        "max": 12.633791081741851
+      },
+      "p99_ms": {
+        "median": 120.19355395092266,
+        "min": 77.93587748881832,
+        "max": 155.87175497763664
+      },
+      "p999_ms": {
+        "median": 370.7276000947327,
+        "min": 251.0299544154469,
+        "max": 1420.0398643848991
+      },
+      "achieved_rate": {
+        "median": 90.007070698311,
+        "min": 90.00706748352034,
+        "max": 90.00709063001828
+      },
+      "last_write_after_send_s": {
+        "median": 0.008661,
+        "min": 0.007701,
+        "max": 0.008718
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 173.34471000792226,
+      "measured_clicks": 29559,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 1000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 17.109381651290747,
+        "min": 17.109381651290747,
+        "max": 17.866878691987583
+      },
+      "p99_ms": {
+        "median": 68.43752660516299,
+        "min": 65.536,
+        "max": 211.09018878925266
+      },
+      "p999_ms": {
+        "median": 774.2822264023282,
+        "min": 220.43594988026973,
+        "max": 2190.0008513652156
+      },
+      "achieved_rate": {
+        "median": 1000.0062571820092,
+        "min": 1000.0062428961164,
+        "max": 1000.0065214711008
+      },
+      "last_write_after_send_s": {
+        "median": 0.019689,
+        "min": 0.017458,
+        "max": 0.022541
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 145.76494524885652,
+      "measured_clicks": 329340,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 2000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 23.170475005920792,
+        "min": 23.170475005920792,
+        "max": 23.170475005920792
+      },
+      "p99_ms": {
+        "median": 211.09018878925266,
+        "min": 162.7727871440957,
+        "max": 211.09018878925266
+      },
+      "p999_ms": {
+        "median": 1763.4875990421579,
+        "min": 1688.7215103140213,
+        "max": 2388.2128629572653
+      },
+      "achieved_rate": {
+        "median": 2000.005285728255,
+        "min": 2000.0050571556444,
+        "max": 2000.0054714435398
+      },
+      "last_write_after_send_s": {
+        "median": 0.026041,
+        "min": 0.022972,
+        "max": 0.026274
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 234.75303506039583,
+      "measured_clicks": 658437,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 3000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 35.73375738397517,
+        "min": 35.73375738397517,
+        "max": 37.31582598370727
+      },
+      "p99_ms": {
+        "median": 211.09018878925266,
+        "min": 136.87505321032597,
+        "max": 273.75010642065195
+      },
+      "p999_ms": {
+        "median": 2008.2396353235752,
+        "min": 1246.9740398210931,
+        "max": 2008.2396353235752
+      },
+      "achieved_rate": {
+        "median": 3000.0049928654526,
+        "min": 3000.0043714349413,
+        "max": 3000.005164294604
+      },
+      "last_write_after_send_s": {
+        "median": 0.036115,
+        "min": 0.033374,
+        "max": 0.044403
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 234.75303506039583,
+      "measured_clicks": 988518,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 4000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 131.072,
+        "min": 120.19355395092266,
+        "max": 136.87505321032597
+      },
+      "p99_ms": {
+        "median": 710.0199321924496,
+        "min": 597.0532157393163,
+        "max": 741.4552001894654
+      },
+      "p999_ms": {
+        "median": 2008.2396353235752,
+        "min": 1688.7215103140213,
+        "max": 2008.2396353235752
+      },
+      "achieved_rate": {
+        "median": 4000.0032857169845,
+        "min": 3999.9942857224487,
+        "max": 4000.004457147824
+      },
+      "last_write_after_send_s": {
+        "median": 0.176699,
+        "min": 0.159816,
+        "max": 0.177441
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 224.80027652778233,
+      "measured_clicks": 1314759,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 13509.77208251217,
+        "min": 12937.002067703655,
+        "max": 14107.900792337263
+      },
+      "p99_ms": {
+        "median": 23726.56640606289,
+        "min": 22720.637830158386,
+        "max": 23726.56640606289
+      },
+      "p999_ms": {
+        "median": 25874.00413540731,
+        "min": 25874.00413540731,
+        "max": 27019.54416502434
+      },
+      "achieved_rate": {
+        "median": 6000.003642859355,
+        "min": 6000.003171430249,
+        "max": 6000.004114288536
+      },
+      "last_write_after_send_s": {
+        "median": 13.333994,
+        "min": 13.320789,
+        "max": 14.065526
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 224.80027652778233,
+      "measured_clicks": 1959279,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    },
+    {
+      "config": "low",
+      "rate": 9000,
+      "rounds": 3,
+      "warmup_s": [
+        20.0
+      ],
+      "p50_ms": {
+        "median": 20834.91675444425,
+        "min": 19951.58463713749,
+        "max": 20834.91675444425
+      },
+      "p99_ms": {
+        "median": 43514.71465144759,
+        "min": 41669.8335088885,
+        "max": 43514.71465144759
+      },
+      "p999_ms": {
+        "median": 47453.13281212578,
+        "min": 45441.27566031677,
+        "max": 47453.13281212578
+      },
+      "achieved_rate": {
+        "median": 9000.005335717447,
+        "min": 9000.00128571447,
+        "max": 9000.00540000324
+      },
+      "last_write_after_send_s": {
+        "median": 36.868532,
+        "min": 36.721565,
+        "max": 36.98323
+      },
+      "pending_records": null,
+      "producer_late_p99_us_max": 206.14276248950455,
+      "measured_clicks": 2920149,
+      "negative_latencies": 0,
+      "all_rounds_kept_schedule": true
+    }
+  ],
+  "runs": [
+    {
+      "config": "default",
+      "rate": 90,
+      "round": 1,
+      "run": "grid-1-default-90-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-90-r1",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.98913,
+        "achieved_rate": 90.00698839974218,
+        "linger_ms": 5.0,
+        "start_us": 1796518190063643,
+        "late_us": {
+          "0.5": 76.10925536017415,
+          "0.99": 224.80027652778233,
+          "0.999": 362.03867196751236,
+          "1.0": 3298.2841998320728
+        }
+      },
+      "job": {
+        "run": "grid-1-default-90-r1",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796518190441441,
+        "last_write_us": 1796518333486774,
+        "latency_ms": {
+          "0.5": 2286.9604725744107,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.434001
+    },
+    {
+      "config": "default",
+      "rate": 1000,
+      "round": 1,
+      "run": "grid-1-default-1000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-1000-r1",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999064,
+        "achieved_rate": 1000.0066857589848,
+        "linger_ms": 5.0,
+        "start_us": 1796518445295781,
+        "late_us": {
+          "0.5": 43.336177501980565,
+          "0.99": 206.14276248950455,
+          "0.999": 394.80597130443283,
+          "1.0": 4096.0
+        }
+      },
+      "job": {
+        "run": "grid-1-default-1000-r1",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796518445881330,
+        "last_write_us": 1796518587417322,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 3526.9751980843157,
+          "0.999": 4016.4792706471503,
+          "max_bucket_edge": 4194.304
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.122477
+    },
+    {
+      "config": "default",
+      "rate": 2000,
+      "round": 1,
+      "run": "grid-1-default-2000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-2000-r1",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.999564,
+        "achieved_rate": 2000.0062285908264,
+        "linger_ms": 5.0,
+        "start_us": 1796518704293260,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 128.0,
+          "0.999": 635.8311997816238,
+          "1.0": 6316.895540870925
+        }
+      },
+      "job": {
+        "run": "grid-1-default-2000-r1",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796518705432967,
+        "last_write_us": 1796518847054393,
+        "latency_ms": {
+          "0.5": 1688.7215103140213,
+          "0.99": 3097.128905609313,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.761569
+    },
+    {
+      "config": "default",
+      "rate": 3000,
+      "round": 1,
+      "run": "grid-1-default-3000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-3000-r1",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.99976,
+        "achieved_rate": 3000.005142865959,
+        "linger_ms": 5.0,
+        "start_us": 1796518961134421,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 152.2185107203483,
+          "0.999": 1069.3363532056717,
+          "1.0": 7512.097121932667
+        }
+      },
+      "job": {
+        "run": "grid-1-default-3000-r1",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796518961329093,
+        "last_write_us": 1796519103503407,
+        "latency_ms": {
+          "0.5": 2286.9604725744107,
+          "0.99": 4194.304,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.369226
+    },
+    {
+      "config": "default",
+      "rate": 4000,
+      "round": 1,
+      "run": "grid-1-default-4000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-4000-r1",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 139.999868,
+        "achieved_rate": 4000.0037714321275,
+        "linger_ms": 5.0,
+        "start_us": 1796519221611262,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 145.76494524885652,
+          "0.999": 346.6894200158445,
+          "1.0": 5311.8548158505355
+        }
+      },
+      "job": {
+        "run": "grid-1-default-4000-r1",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796519222730011,
+        "last_write_us": 1796519365562183,
+        "latency_ms": {
+          "0.5": 2286.9604725744107,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.951053
+    },
+    {
+      "config": "default",
+      "rate": 6000,
+      "round": 1,
+      "run": "grid-1-default-6000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-6000-r1",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 140.000057,
+        "achieved_rate": 5999.997557143852,
+        "linger_ms": 5.0,
+        "start_us": 1796519479645938,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 181.01933598375618,
+          "0.999": 608.8740428813932,
+          "1.0": 3756.0485609663333
+        }
+      },
+      "job": {
+        "run": "grid-1-default-6000-r1",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796519479928836,
+        "last_write_us": 1796519623481932,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 2965.8208007578614,
+          "0.999": 4016.4792706471503,
+          "max_bucket_edge": 4987.8961592843725
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.835937
+    },
+    {
+      "config": "default",
+      "rate": 9000,
+      "round": 1,
+      "run": "grid-1-default-9000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-9000-r1",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.999969,
+        "achieved_rate": 9000.001992857584,
+        "linger_ms": 5.0,
+        "start_us": 1796519737846138,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 215.2694823049509,
+          "0.999": 1024.0,
+          "1.0": 11094.061440507025
+        }
+      },
+      "job": {
+        "run": "grid-1-default-9000-r1",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796519738740304,
+        "last_write_us": 1796519884264346,
+        "latency_ms": {
+          "0.5": 1923.0968632147626,
+          "0.99": 7366.255461262372,
+          "0.999": 8760.003405460862,
+          "max_bucket_edge": 10417.458377222125
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 6.418239
+    },
+    {
+      "config": "low",
+      "rate": 90,
+      "round": 1,
+      "run": "grid-1-low-90-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-90-r1",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.989002,
+        "achieved_rate": 90.007070698311,
+        "linger_ms": 1.0,
+        "start_us": 1796520001705625,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 107.63474115247546,
+          "0.999": 267.3340883014179,
+          "1.0": 1327.9637039626339
+        }
+      },
+      "job": {
+        "run": "grid-1-low-90-r1",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796520001823410,
+        "last_write_us": 1796520141702328,
+        "latency_ms": {
+          "0.5": 12.633791081741851,
+          "0.99": 77.93587748881832,
+          "0.999": 251.0299544154469,
+          "max_bucket_edge": 285.87005907180134
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.007701
+    },
+    {
+      "config": "low",
+      "rate": 1000,
+      "round": 1,
+      "run": "grid-1-low-1000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-1000-r1",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999087,
+        "achieved_rate": 1000.0065214711008,
+        "linger_ms": 1.0,
+        "start_us": 1796520255356795,
+        "late_us": {
+          "0.5": 33.41676103767724,
+          "0.99": 128.0,
+          "0.999": 378.06749336051183,
+          "1.0": 3158.4477704354626
+        }
+      },
+      "job": {
+        "run": "grid-1-low-1000-r1",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796520255528837,
+        "last_write_us": 1796520395375571,
+        "latency_ms": {
+          "0.5": 17.109381651290747,
+          "0.99": 68.43752660516299,
+          "0.999": 774.2822264023282,
+          "max_bucket_edge": 1143.4802362872053
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.019689
+    },
+    {
+      "config": "low",
+      "rate": 2000,
+      "round": 1,
+      "run": "grid-1-low-2000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-2000-r1",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.99963,
+        "achieved_rate": 2000.005285728255,
+        "linger_ms": 1.0,
+        "start_us": 1796520508972152,
+        "late_us": {
+          "0.5": 66.83352207535448,
+          "0.99": 234.75303506039583,
+          "0.999": 512.0,
+          "1.0": 4870.992343051145
+        }
+      },
+      "job": {
+        "run": "grid-1-low-2000-r1",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796520509171032,
+        "last_write_us": 1796520648998056,
+        "latency_ms": {
+          "0.5": 23.170475005920792,
+          "0.99": 211.09018878925266,
+          "0.999": 1763.4875990421579,
+          "max_bucket_edge": 2190.0008513652156
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.026274
+    },
+    {
+      "config": "low",
+      "rate": 3000,
+      "round": 1,
+      "run": "grid-1-low-3000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-3000-r1",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.999759,
+        "achieved_rate": 3000.005164294604,
+        "linger_ms": 1.0,
+        "start_us": 1796520767115635,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 224.80027652778233,
+          "0.999": 512.0,
+          "1.0": 3596.8044244445173
+        }
+      },
+      "job": {
+        "run": "grid-1-low-3000-r1",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796520767324510,
+        "last_write_us": 1796520907159797,
+        "latency_ms": {
+          "0.5": 37.31582598370727,
+          "0.99": 136.87505321032597,
+          "0.999": 1246.9740398210931,
+          "max_bucket_edge": 2388.2128629572653
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.044403
+    },
+    {
+      "config": "low",
+      "rate": 4000,
+      "round": 1,
+      "run": "grid-1-low-4000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-4000-r1",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 139.999844,
+        "achieved_rate": 4000.004457147824,
+        "linger_ms": 1.0,
+        "start_us": 1796521024298370,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 215.2694823049509,
+          "0.999": 583.0597809954261,
+          "1.0": 3756.0485609663333
+        }
+      },
+      "job": {
+        "run": "grid-1-low-4000-r1",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796521024490005,
+        "last_write_us": 1796521164474913,
+        "latency_ms": {
+          "0.5": 136.87505321032597,
+          "0.99": 710.0199321924496,
+          "0.999": 1688.7215103140213,
+          "max_bucket_edge": 2965.8208007578614
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.176699
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "round": 1,
+      "run": "grid-1-low-6000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-6000-r1",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 139.999926,
+        "achieved_rate": 6000.003171430249,
+        "linger_ms": 1.0,
+        "start_us": 1796521278651698,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 215.2694823049509,
+          "0.999": 756.1349867210237,
+          "1.0": 3596.8044244445173
+        }
+      },
+      "job": {
+        "run": "grid-1-low-6000-r1",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796521278854115,
+        "last_write_us": 1796521431972413,
+        "latency_ms": {
+          "0.5": 13509.77208251217,
+          "0.99": 23726.56640606289,
+          "0.999": 27019.54416502434,
+          "max_bucket_edge": 28215.801584674526
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 13.320789
+    },
+    {
+      "config": "low",
+      "rate": 9000,
+      "round": 1,
+      "run": "grid-1-low-9000-r1",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-9000-r1",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.999917,
+        "achieved_rate": 9000.005335717447,
+        "linger_ms": 1.0,
+        "start_us": 1796521539184451,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 206.14276248950455,
+          "0.999": 899.2011061111293,
+          "1.0": 5792.618751480198
+        }
+      },
+      "job": {
+        "run": "grid-1-low-9000-r1",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796521539443058,
+        "last_write_us": 1796521715905933,
+        "latency_ms": {
+          "0.5": 19951.58463713749,
+          "0.99": 43514.71465144759,
+          "0.999": 47453.13281212578,
+          "max_bucket_edge": 47453.13281212578
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 36.721565
+    },
+    {
+      "config": "low",
+      "rate": 90,
+      "round": 2,
+      "run": "grid-1-low-90-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-90-r2",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.988971,
+        "achieved_rate": 90.00709063001828,
+        "linger_ms": 1.0,
+        "start_us": 1796521808155914,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 86.67235500396113,
+          "0.999": 245.14643985883487,
+          "1.0": 1961.171518870679
+        }
+      },
+      "job": {
+        "run": "grid-1-low-90-r2",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796521808265320,
+        "last_write_us": 1796521948153603,
+        "latency_ms": {
+          "0.5": 12.633791081741851,
+          "0.99": 120.19355395092266,
+          "0.999": 1420.0398643848991,
+          "max_bucket_edge": 1688.7215103140213
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.008718
+    },
+    {
+      "config": "low",
+      "rate": 1000,
+      "round": 2,
+      "run": "grid-1-low-1000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-1000-r2",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999124,
+        "achieved_rate": 1000.0062571820092,
+        "linger_ms": 1.0,
+        "start_us": 1796522061718401,
+        "late_us": {
+          "0.5": 66.83352207535448,
+          "0.99": 145.76494524885652,
+          "0.999": 449.60055305556466,
+          "1.0": 3444.3117168792146
+        }
+      },
+      "job": {
+        "run": "grid-1-low-1000-r2",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796522061856113,
+        "last_write_us": 1796522201740066,
+        "latency_ms": {
+          "0.5": 17.866878691987583,
+          "0.99": 211.09018878925266,
+          "0.999": 2190.0008513652156,
+          "max_bucket_edge": 2840.0797287697983
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.022541
+    },
+    {
+      "config": "low",
+      "rate": 2000,
+      "round": 2,
+      "run": "grid-1-low-2000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-2000-r2",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.999617,
+        "achieved_rate": 2000.0054714435398,
+        "linger_ms": 1.0,
+        "start_us": 1796522315128683,
+        "late_us": {
+          "0.5": 66.83352207535448,
+          "0.99": 234.75303506039583,
+          "0.999": 534.6681766028358,
+          "1.0": 3756.0485609663333
+        }
+      },
+      "job": {
+        "run": "grid-1-low-2000-r2",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796522315283396,
+        "last_write_us": 1796522455154341,
+        "latency_ms": {
+          "0.5": 23.170475005920792,
+          "0.99": 162.7727871440957,
+          "0.999": 1688.7215103140213,
+          "max_bucket_edge": 2840.0797287697983
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.026041
+    },
+    {
+      "config": "low",
+      "rate": 3000,
+      "round": 2,
+      "run": "grid-1-low-3000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-3000-r2",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.999796,
+        "achieved_rate": 3000.0043714349413,
+        "linger_ms": 1.0,
+        "start_us": 1796522569670699,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 224.80027652778233,
+          "0.999": 558.3399591246119,
+          "1.0": 3158.4477704354626
+        }
+      },
+      "job": {
+        "run": "grid-1-low-3000-r2",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796522569846999,
+        "last_write_us": 1796522709703869,
+        "latency_ms": {
+          "0.5": 35.73375738397517,
+          "0.99": 211.09018878925266,
+          "0.999": 2008.2396353235752,
+          "max_bucket_edge": 3377.4430206280426
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.033374
+    },
+    {
+      "config": "low",
+      "rate": 4000,
+      "round": 2,
+      "run": "grid-1-low-4000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-4000-r2",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 139.999885,
+        "achieved_rate": 4000.0032857169845,
+        "linger_ms": 1.0,
+        "start_us": 1796522823358503,
+        "late_us": {
+          "0.5": 66.83352207535448,
+          "0.99": 215.2694823049509,
+          "0.999": 635.8311997816238,
+          "1.0": 3444.3117168792146
+        }
+      },
+      "job": {
+        "run": "grid-1-low-4000-r2",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796522823680919,
+        "last_write_us": 1796522963518204,
+        "latency_ms": {
+          "0.5": 131.072,
+          "0.99": 741.4552001894654,
+          "0.999": 2008.2396353235752,
+          "max_bucket_edge": 3526.9751980843157
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.159816
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "round": 2,
+      "run": "grid-1-low-6000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-6000-r2",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 139.999915,
+        "achieved_rate": 6000.003642859355,
+        "linger_ms": 1.0,
+        "start_us": 1796523079880199,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 224.80027652778233,
+          "0.999": 789.6119426088657,
+          "1.0": 5547.030720253512
+        }
+      },
+      "job": {
+        "run": "grid-1-low-6000-r2",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796523080064100,
+        "last_write_us": 1796523233945640,
+        "latency_ms": {
+          "0.5": 14107.900792337263,
+          "0.99": 23726.56640606289,
+          "0.999": 25874.00413540731,
+          "max_bucket_edge": 27019.54416502434
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 14.065526
+    },
+    {
+      "config": "low",
+      "rate": 9000,
+      "round": 2,
+      "run": "grid-1-low-9000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-9000-r2",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.999916,
+        "achieved_rate": 9000.00540000324,
+        "linger_ms": 1.0,
+        "start_us": 1796523343579393,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 206.14276248950455,
+          "0.999": 980.5857594353395,
+          "1.0": 6049.079893768189
+        }
+      },
+      "job": {
+        "run": "grid-1-low-9000-r2",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796523343794223,
+        "last_write_us": 1796523520447841,
+        "latency_ms": {
+          "0.5": 20834.91675444425,
+          "0.99": 43514.71465144759,
+          "0.999": 47453.13281212578,
+          "max_bucket_edge": 49554.062489749005
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 36.868532
+    },
+    {
+      "config": "default",
+      "rate": 90,
+      "round": 2,
+      "run": "grid-1-default-90-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-90-r2",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.989028,
+        "achieved_rate": 90.00705398140204,
+        "linger_ms": 5.0,
+        "start_us": 1796523614376035,
+        "late_us": {
+          "0.5": 72.88247262442826,
+          "0.99": 234.75303506039583,
+          "0.999": 331.99092599065847,
+          "1.0": 980.5857594353395
+        }
+      },
+      "job": {
+        "run": "grid-1-default-90-r2",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796523614821604,
+        "last_write_us": 1796523757808418,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4194.304
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.443355
+    },
+    {
+      "config": "default",
+      "rate": 1000,
+      "round": 2,
+      "run": "grid-1-default-1000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-1000-r2",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999075,
+        "achieved_rate": 1000.0066071865117,
+        "linger_ms": 5.0,
+        "start_us": 1796523871058847,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 158.95779994540595,
+          "0.999": 394.80597130443283,
+          "1.0": 5547.030720253512
+        }
+      },
+      "job": {
+        "run": "grid-1-default-1000-r2",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796523871332266,
+        "last_write_us": 1796524013415988,
+        "latency_ms": {
+          "0.5": 2286.9604725744107,
+          "0.99": 4194.304,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.358066
+    },
+    {
+      "config": "default",
+      "rate": 2000,
+      "round": 2,
+      "run": "grid-1-default-2000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-2000-r2",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.999641,
+        "achieved_rate": 2000.0051285845798,
+        "linger_ms": 5.0,
+        "start_us": 1796524130411228,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 112.40013826389117,
+          "0.999": 534.6681766028358,
+          "1.0": 3922.343037741358
+        }
+      },
+      "job": {
+        "run": "grid-1-default-2000-r2",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796524131175375,
+        "last_write_us": 1796524273055417,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 3234.250516925914,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.644548
+    },
+    {
+      "config": "default",
+      "rate": 3000,
+      "round": 2,
+      "run": "grid-1-default-3000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-3000-r2",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.999748,
+        "achieved_rate": 3000.00540000972,
+        "linger_ms": 5.0,
+        "start_us": 1796524387541115,
+        "late_us": {
+          "0.5": 56.20006913194558,
+          "0.99": 128.0,
+          "0.999": 1166.1195619908522,
+          "1.0": 3756.0485609663333
+        }
+      },
+      "job": {
+        "run": "grid-1-default-3000-r2",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796524388091607,
+        "last_write_us": 1796524530282487,
+        "latency_ms": {
+          "0.5": 2097.152,
+          "0.99": 3526.9751980843157,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4573.920945148821
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.741624
+    },
+    {
+      "config": "default",
+      "rate": 4000,
+      "round": 2,
+      "run": "grid-1-default-4000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-4000-r2",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 139.999854,
+        "achieved_rate": 4000.004171432922,
+        "linger_ms": 5.0,
+        "start_us": 1796524647606279,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 145.76494524885652,
+          "0.999": 331.99092599065847,
+          "1.0": 3922.343037741358
+        }
+      },
+      "job": {
+        "run": "grid-1-default-4000-r2",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796524648310798,
+        "last_write_us": 1796524791267617,
+        "latency_ms": {
+          "0.5": 2097.152,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.661484
+    },
+    {
+      "config": "default",
+      "rate": 6000,
+      "round": 2,
+      "run": "grid-1-default-6000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-6000-r2",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 139.999936,
+        "achieved_rate": 6000.002742858397,
+        "linger_ms": 5.0,
+        "start_us": 1796524905200367,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 181.01933598375618,
+          "0.999": 558.3399591246119,
+          "1.0": 4664.478247963409
+        }
+      },
+      "job": {
+        "run": "grid-1-default-6000-r2",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796524905941051,
+        "last_write_us": 1796525048659161,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 2965.8208007578614,
+          "0.999": 3846.193726429525,
+          "max_bucket_edge": 4573.920945148821
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.458858
+    },
+    {
+      "config": "default",
+      "rate": 9000,
+      "round": 2,
+      "run": "grid-1-default-9000-r2",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-9000-r2",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.999971,
+        "achieved_rate": 9000.001864286101,
+        "linger_ms": 5.0,
+        "start_us": 1796525162213373,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 215.2694823049509,
+          "0.999": 939.0121402415833,
+          "1.0": 6596.5683996641455
+        }
+      },
+      "job": {
+        "run": "grid-1-default-9000-r2",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796525163091488,
+        "last_write_us": 1796525308215055,
+        "latency_ms": {
+          "0.5": 1841.563865315593,
+          "0.99": 7053.950396168631,
+          "0.999": 8760.003405460862,
+          "max_bucket_edge": 9975.792318568745
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 6.001711
+    },
+    {
+      "config": "default",
+      "rate": 90,
+      "round": 3,
+      "run": "grid-1-default-90-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-90-r3",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.98907,
+        "achieved_rate": 90.00702697717757,
+        "linger_ms": 5.0,
+        "start_us": 1796525422153766,
+        "late_us": {
+          "0.5": 76.10925536017415,
+          "0.99": 224.80027652778233,
+          "0.999": 317.9155998908119,
+          "1.0": 2543.3247991264952
+        }
+      },
+      "job": {
+        "run": "grid-1-default-90-r3",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796525422657314,
+        "last_write_us": 1796525564651631,
+        "latency_ms": {
+          "0.5": 1923.0968632147626,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4194.304
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 2.508795
+    },
+    {
+      "config": "default",
+      "rate": 1000,
+      "round": 3,
+      "run": "grid-1-default-1000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-1000-r3",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999244,
+        "achieved_rate": 1000.0054000291601,
+        "linger_ms": 5.0,
+        "start_us": 1796525682131632,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 82.99773149766462,
+          "0.999": 245.14643985883487,
+          "1.0": 3298.2841998320728
+        }
+      },
+      "job": {
+        "run": "grid-1-default-1000-r3",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796525682418713,
+        "last_write_us": 1796525825548100,
+        "latency_ms": {
+          "0.5": 1923.0968632147626,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.417224
+    },
+    {
+      "config": "default",
+      "rate": 2000,
+      "round": 3,
+      "run": "grid-1-default-2000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-2000-r3",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.999571,
+        "achieved_rate": 2000.0061285902084,
+        "linger_ms": 5.0,
+        "start_us": 1796525941691739,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 107.63474115247546,
+          "0.999": 663.9818519813169,
+          "1.0": 5311.8548158505355
+        }
+      },
+      "job": {
+        "run": "grid-1-default-2000-r3",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796525941884328,
+        "last_write_us": 1796526084736889,
+        "latency_ms": {
+          "0.5": 2388.2128629572653,
+          "0.99": 4016.4792706471503,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.045579
+    },
+    {
+      "config": "default",
+      "rate": 3000,
+      "round": 3,
+      "run": "grid-1-default-3000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-3000-r3",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.99979,
+        "achieved_rate": 3000.0045000067503,
+        "linger_ms": 5.0,
+        "start_us": 1796526201865265,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 158.95779994540595,
+          "0.999": 1327.9637039626339,
+          "1.0": 3596.8044244445173
+        }
+      },
+      "job": {
+        "run": "grid-1-default-3000-r3",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796526202542617,
+        "last_write_us": 1796526345591509,
+        "latency_ms": {
+          "0.5": 2388.2128629572653,
+          "0.99": 4194.304,
+          "0.999": 4380.001702730431,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.726454
+    },
+    {
+      "config": "default",
+      "rate": 4000,
+      "round": 3,
+      "run": "grid-1-default-4000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-4000-r3",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 139.999833,
+        "achieved_rate": 4000.004771434263,
+        "linger_ms": 5.0,
+        "start_us": 1796526458238284,
+        "late_us": {
+          "0.5": 58.68825876509896,
+          "0.99": 133.66704415070896,
+          "0.999": 331.99092599065847,
+          "1.0": 4096.0
+        }
+      },
+      "job": {
+        "run": "grid-1-default-4000-r3",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796526458688313,
+        "last_write_us": 1796526601664890,
+        "latency_ms": {
+          "0.5": 2190.0008513652156,
+          "0.99": 3846.193726429525,
+          "0.999": 4194.304,
+          "max_bucket_edge": 4380.001702730431
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.426773
+    },
+    {
+      "config": "default",
+      "rate": 6000,
+      "round": 3,
+      "run": "grid-1-default-6000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-6000-r3",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 140.000029,
+        "achieved_rate": 5999.998757143114,
+        "linger_ms": 5.0,
+        "start_us": 1796526718331851,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 181.01933598375618,
+          "0.999": 608.8740428813932,
+          "1.0": 5547.030720253512
+        }
+      },
+      "job": {
+        "run": "grid-1-default-6000-r3",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796526718686610,
+        "last_write_us": 1796526861829658,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 3097.128905609313,
+          "0.999": 5208.729188611062,
+          "max_bucket_edge": 6468.501033851828
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 3.497778
+    },
+    {
+      "config": "default",
+      "rate": 9000,
+      "round": 3,
+      "run": "grid-1-default-9000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-default-9000-r3",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.999966,
+        "achieved_rate": 9000.002185714817,
+        "linger_ms": 5.0,
+        "start_us": 1796526978961494,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 215.2694823049509,
+          "0.999": 1024.0,
+          "1.0": 7193.608848889035
+        }
+      },
+      "job": {
+        "run": "grid-1-default-9000-r3",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796526979807580,
+        "last_write_us": 1796527124596776,
+        "latency_ms": {
+          "0.5": 1763.4875990421579,
+          "0.99": 6754.886041256085,
+          "0.999": 8032.958541294301,
+          "max_bucket_edge": 9552.851451829061
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 5.635316
+    },
+    {
+      "config": "low",
+      "rate": 90,
+      "round": 3,
+      "run": "grid-1-low-90-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-90-r3",
+        "events": 12600,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "warmup_s": 20.0,
+        "offered_rate": 90.0,
+        "seconds": 139.989007,
+        "achieved_rate": 90.00706748352034,
+        "linger_ms": 1.0,
+        "start_us": 1796527241408559,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 173.34471000792226,
+          "0.999": 291.52989049771304,
+          "1.0": 724.0773439350247
+        }
+      },
+      "job": {
+        "run": "grid-1-low-90-r3",
+        "writers": 8,
+        "clicks": 11472,
+        "measured_clicks": 9853,
+        "first_write_us": 1796527241526455,
+        "last_write_us": 1796527381406227,
+        "latency_ms": {
+          "0.5": 12.633791081741851,
+          "0.99": 155.87175497763664,
+          "0.999": 370.7276000947327,
+          "max_bucket_edge": 524.288
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.008661
+    },
+    {
+      "config": "low",
+      "rate": 1000,
+      "round": 3,
+      "run": "grid-1-low-1000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-1000-r3",
+        "events": 140000,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "warmup_s": 20.0,
+        "offered_rate": 1000.0,
+        "seconds": 139.999126,
+        "achieved_rate": 1000.0062428961164,
+        "linger_ms": 1.0,
+        "start_us": 1796527498521184,
+        "late_us": {
+          "0.5": 66.83352207535448,
+          "0.99": 145.76494524885652,
+          "0.999": 449.60055305556466,
+          "1.0": 3756.0485609663333
+        }
+      },
+      "job": {
+        "run": "grid-1-low-1000-r3",
+        "writers": 8,
+        "clicks": 127975,
+        "measured_clicks": 109780,
+        "first_write_us": 1796527498700055,
+        "last_write_us": 1796527638537768,
+        "latency_ms": {
+          "0.5": 17.109381651290747,
+          "0.99": 65.536,
+          "0.999": 220.43594988026973,
+          "max_bucket_edge": 311.7435099552733
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.017458
+    },
+    {
+      "config": "low",
+      "rate": 2000,
+      "round": 3,
+      "run": "grid-1-low-2000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-2000-r3",
+        "events": 280000,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "warmup_s": 20.0,
+        "offered_rate": 2000.0,
+        "seconds": 139.999646,
+        "achieved_rate": 2000.0050571556444,
+        "linger_ms": 1.0,
+        "start_us": 1796527756033246,
+        "late_us": {
+          "0.5": 76.10925536017415,
+          "0.99": 224.80027652778233,
+          "0.999": 449.60055305556466,
+          "1.0": 3158.4477704354626
+        }
+      },
+      "job": {
+        "run": "grid-1-low-2000-r3",
+        "writers": 8,
+        "clicks": 255952,
+        "measured_clicks": 219479,
+        "first_write_us": 1796527756210467,
+        "last_write_us": 1796527896055864,
+        "latency_ms": {
+          "0.5": 23.170475005920792,
+          "0.99": 211.09018878925266,
+          "0.999": 2388.2128629572653,
+          "max_bucket_edge": 2965.8208007578614
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.022972
+    },
+    {
+      "config": "low",
+      "rate": 3000,
+      "round": 3,
+      "run": "grid-1-low-3000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-3000-r3",
+        "events": 420000,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "warmup_s": 20.0,
+        "offered_rate": 3000.0,
+        "seconds": 139.999767,
+        "achieved_rate": 3000.0049928654526,
+        "linger_ms": 1.0,
+        "start_us": 1796528008972260,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 234.75303506039583,
+          "0.999": 534.6681766028358,
+          "1.0": 3596.8044244445173
+        }
+      },
+      "job": {
+        "run": "grid-1-low-3000-r3",
+        "writers": 8,
+        "clicks": 384330,
+        "measured_clicks": 329506,
+        "first_write_us": 1796528009152488,
+        "last_write_us": 1796528149008142,
+        "latency_ms": {
+          "0.5": 35.73375738397517,
+          "0.99": 273.75010642065195,
+          "0.999": 2008.2396353235752,
+          "max_bucket_edge": 3526.9751980843157
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.036115
+    },
+    {
+      "config": "low",
+      "rate": 4000,
+      "round": 3,
+      "run": "grid-1-low-4000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-4000-r3",
+        "events": 560000,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "warmup_s": 20.0,
+        "offered_rate": 4000.0,
+        "seconds": 140.0002,
+        "achieved_rate": 3999.9942857224487,
+        "linger_ms": 1.0,
+        "start_us": 1796528263986848,
+        "late_us": {
+          "0.5": 64.0,
+          "0.99": 224.80027652778233,
+          "0.999": 635.8311997816238,
+          "1.0": 3298.2841998320728
+        }
+      },
+      "job": {
+        "run": "grid-1-low-4000-r3",
+        "writers": 8,
+        "clicks": 511409,
+        "measured_clicks": 438253,
+        "first_write_us": 1796528264262590,
+        "last_write_us": 1796528404164489,
+        "latency_ms": {
+          "0.5": 120.19355395092266,
+          "0.99": 597.0532157393163,
+          "0.999": 2008.2396353235752,
+          "max_bucket_edge": 3097.128905609313
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 0.177441
+    },
+    {
+      "config": "low",
+      "rate": 6000,
+      "round": 3,
+      "run": "grid-1-low-6000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-6000-r3",
+        "events": 840000,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "warmup_s": 20.0,
+        "offered_rate": 6000.0,
+        "seconds": 139.999904,
+        "achieved_rate": 6000.004114288536,
+        "linger_ms": 1.0,
+        "start_us": 1796528520784237,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 224.80027652778233,
+          "0.999": 824.5710499580182,
+          "1.0": 3922.343037741358
+        }
+      },
+      "job": {
+        "run": "grid-1-low-6000-r3",
+        "writers": 8,
+        "clicks": 762770,
+        "measured_clicks": 653093,
+        "first_write_us": 1796528520973272,
+        "last_write_us": 1796528674118135,
+        "latency_ms": {
+          "0.5": 12937.002067703655,
+          "0.99": 22720.637830158386,
+          "0.999": 25874.00413540731,
+          "max_bucket_edge": 27019.54416502434
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 13.333994
+    },
+    {
+      "config": "low",
+      "rate": 9000,
+      "round": 3,
+      "run": "grid-1-low-9000-r3",
+      "duration_s": 120,
+      "warmup_s": 20,
+      "partitions": 8,
+      "execution_mode": "process",
+      "savepoint": "file:/savepoints/savepoint-1c138b-0509fb261bb0",
+      "store_snapshot": "cut-full-1.rdb",
+      "image": "sha256:aa819b6f06b5b65fa531b5495ebc4e073a33536f8f6b30aa7d0407f87695a5c8",
+      "commit": "e960339",
+      "producer": {
+        "file": "/data/stream/replay-from_cut.parquet",
+        "topic": "grid-1-low-9000-r3",
+        "events": 1260000,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "warmup_s": 20.0,
+        "offered_rate": 9000.0,
+        "seconds": 139.99998,
+        "achieved_rate": 9000.00128571447,
+        "linger_ms": 1.0,
+        "start_us": 1796528781067323,
+        "late_us": {
+          "0.5": 61.28660996470872,
+          "0.99": 206.14276248950455,
+          "0.999": 899.2011061111293,
+          "1.0": 6596.5683996641455
+        }
+      },
+      "job": {
+        "run": "grid-1-low-9000-r3",
+        "writers": 8,
+        "clicks": 1137870,
+        "measured_clicks": 973383,
+        "first_write_us": 1796528781249296,
+        "last_write_us": 1796528958050533,
+        "latency_ms": {
+          "0.5": 20834.91675444425,
+          "0.99": 41669.8335088885,
+          "0.999": 45441.27566031677,
+          "max_bucket_edge": 47453.13281212578
+        },
+        "negative": 0
+      },
+      "kept_schedule": true,
+      "last_write_after_send_s": 36.98323
+    }
+  ]
+}
