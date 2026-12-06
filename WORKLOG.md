@@ -2,6 +2,41 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-06 (milestone 2: the dataset's split, published numbers, evaluation protocol)
+
+**Tried.** Read how Amazon Reviews 2023's official 5-core timestamp split is made (the benchmark scripts of hyp1231/AmazonReviews2023 at `b18fdf5`, the dataset's site and its Hugging Face repository at `2b6d039`), the published results on that split and the code behind them (SpecGR, arXiv 2410.02939 v2, and Jamesding000/SpecGR at `f0ded88`), and other published comparisons of semantic-ID models with a tuned SASRec. Laid out and decided milestone 2's evaluation protocol and ladder (`docs/design.md`, section 8). No data was downloaded and no code written; every number below is from a source, none from this repository.
+
+**Found.**
+- The split. The 5-core filter runs per category over the whole period before the split; each interaction is then assigned by its own timestamp (cut-offs 1628643414042 and 1658002729837 ms); every validation and test row is a case of its own; a row's history spans all periods; interactions with the same timestamp keep raw-file order. Validation and test therefore hold items that never occur in training.
+- The dataset has no release number and no licence (the maintainers: "we are not in a position to assign a license to this dataset"). Its metadata is one crawl with a cut-off in September 2023.
+- SpecGR on this split, Video_Games (Tables 1, 2 and A2): 41.5K test cases, 60.3% of them with a target unseen in training. Recall@50 / NDCG@50 over all cases: SASRec .0477 / .0162, TIGER .0584 / .0193. TIGER's number comes entirely from the 39.7% of cases with a seen target (.1472 / .0486 there); with its prefix rule for unseen items it finds .0061 / .0011 of the unseen ones.
+- SpecGR's TIGER configuration is in its repository (sentence-t5-base; an RQ-VAE with 3 levels of 144 codes for Video_Games and a collision code; a T5 of 4 + 4 layers and width 64; 200,000 steps; 50 unconstrained beams). Its SASRec configuration is not (run in RecBole).
+- On Video_Games 2,636 of 25,612 items have no training row and draw 60.3% of the test cases, because the filter saw the whole period: every unseen item of the catalogue goes on to be interacted with. A list of 50 unseen items drawn at random would find 50 / 2,636 = .019 of the unseen test cases, above the published .0061 (TIGER with its prefix rule) and .0118 (UniSRec).
+- By the size of the split files, a test row holds about 9 history items on average on Video_Games and about 22 on Home_and_Kitchen (bytes per row; an estimate, not a count).
+- Tuned SASRec against TIGER on categories of this dataset, under other splits: SASRec++ is above TIGER on all ten categories of arXiv 2508.14910's Table 11 (up to Automotive, 267,275 items: Recall@10 3.53% against 1.13%), while arXiv 2610.32980's Table 3 has the two level on Beauty_and_Personal_Care (207,649 items; NDCG@10 .0110 against .0104). No result on the official split was found for Home_and_Kitchen (763.6K items).
+- Decoding cost in print: a 4.59M-parameter TIGER on one RTX A6000 at 50 beams runs at 320 samples/s end to end, 424 with a KV cache, and 808 for decoding alone (arXiv 2605.12617); on one H100 at 100 beams, 521 users/s against 65,922 users/s for SASRec's exact scoring of 207,649 items (arXiv 2610.32980).
+
+**Failed.**
+- A first reading of the literature had two errors, found by checking the summary against the papers: it took Table 3 of arXiv 2610.32980 to cover Books (495,063 items), where that paper has no SASRec, and it missed Table 11 of arXiv 2508.14910, which holds the numbers behind that paper's Figure 3.
+- The first draft of the protocol inferred from the average number of interactions per user (8.6 and 9.7) that a history cap of 20 cuts few cases. The file sizes say otherwise for Home_and_Kitchen: rows late in a long sequence are many.
+- The first draft put a test-period evaluation before tuning in one place and at the end of a checkpoint in another, and did not say which configuration a floor binds. 8.3-i now gives one order.
+- The first draft called results on unseen targets optimistic "for every rung alike". Only the rungs that can rank an unseen item gain, and the random line above shows by how much a rule that merely favours new items would.
+
+**Technical decisions** (`docs/design.md`, 8.3 and 8.4; the rejected options are there).
+- The official split files are the split; they are converted and checked, not derived again.
+- Cases are the validation and test rows with a non-empty history; a history is the last 20 items. The cap for Home_and_Kitchen is settled once the cut cases are counted.
+- Models are fitted on the training period only and tested without a refit; popularity and co-visitation count training rows only.
+- Validation cases rank the items first seen before the second cut-off; test cases rank every item.
+- A case is seen when its target has a training row. No rung may use whether an item is new, as a feature, a prior or a rule that reserves list positions; every table of unseen cases carries the random line.
+- Recall and NDCG at 10 and 50; selection on validation NDCG@10; history items are not removed from predictions.
+- Same-timestamp interactions keep the official order and are counted; above 1% of a category's cases, its final table is also reported without them.
+- The test period is evaluated for a reference-size configuration fixed in advance and for each rung's frozen final configuration, as a checkpoint's last step. A missed floor leads to a second evaluation only after a pipeline fault is found and fixed.
+- The ladder: popularity, co-visitation, SASRec with cross-entropy, a two-tower with a content tower, the semantic-ID generative retriever; no re-ranking rung.
+- Cost comparisons with the classical side are measured on the same hardware in the same campaign; milestone 1's recorded latency and throughput are not used for them.
+- The repository holds code and metrics only: no data files, item text, embeddings or semantic-ID tables.
+
+**Next.** Video_Games: the download and conversion of the split files, the checks of 8.3-a, the counts against SpecGR's Table A2, the evaluation harness, then popularity, co-visitation and SASRec.
+
 ## 2026-12-05 to 2026-12-06 (streaming path: measured runs)
 
 **Tried.** The streaming path's measured runs on one AWS EC2 m7i.2xlarge (8 vCPU Intel Xeon Platinum 8488C, 32 GiB, Ubuntu 24.04; Docker Compose; Flink image `aa819b6f06b5` from the `streaming/` of commit af55521): a parallelism pilot on the smoke sample; the full replay in two parts with parity dumps at the cut and at the end; the recovery test on the first week with the task manager killed; the service's store read on the end state; a scouting run and a latency grid in both configurations; a repeat of the rates near saturation with a longer warm-up and the source's Kafka lag sampled; one round each with the job's vertices sampled, to see where a backlog waits. Commands: `streaming/README.md`, "Measured runs".

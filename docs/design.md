@@ -8,8 +8,8 @@ At real e-commerce scale, what does semantic-ID generative retrieval gain and co
 
 The project has two milestones:
 
-- **M1 (this milestone):** a classical multi-stage pipeline on OTTO: a baseline ladder from popularity to a GBDT re-ranker, a two-tower retriever, a C++ online retrieval path, and a real-time session-feature path.
-- **M2 (later):** semantic-ID generative retrieval on Amazon Reviews 2023, compared against the classical ladder.
+- **M1 (sections 2 to 7):** a classical multi-stage pipeline on OTTO: a baseline ladder from popularity to a GBDT re-ranker, a two-tower retriever, a C++ online retrieval path, and a real-time session-feature path.
+- **M2 (section 8):** semantic-ID generative retrieval on Amazon Reviews 2023, compared against a classical ladder built on the same data.
 
 ## 2. Scope of M1
 
@@ -452,3 +452,256 @@ Tests (defaults): the window update, the replay order and the parity check as Py
 ## 7. Rejected alternatives
 
 *Pending. Each rejected option is recorded here with the reason.*
+
+## 8. Milestone 2: semantic-ID generative retrieval on Amazon Reviews 2023
+
+*Status: the options of 8.3 and 8.4 were decided on 2026-12-06, every recommendation as it stands below; the other options of each entry are the rejected ones. One point is left open on purpose: the history cap for Home_and_Kitchen (8.3-b). 8.7 lists the choices that are laid out later, each before the checkpoint that needs it.*
+
+Read for this section on 2026-12-06: the dataset's site (amazon-reviews-2023.github.io) and its Hugging Face repository `McAuley-Lab/Amazon-Reviews-2023` at commit `2b6d039`; `benchmark_scripts/kcore_filtering.py`, `benchmark_scripts/timestamp_split.py` and `seq_rec_results/dataset/process_amazon_2023.py` of hyp1231/AmazonReviews2023 at `b18fdf5` (MIT); the dataset paper (arXiv 2403.03952 v2); SpecGR (arXiv 2410.02939 v2) and `configs/`, `dataset/process_datasets.py`, `dataloader.py`, `evaluator.py`, `models/genrec/TIGER/tokenizer.py` and `SpecGR_Aux/train.py` of Jamesding000/SpecGR at `f0ded88` (no licence: read, not copied); `recbole/properties/` and `recbole/data/dataloader/general_dataloader.py` of RecBole 1.2.1; and the papers named where they are cited.
+
+### 8.1 Question and scope
+
+M2's part of the question: on one dataset and one protocol, what a semantic-ID generative retriever gains and costs against a tuned classical ladder: recall over all targets, recall on items unseen in training, and the cost of decoding against two-tower + ANN retrieval.
+
+M1's numbers do not carry over. OTTO has no item content, which semantic IDs are computed from, so M2 runs on another dataset and builds the classical rungs it compares with on that dataset (8.4). M1's recall is not compared with M2's, and neither are M1's latency and throughput (8.6).
+
+In scope:
+
+- Data conversion and an evaluation harness on the dataset's official split (8.2, 8.3).
+- The ladder (8.4) on Video_Games, then on Home_and_Kitchen with 3 seeds.
+- The generative retriever: a semantic tokenizer (residual k-means over item text embeddings), a Transformer decoder written in this repository, and trie-constrained beam search with a KV cache.
+- One profiled optimisation of decoding, and a latency and throughput comparison with two-tower + ANN retrieval (8.6).
+- Ablations: an RQ-VAE tokenizer; image embeddings on Video_Games.
+- An LLM arm on Video_Games: a small open LLM fine-tuned with LoRA to generate the same semantic IDs.
+
+Out of scope: re-ranking stages (GBDT or neural) on Amazon; a streaming path or a C++ service for the generative model; tokenizers trained jointly with the recommender; a second retriever added to the generative model for unseen items (dense drafting or re-ranking, as in LIGER and SpecGR); multi-GPU training; images beyond one ablation; the LLM arm beyond Video_Games; review text and ratings as model inputs; categories other than the three of 8.2.
+
+### 8.2 Data
+
+Amazon Reviews 2023 (McAuley Lab). The dataset has no release number: files are taken from the Hugging Face repository at commit `2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e` (2024-12-08), as plain files. The repository's loading script is not used: current versions of the `datasets` library refuse it, and it skips lines it cannot parse.
+
+The interactions are the official 5-core benchmark with the timestamp split (`benchmark/5core/timestamp_w_his/<category>.{train,valid,test}.csv`; columns `user_id`, `parent_asin`, `rating`, `timestamp`, `history`). How it was made, read from the two scripts:
+
+1. Per user, interactions are sorted by timestamp and only the first review of each item is kept, so a user-item pair occurs once.
+2. Users and items with fewer than 5 interactions are removed, again and again, until none is left. This runs per category over the whole period, before any split.
+3. Each interaction is assigned by its own timestamp `ts`: test if `ts >= 1658002729837`, otherwise valid if `ts >= 1628643414042`, otherwise train (2022-07-16 20:18:49 and 2021-08-11 00:56:54 UTC). The cut-offs are the same for every category.
+4. A row's `history` is the items of all the user's earlier interactions, of any period, oldest first. Interactions of one user with the same timestamp keep the order of the raw file: the sort is stable and its key is the timestamp alone.
+
+What follows from this:
+
+- A user can have rows in all three files, and every validation and test row is a case of its own: a user with three test-period interactions gives three test cases, the later ones with the earlier ones in their history.
+- The item set comes from all three periods. An item whose first interaction is after the first cut-off never occurs in training and is a target in validation or test.
+- There is no rating filter: every review counts as an interaction, whatever its rating.
+
+| Category | Role | Users | Items | Interactions | Train / valid / test rows | Benchmark files; metadata file |
+|---|---|---|---|---|---|---|
+| Video_Games | development | 94.8K | 25.6K | 814.6K | 736.8K / 34.5K / 43.2K | 0.11 GB; 0.44 GB |
+| Home_and_Kitchen | headline | 2.9M | 763.6K | 28.2M | 21.4M / 3.3M / 3.6M | 4.7 GB; 11.8 GB |
+| Electronics | fallback | 1.6M | 368.2K | 15.5M | 13.1M / 1.2M / 1.2M | 2.3 GB; 5.2 GB |
+
+Counts are the site's 5-core tables and file sizes the Hugging Face file listing (uncompressed); the data pipeline counts the rows again. Electronics is used only if compute or time is short; a user report of negative timestamps in it is unanswered (issue 29 of the scripts' repository), so its timestamps are checked first.
+
+Item content comes from the metadata files (`raw/meta_categories/meta_<category>.jsonl`, keyed by `parent_asin`). Only the title, features, description and categories are read, and the image URLs for the image ablation. The metadata is one crawl with a cut-off in September 2023 (dataset paper), not a record of what a product page said at the time of each case: an item's text is the same for every case and may be later than the case, and the dataset offers nothing earlier. The other fields are never model inputs. Some of them summarise behaviour up to the crawl (`average_rating`, `rating_number`, `bought_together`), and `price` and `details` are values of the crawl date. No source states how many items of a category have a title or a description; the pipeline counts it.
+
+Terms. The maintainers assign the data no licence ("we are not in a position to assign a license to this dataset", Hugging Face discussion 1, 2024-03-08; made available primarily for research), and the question whether derived files may be redistributed has no answer. This repository therefore holds code and metrics only: no data files, item text, item embeddings or semantic-ID tables.
+
+### 8.3 Evaluation protocol (decided 2026-12-06: every recommendation)
+
+Rules that apply throughout:
+
+1. Time-based split only; a prediction uses only data from before its time.
+2. Full-catalogue Recall@K and NDCG@K; no sampled negatives.
+3. One fixed ladder in one table (8.4).
+4. At least 3 random seeds for neural models; mean and spread reported.
+5. Results on targets unseen in training are reported separately from results on seen targets.
+6. The test period is never used for tuning (8.3-i).
+
+The published numbers this milestone is checked against (8.5) come from SpecGR's use of this split, so each entry says what SpecGR and the dataset authors' own code do. Of the two, only SpecGR uses these 5-core files: the dataset authors' sequential-recommendation experiments (their paper and `process_amazon_2023.py`) use the 0-core files of the same split, and drop targets and history items that have no metadata record.
+
+Terms used below. A *training row* is a row of the training file (736.8K on Video_Games). A *training example* is a training row with a non-empty history (645.3K). A row's *position* is the number of its user's earlier rows, which is the length of its `history`. An item's *first interaction* is its earliest row in the category's three files.
+
+**8.3-a Where the split comes from.**
+
+- **The official files are the split (recommended).** They are downloaded and converted to one table of interactions per category: user, item, timestamp, the interaction's position in its user's sequence, and its period. Nothing is derived again from raw reviews. A check that runs on every category asserts, for every row, that the user's earlier interactions in that table are exactly the row's `history` column, that the row's timestamp lies in its file's period, and that no user-item pair occurs twice; row counts are compared with the site's tables.
+- Deriving the split again from `5core/rating_only` with code of this repository, tested for exact agreement with the official files, as M1 did with the organizers' script (4.1-b). There the organizers published a script and no validation files; here the files exist, and a second implementation only adds a way to differ from them.
+- Deriving it from the raw reviews, with a de-duplication and a 5-core filter of this repository. Needed only for a different protocol.
+
+**8.3-b Evaluation cases and the history a model sees.**
+
+- **Cases: every validation and test row with a non-empty history (recommended).** A row with an empty history is its user's first interaction and gives a model nothing to condition on. The dataset authors' code and SpecGR drop these rows, from training too. On Video_Games this leaves 645.3K training examples, 33.1K validation cases and 41.5K test cases (SpecGR, Table A2), which checkpoint 1 must reproduce. A fitted model's examples are the training examples, with the same history as a case. Rejected: keeping the empty-history rows and predicting them from popularity (cases that no published number includes).
+- **History: the last 20 items before the case, oldest first, from any period (recommended).** SpecGR uses 20, after TIGER; the dataset authors' code uses 50. The cut is made first, on the official history; what a rung then does with a history item it has no parameters for is the rung's own matter (8.4). How many cases the cap cuts is counted per category and period. It is not negligible everywhere: by the size of the files, a test row holds about 9 history items on average on Video_Games but about 22 on Home_and_Kitchen, and a validation row about 9 and 14 (bytes per row, an estimate and not a count). The cap for Home_and_Kitchen is confirmed with the count in hand (8.7). Rejected for Video_Games: 50 (inputs up to 2.5 times as long for the generative model, and not the setting of the numbers in 8.5); a cap tuned per model (rungs would see different inputs).
+- The history holds whatever the user did before the case, including interactions of the validation period and earlier ones of the test period. The user's side is fresh at prediction time while the model is not (8.3-c). A history item that is unseen in training has no trained id embedding and no statistics; a model that reads item content can still use it.
+
+**8.3-c What a model is fitted on.**
+
+- **(a) The training period only, no refit (recommended).** Parameters are fitted on training rows; validation cases choose hyperparameters and stopping points; the chosen model is tested as it is. SpecGR and the dataset authors' code do this (both select on validation NDCG@10). The same holds for whatever is fitted on items: a tokenizer's codebooks, and any normalisation or projection of item embeddings, are fitted on the items that have a training row and then applied to all items, as SpecGR's tokenizer is. A model is then between 11 and about 25 months old when it is tested: the cut-offs are in August 2021 and July 2022, and the data ends in September 2023. That age is a property of the protocol. Without a refit, every item whose first interaction is after the first cut-off stays unseen, and 60.3% of Video_Games' test cases target such an item (8.5).
+- (b) Refit on training and validation rows with the frozen configuration before testing, as M1 did (4.3-b). Closer to a system that retrains: only items first seen in the test period would be unseen. The numbers of 8.5 would no longer apply, and every final model would be trained twice.
+- (c) Both: (a) for the comparison with published numbers and (b) as a second table. It would show how much of the unseen-target problem is the model's age, at about twice the training cost of checkpoint 3.
+
+**8.3-d The catalogue a model ranks.** A category's item set holds items of all three periods. Which of them are candidates:
+
+- (a) All items, for validation and test cases alike. The simplest, and what a full ranking over the dataset's item vocabulary does (the dataset authors' code builds the vocabulary from all three files). Validation cases are then ranked against items that first occur in the test period.
+- **(b) By period (recommended).** Validation cases rank the items whose first interaction is before the second cut-off; test cases rank every item. Model selection then never depends on which items appear in the test period. For test cases this is option (a). SpecGR numbers its items in this order (items with a training row, then items first seen in validation, then in test: `unseen_start_index` and `test_start_index` in its configurations; 22,976 and 24,070 of Video_Games' 25.6K items).
+- (c) By the time of each case: the items whose first interaction is not later than the case. An item's first review is not the date it went on sale; the rule would admit an unseen target exactly at the case that targets it while leaving out other new items that have no review yet; and it needs a candidate mask per case. Rejected.
+
+A rung that cannot score an item (an id-based model, for an item without training rows) ranks it below every item it can score.
+
+Under every option the catalogue holds only items that pass the 5-core filter over the whole period, so each unseen item in it goes on to collect at least five interactions. A real catalogue also holds new items that nobody buys, and they would compete with these. The unseen items are few and draw most of the late cases. On Video_Games 2,636 of 25,612 items have no training row (SpecGR's `unseen_start_index`, and the item count of arXiv 2605.12617, Table 10; the pipeline counts both again), and they are the targets of 60.3% of the test cases. A list of 50 unseen items drawn at random therefore finds 50 / 2,636 = .019 of the unseen test cases; on validation, where the candidates of option (b) hold 1,094 unseen items, it finds 50 / 1,094 = .046. Results on unseen cases are to that extent optimistic for the rungs that can rank an unseen item, and every table of unseen cases carries this random line for its category (Video_Games' test cases: Recall@10 .0038, Recall@50 .0190, NDCG@50 .0049).
+
+**8.3-e Seen and unseen targets.**
+
+- **A case is *seen* when its target item has at least one training row, and *unseen* otherwise (recommended).** This is SpecGR's "in-sample" and "unseen": an item counts as in-sample when it occurs in the training file, also in a row that is later dropped for its empty history. Every results table reports all cases, seen cases and unseen cases, with the share of each. Without a refit (8.3-c), an item first seen in the validation period is unseen at test time.
+- By the number of the target's training rows (0, 1 to 4, 5 to 19, 20 or more). Kept as an error analysis on validation before a configuration is frozen, together with the history's length and whether the history itself holds unseen items; not the split of the results tables.
+
+What a rung may do with the knowledge that an item is new is a second choice:
+
+- **No rung uses whether an item has training rows, its first-interaction time or its place in the item order: not as a feature, not as a prior, and not as a rule that reserves places in a list (recommended).** A rung reaches unseen items only through what it computes from their content. The reason is the catalogue (8.3-d): in it, "new" marks the items that are about to be popular, which no real catalogue tells. The one exception gains nothing: the rule of 8.3-d that an item a rung cannot score goes below those it can.
+- Allowing such a rule, tuned on validation. Two rows of the published table have one (8.5): TIGER's prefix rule caps the share of unseen items in a list at a value tuned per dataset, and SpecGR's drafting has a draft size, tuned on validation, that sets how many unseen items can enter. A system that knows its listing dates could do the same. Here it would be rewarded far beyond what it could earn on a real catalogue, and the comparison between rungs would turn on it.
+
+**8.3-f Metrics.** A case has one target. Recall@K is the share of cases whose target is in the top K. NDCG@K is the mean over cases of 1/log2(1 + rank), counted as 0 when the target is not in the top K. Equal scores are ordered by the item's index in the catalogue table, so a ranking is the same on every run. A list shorter than K, as a beam search can return, is scored as it is.
+
+- **K = 10 and 50 (recommended):** the values in SpecGR's tables and in the dataset authors' evaluation configuration (`topk: [10, 50]`). M1 used 20; nothing of M1 is compared with these numbers.
+- **Models are selected on validation NDCG@10 over all validation cases (recommended),** as in SpecGR (`val_metric: ndcg_10`) and the dataset authors' RecBole configuration. Rejected: validation Recall@50, the metric of the checkpoint floors (8.5), which the published numbers were not selected on.
+- **Predictions are scored as the model ranks them; history items are not removed (recommended).** A user-item pair occurs once, so a history item is never the target, and a rule could drop history items from every list. RecBole's full ranking for sequential models does not (its loader passes no history to mask), and neither does SpecGR's evaluator, so the published numbers are without such a rule. Rejected for the reported tables: removing history items for every rung, which would lift all rungs a little and move them away from the published numbers.
+
+**8.3-g Interactions with the same timestamp.** When a user has two interactions with one timestamp, the official order puts the first of them (in raw-file order) into the history of the second, although it did not happen before it.
+
+- **(a) Keep the official cases, and count (recommended).** The cases whose history holds an item with the case's own timestamp are counted per category and period and reported once. If they are more than 1% of a category's validation or test cases, that category's final table is also reported with those history items removed. The threshold is set here, before counting.
+- (b) Remove same-timestamp items from every history. Strict, but the cases then differ from the official files and from the published numbers.
+- (c) Drop the affected cases. Changes the test set.
+
+**8.3-h What popularity and co-visitation may count.**
+
+- **(a) Training rows only (recommended).** Both are computed once from all training rows, those with an empty history included, so every rung knows the data of the training period and nothing later (8.3-c). Neither can recommend an unseen item.
+- (b) Everything before each case's time. What a table refreshed every day would know; but these two rungs could then recommend new items while no fitted model is refreshed, and it needs statistics at every point in time for millions of cases.
+
+This entry follows 8.3-c: with a refit there, the statistics are refreshed at the same cut-off.
+
+**8.3-i Use of the test period.** The test period (rows from the second cut-off on) is never used for tuning, model selection or feature design. It is evaluated only:
+
+1. for a reference-size configuration fixed in advance, to read the pipeline against a published number (8.5): SASRec with RecBole's default sizes at checkpoint 1, and a generative model with the sizes of SpecGR's TIGER at checkpoint 2;
+2. for the final configuration of each rung, with all of its seeds together, after it is frozen on validation.
+
+Ablations, error analysis and every other comparison use validation only. Each evaluation is appended to `results/m2/heldout_log.jsonl` (date, commit, configuration, result); the command needs an explicit flag and, as M1's does (4.5), refuses to evaluate a configuration a second time unless its earlier result is marked void (below).
+
+The order within a checkpoint that has a floor (8.5):
+
+1. The cases and their unseen share are counted and compared with SpecGR's Table A2. No prediction is involved.
+2. The reference-size configuration is written down and committed before anything is evaluated on the test period.
+3. The rung is tuned on validation, its errors are analysed there, and its final configuration is frozen. As a rough check before the last step, its validation numbers on seen cases are set against the published test numbers on seen cases. Validation is nearer to the training period, so a clear shortfall is examined before the test period is touched. This is a rule of thumb, not a criterion: no validation numbers are published.
+4. As the last step, the reference-size configuration and the final configuration are evaluated on the test period, once each.
+
+The floor binds the rung's final configuration. The reference-size run binds nothing: it shows where an untuned configuration lands in this pipeline, which helps to read a final result that is far from the published number in either direction.
+
+When a final configuration misses its floor, the pipeline is examined with the checks of 8.3-a and on validation.
+
+- If a fault is found, it is fixed; the test-period results obtained before the fix stay in the log marked as void; the rungs it affects are selected again on validation and evaluated once more; the log names the fault.
+- If no fault is found, the miss is the result. It is reported with the reference-size run and the differences listed in 8.5, and the configuration is not tuned further against the test period: as in 4.5, a model changed after its test evaluation gets no second one.
+
+Home_and_Kitchen has no published number and so no floor; only evaluations of kind 2 are made there.
+
+**8.3-j Seeds, a development subsample, and noise.**
+
+- Three seeds for every neural rung; mean and standard deviation over seeds. What a seed covers for the generative rung (the tokenizer's k-means as well as the decoder, or the decoder alone) is decided with the tokenizer (8.7).
+- Home_and_Kitchen has 3.3M validation rows. Quick development runs may use a fixed tenth of its validation cases, chosen by a hash of the user id; numbers from it are never reported (as in 4.2-b). Video_Games' validation cases are always used whole.
+- Video_Games is small. With 41.5K test cases, a Recall@50 of 0.05 has a binomial standard error of about 0.001, 2% of its value, before allowing for the correlation between one user's cases and for the difference between seeds. Differences of a few percent between rungs on Video_Games are not findings, and the published numbers there come without a spread.
+
+### 8.4 The ladder (decided 2026-12-06)
+
+| Rung | Fitted on | An item is | Can it rank an unseen item? |
+|---|---|---|---|
+| Popularity | training rows | a count | no |
+| Co-visitation | training rows | pair counts | no |
+| SASRec, cross-entropy | training rows | an id embedding | no: the embedding of an item without training rows is never trained |
+| Two-tower with a content tower | training rows | a vector computed from its text | yes |
+| Semantic-ID generative retriever | training rows | a tuple of codes computed from its text | only where decoding reaches the codes of an unseen item (8.5) |
+
+There is no re-ranking rung. M1's GBDT re-ranker sits after retrieval, and M2 compares retrievers.
+
+The rungs of checkpoint 1, as defaults. They are tuned on validation, and any of them can change without touching the protocol:
+
+- **Popularity:** the most frequent items among the training rows of the last N days before the first cut-off; N is chosen on validation among 30, 90, 365 and the whole period.
+- **Co-visitation:** one matrix. For items i and j at most w positions apart in a user's training sequence, with j after i, the pair (i, j) gets a weight that falls with the distance. A case's score for j is the sum of the weights from its history items, the recent ones counting more. The window w, the two decays and the number of neighbours kept per item are chosen on validation. M1's three matrices (5.1: clicks, carts and orders within 24 hours or 14 days) are specific to OTTO's event types and session times and are not reused.
+- **SASRec:** a Transformer over the id embeddings of the history's items, trained on the training examples with cross-entropy over all items that have a training row. First with RecBole 1.2.1's default sizes (`SASRec.yaml`: 2 layers, 2 heads, hidden size 64, inner size 256, dropout 0.5) and Adam at 0.001, then tuned on validation over width, depth, dropout, learning rate and weight decay. Its loss at Home_and_Kitchen's size is a later choice (8.7).
+
+These three rungs have nothing for a history item without training rows and skip it, after the history is cut (8.3-b).
+
+### 8.5 Published numbers and how the planned methods differ
+
+SpecGR (arXiv 2410.02939 v2) evaluates on this split, on Video_Games, Office_Products and Cell_Phones_and_Accessories. Its Video_Games numbers on the test period, single numbers without a spread (Tables 1 and 2; "seen" is its "in-sample"):
+
+| Model | R@10 | N@10 | R@50 | N@50 | R@50, seen (39.7%) | N@50, seen | R@50, unseen (60.3%) | N@50, unseen |
+|---|---|---|---|---|---|---|---|---|
+| SASRec (ID) | .0186 | .0093 | .0477 | .0162 | not given | not given | not given | not given |
+| UniSRec | .0225 | .0115 | .0621 | .0200 | .1386 | .0461 | .0118 | .0029 |
+| Recformer | .0243 | .0111 | .0740 | .0218 | .1082 | .0333 | .0514 | .0142 |
+| TIGER | .0222 | .0114 | .0584 | .0193 | .1472 | .0486 | none | none |
+| TIGER with its prefix rule | .0226 | .0115 | .0611 | .0198 | .1447 | .0482 | .0061 | .0011 |
+| LIGER | .0139 | .0068 | .0635 | .0172 | .0438 | .0160 | .0765 | .0179 |
+| SpecGR with an auxiliary drafter | .0254 | .0128 | .0778 | .0239 | .1485 | .0457 | .0312 | .0096 |
+| A list of unseen items drawn at random (computed here, 8.3-d) | .0023 | .0010 | .0114 | .0030 | 0 | 0 | .0190 | .0049 |
+
+Its Table A2 for Video_Games: 25.6K items, 10.3% of them without a training row; 645.3K training examples, 33.1K validation cases (27.9% with an unseen target) and 41.5K test cases (60.3%). A tenth of the items draws three fifths of the test cases: the test period is mostly about products that appeared after the training cut-off.
+
+TIGER's number over all cases is its number on seen cases times their share (.1472 × 0.397 = .0584): it finds no unseen target. With TIGER's prefix rule it finds .0061 of them at K = 50. The rule appends unseen items whose first three codes match a generated candidate's, up to a share of the list that is tuned per dataset. On unseen cases TIGER with that rule and UniSRec are below the random line of the last row; Recformer, LIGER and SpecGR are above it.
+
+How SpecGR's numbers were made, from its repository, and from the paper where the repository does not say:
+
+- **Protocol.** Trained on training rows only; selected on validation NDCG@10; rows with an empty history dropped; histories cut to the last 20 items; K = 10 and 50; no history items removed. The paper names one seed (42), for the training of its own model, and does not say how many runs are behind a baseline's row.
+- **Item text.** Title, features, categories and description, cleaned to ASCII and encoded with sentence-t5-base (768 dimensions).
+- **Tokenizer.** An RQ-VAE with 3 levels of 256 codes (144 for Video_Games) and an encoder of 2048, 1024, 512, 256 and 128 units, trained on the items with a training row for 10,000 epochs (Adagrad at 0.001, β = 0.25), then applied to all items. A fourth code numbers the items that share the first three, in item order; items are ordered by first interaction, so unseen items get the higher numbers.
+- **TIGER.** A T5 encoder-decoder from a library: 4 + 4 layers, 4 heads, width 64 for Video_Games (128 for the other two categories), feed-forward 1,024, dropout 0.1. One input-output pair per training example: the codes of up to 20 history items in, the target's 4 codes out. AdamW at 0.001 with a cosine schedule, 10,000 warm-up steps, weight decay 0.05, 200,000 steps of 256 examples, about 79 passes over the 645.3K examples. These are the values of `configs/base.yaml` and `configs/Video_Games.yaml`; that this file produced the published Video_Games row is an inference. The paper's Table 2 gives TIGER 13.26M parameters, and a model of these sizes has about 1.9M, so that count at least belongs to a larger configuration.
+- **Decoding.** Beam search with 50 beams, not constrained to valid codes; a beam that is no item's code is a miss.
+- **SASRec.** Run in RecBole with, in the paper's words, thorough hyperparameter tuning; its configuration is not in the repository.
+- **UniSRec.** By the paper, run in RecBole like the other baselines, with a configuration that is not published. The repository holds a UniSRec of its own, the drafter of SpecGR's auxiliary variant (`configs/base.yaml`: cross-entropy over the candidate items, 2 layers, hidden size 300 over the frozen text embeddings); in that script the test candidates are the items first seen before the test period, which puts targets first seen in the test period out of reach.
+
+How the planned rungs differ from those:
+
+| | SpecGR | Planned here |
+|---|---|---|
+| SASRec | RecBole, configuration unknown | written in this repository; default sizes, then tuned on validation; unseen items ranked last |
+| Generative retriever: text encoder | sentence-t5-base | a choice of checkpoint 2 (8.7) |
+| Tokenizer | RQ-VAE, 3 levels of 256 (144) codes and a collision code | residual k-means; sizes and collision handling are choices of checkpoint 2; an RQ-VAE is checkpoint 4's ablation |
+| Model | a library's T5 encoder-decoder, 4 + 4 layers, width 64 | a Transformer written in this repository; architecture and size are choices of checkpoint 2 |
+| Decoding | 50 beams, unconstrained | beam search constrained by a trie to the catalogue of 8.3-d, with a KV cache |
+| Runs behind a number | not stated | 3 seeds, mean and spread |
+| Two-tower with a content tower (nearest published model: UniSRec) | a SASRec-style encoder over frozen text embeddings, cross-entropy over the candidate items | M1's two-tower objective (6.1, 6.2) with an item tower over text embeddings; laid out at checkpoint 2 |
+
+The two checkpoint floors compare like with like and are floors, not bands. Each binds its rung's final configuration (8.3-i):
+
+- **Checkpoint 1.** After the test cases match Table A2, SASRec's Recall@50 and NDCG@50 over all test cases are no more than 10% below .0477 and .0162, that is at least .0429 and .0146. The published configuration is unknown and cannot be reproduced, so meeting the floor says that this pipeline reaches the published level, not that a method was reproduced, and the tuned rung may land above it. The reference-size run is SASRec with RecBole's default sizes.
+- **Checkpoint 2.** On seen test cases, the generative retriever's Recall@50 and NDCG@50 are no more than 10% below TIGER's .1472 and .0486, that is at least .1325 and .0437. Seen cases, because the published TIGER finds nothing else; a model with constrained decoding may also find unseen targets, which would lift its number over all cases above .0584 for a reason that is not a fault. The reference-size run has the sizes of SpecGR's TIGER (sentence-t5-base, three codes of 144 and a collision code, width 64, 50 beams) with this repository's tokenizer, decoder and constrained decoding, so it is not a reproduction of SpecGR's run either.
+
+A result more than 10% above a published number is reported together with the differences in the table above that could explain it.
+
+Expectations. Each is a guess, with its evidence, and none has been tested here:
+
+- Tuned SASRec on seen cases: a Recall@50 between .12 and .15. The published .0477 over all cases is .120 on seen cases if it finds no unseen target (.0477 / 0.397), and an id model cannot find one; TIGER and UniSRec reach .147 and .139 there; on other Amazon data a tuned SASRec is level with TIGER or well above it (below).
+- The generative retriever on unseen cases: below the random line of .019, from constrained decoding alone. TIGER with its prefix rule finds .0061 of them, and SpecGR's own finding is that a generative model mostly produces the items it was trained on. A trie that holds the unseen items' codes makes them reachable, but nothing in training raises their probability.
+- The content two-tower on unseen cases: above the generative retriever. Of the two text-based dense models in the table, one finds .0118 of them and the other .0514; only the second is above the random line.
+
+Other published points, as context and not as targets:
+
+- No result on this split was found for Home_and_Kitchen (763.6K items). It is 2.9 times the largest Amazon catalogue found with TIGER next to a tuned SASRec (267,275 items, below), and 1.5 times the largest found with a TIGER-style model at all (495,063 items: arXiv 2610.32980 runs its own decoder-only models on Books of this dataset, with no SASRec next to them).
+- Tuned SASRec against TIGER on categories of this dataset, under other splits:
+  - arXiv 2508.14910, Table 11: ten categories of 77,551 to 267,275 items, 5-core, leave-last-out. Its SASRec++ is above TIGER on all ten in Recall@10, for example 3.53% against 1.13% on Automotive, the largest, and 3.84% against 1.63% on Beauty_and_Personal_Care. For its large datasets SASRec++ is trained with a sampled loss.
+  - arXiv 2610.32980, Table 3: Beauty_and_Personal_Care (207,649 items), a global temporal split with each user's last interaction of a period as the target and the training catalogue as candidates, 3 seeds. TIGER and a SASRec trained with full cross-entropy are level: NDCG@10 .0110 against .0104, Recall@100 .0804 against .0787.
+  - The two disagree on the same category. Which model is ahead there depends on the split and on how each was tuned.
+- On Amazon 2014 Beauty, a SASRec trained with cross-entropy over the full catalogue reaches a Recall@10 of .0875 to .0937 in the released pipelines of six semantic-ID papers, against .0648 for TIGER's own number (arXiv 2611.40864, Table 1). arXiv 2508.14910 (Table 2) has 5.48% with binary cross-entropy and 8.70% with full cross-entropy on the same data.
+
+### 8.6 Cost comparisons
+
+One rule, fixed: latency, throughput and cost per request of the generative retriever and of the classical side are measured on the same hardware in the same campaign. M1's recorded numbers (OTTO's two-tower in a C++ service on a c7i.2xlarge, 6.4; the stream on an m7i.2xlarge, 6.5) are not the classical side of any M2 comparison: another dataset, catalogue, model and machine.
+
+Checkpoint 4 measures decoding before and after its profiled optimisation (KV cache, batched beams), with identical outputs, and decoding against two-tower + ANN retrieval for the same cases. Cost per request is computed from the measured throughput and the hourly price of the hardware, with the price and the date it was read. The hardware, the batch sizes, whether the classical side is an ANN index on the CPU, exact scoring on the GPU, or both, and whether load is offered open-loop as in 6.4 are laid out before checkpoint 4 (8.7).
+
+Published reference points. A 4.59M-parameter TIGER on one RTX A6000, in batches of 32 with 50 beams and catalogues of about 25K items, runs at 320 samples/s end to end over a test split, and at 424 with a KV cache; decoding alone, the KV-cache variant reaches 808 samples/s (arXiv 2605.12617, Tables 3 and 11 and Appendix C.3). On one H100, in batches of 128 with 100 beams and 207,649 items, TIGER with a KV cache decodes 521 users/s against 65,922 users/s for SASRec's exact scoring of its whole catalogue (arXiv 2610.32980, Table 3). Neither is a comparison with an ANN index.
+
+### 8.7 Choices laid out later
+
+Each before the checkpoint that needs it, with options, trade-offs and a recommendation:
+
+- **Checkpoint 2.** The text encoder and the item text it reads, including whether the encoder was itself trained on this dataset or on text from after the cut-offs. The tokenizer's levels and codebook sizes, how colliding items are told apart, and how codes are assigned so that validation never depends on test-period items. What a seed covers. The decoder's architecture and size, and its training examples. The beam size, the trie, and what, if anything, is done for unseen items inside the scope of 8.1 and the rule of 8.3-e. The content tower, with the parts of M1's two-tower (6.1, 6.2) it rests on.
+- **Checkpoint 3.** The history cap on Home_and_Kitchen, with the cut cases counted (8.3-b). SASRec's loss at 763.6K items (full softmax or sampled). How the 3.3M validation and 3.6M test rows are decoded at a cost the checkpoint can bear. How much is tuned again on Home_and_Kitchen.
+- **Checkpoint 4.** The hardware and protocol of 8.6. The profiled optimisation. The RQ-VAE ablation. Where the images of the image ablation come from.
+- **Checkpoint 5.** The LLM, how histories and semantic IDs are written into its input and output, and its LoRA settings.
