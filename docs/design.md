@@ -560,6 +560,8 @@ What a rung may do with the knowledge that an item is new is a second choice:
 
 **8.3-f Metrics.** A case has one target. Recall@K is the share of cases whose target is in the top K. NDCG@K is the mean over cases of 1/log2(1 + rank), counted as 0 when the target is not in the top K. Equal scores are ordered by the item's index in the catalogue table, so a ranking is the same on every run. A list shorter than K, as a beam search can return, is scored as it is.
 
+Two details of the harness that implement this (added 2026-12-06 with the harness, for the owner's confirmation): items are numbered in the order of the SHA-256 of their `parent_asin`, not of the `parent_asin` itself, because ASINs were handed out roughly in the order products were listed (on Video_Games the rank correlation of ASIN order with an item's first interaction is 0.95), so their order would carry when an item appeared into every tie (8.3-e); and a rung marks an item it leaves out of its list with a score of -inf, so a target it leaves out is a miss at every K instead of taking a place after the list.
+
 - **K = 10 and 50 (recommended):** the values in SpecGR's tables and in the dataset authors' evaluation configuration (`topk: [10, 50]`). M1 used 20; nothing of M1 is compared with these numbers.
 - **Models are selected on validation NDCG@10 over all validation cases (recommended),** as in SpecGR (`val_metric: ndcg_10`) and the dataset authors' RecBole configuration. Rejected: validation Recall@50, the metric of the checkpoint floors (8.5), which the published numbers were not selected on.
 - **Predictions are scored as the model ranks them; history items are not removed (recommended).** A user-item pair occurs once, so a history item is never the target, and a rule could drop history items from every list. RecBole's full ranking for sequential models does not (its loader passes no history to mask), and neither does SpecGR's evaluator, so the published numbers are without such a rule. Rejected for the reported tables: removing history items for every rung, which would lift all rungs a little and move them away from the published numbers.
@@ -625,6 +627,14 @@ The rungs of checkpoint 1, as defaults. They are tuned on validation, and any of
 - **SASRec:** a Transformer over the id embeddings of the history's items, trained on the training examples with cross-entropy over all items that have a training row. First with RecBole 1.2.1's default sizes (`SASRec.yaml`: 2 layers, 2 heads, hidden size 64, inner size 256, dropout 0.5) and Adam at 0.001, then tuned on validation over width, depth, dropout, learning rate and weight decay. Its loss at Home_and_Kitchen's size is a later choice (8.7).
 
 These three rungs have nothing for a history item without training rows and skip it, after the history is cut (8.3-b).
+
+**8.4-a When a rung has nothing to rank by (proposed 2026-12-06, not decided).** After the cut, 646 of Video_Games' 33,094 validation cases (2.0%) hold only history items without a training row, and 7,689 (23.2%) hold at least one; of its 41,465 test cases, 6,789 (16.4%) and 25,768 (62.1%) (counts without any prediction, 8.3-i step 1, by `gvcr.m2.harness.case_counts`). For the first kind SASRec has no input left and co-visitation no neighbours to add up. Co-visitation also reaches fewer than K items for some other cases, whose history items have few neighbours. Popularity is unaffected. What the two rungs rank then:
+
+- (a) What the rung computes from nothing. Co-visitation scores the remaining items 0, so the rest of its list follows the item index; SASRec reads a single padding item, an input it never saw in training. Nothing outside the rung is used, but both rules are arbitrary, and the second depends on untrained behaviour.
+- **(b) The popularity rung's list (recommended).** Co-visitation continues every list with popularity, as configured for that rung, after its items with a positive score; SASRec ranks by popularity a case none of whose history items has a training row. A deployed id-based retriever falls back the same way, and the two rungs are then not penalised against each other for an arbitrary rule. The rungs' numbers include popularity's on these cases; the error analysis on validation shows them apart (8.3-e: whether the history holds unseen items).
+- (c) Every item scored equal, so the list follows the item index: neutral, and in effect a miss on every such case.
+
+None of the three uses whether a target is new (8.3-e): the rule depends only on the case's history, which the rung sees.
 
 ### 8.5 Published numbers and how the planned methods differ
 
