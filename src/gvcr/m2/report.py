@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 
@@ -87,4 +88,86 @@ def slices_table(record: dict | Path) -> pl.DataFrame:
                     "ndcg@50": m.get("ndcg@50"),
                 }
             )
+    return pl.DataFrame(rows, strict=False)
+
+
+METRICS = ("recall@10", "ndcg@10", "recall@50", "ndcg@50")
+GROUPS = ("all", "seen", "unseen")
+
+
+def _fmt(values: list[float]) -> str:
+    """One value, or the mean and standard deviation over seeds."""
+    if len(values) == 1:
+        return f"{values[0]:.4f}"
+    arr = np.array(values)
+    return f"{arr.mean():.4f} ± {arr.std(ddof=1):.4f}"
+
+
+def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share: float) -> dict:
+    row = {"rung": rung, "configuration": label, "config": config, "seeds": len(per_seed)}
+    for group in GROUPS:
+        for name in METRICS:
+            if group != "all" and name.endswith("@10"):
+                continue  # seen and unseen: K = 50 only, to keep the table readable
+            key = name if group == "all" else f"{name} {group}"
+            row[key] = _fmt([m[group][name] for m in per_seed])
+    row["unseen share"] = f"{unseen_share:.3f}"
+    return row
+
+
+def valid_ladder(cfg: dict) -> pl.DataFrame:
+    """The configurations frozen in the configuration file, on validation: popularity,
+    co-visitation, SASRec at the reference size and as tuned (mean ± std over seeds)."""
+    from gvcr.m2.runs import rung_config
+
+    results = Path(cfg["paths"]["results_dir"]) / "valid"
+    rows, line = [], None
+    for rung, section, label in (
+        ("popularity", "popularity", "frozen"),
+        ("covisit", "covisit", "frozen"),
+        ("sasrec", "sasrec_reference", "reference size"),
+        ("sasrec", "sasrec", "tuned"),
+    ):
+        key, _ = rung_config(cfg, section)
+        if section.startswith("sasrec"):
+            seeds = [int(s) for s in cfg[section]["seeds"]]
+            files = [results / f"sasrec-{key}-seed{s}.json" for s in seeds]
+        else:
+            files = [results / f"{rung}-{key}.json"]
+        found = [json.loads(f.read_text()) for f in files if f.exists()]
+        found = [r for r in found if not (r.get("dirty") or r.get("smoke"))]
+        if len(found) != len(files):
+            continue  # a configuration whose runs are not all there yet is left out
+        per_seed = [r["metrics"] for r in found]
+        rows.append(_row(rung, label, key, per_seed, per_seed[0]["unseen_share"]))
+        line = per_seed[0]["random_line"], per_seed[0]["unseen_share"]
+    if line:
+        rows.append(_random_row(*line))
+    return pl.DataFrame(rows, strict=False)
+
+
+def _random_row(random_line: dict, unseen_share: float) -> dict:
+    per = {g: random_line[g] for g in GROUPS}
+    row = _row("random unseen items", "8.3-d", "-", [per], unseen_share)
+    row["seeds"] = 0
+    return row
+
+
+def test_ladder(results_dir: Path) -> pl.DataFrame:
+    """Every standing test-period evaluation (results/m2/test/), with the random line."""
+    rows, line = [], None
+    for f in sorted((Path(results_dir) / "test").glob("*.json")):
+        r = json.loads(f.read_text())
+        if r.get("smoke"):
+            continue
+        per_seed = list(r["metrics_per_seed"].values())
+        label = {"reference": "reference size", "final": "final"}[r["role"]]
+        rows.append(
+            _row(r["rung"], label, r["config_hash"], per_seed, r["metrics"]["unseen_share"])
+        )
+        line = r["metrics"]["random_line"], r["metrics"]["unseen_share"]
+    order = {"popularity": 0, "covisit": 1, "sasrec": 2}
+    rows.sort(key=lambda row: (order.get(row["rung"], 9), row["configuration"] != "reference size"))
+    if line:
+        rows.append(_random_row(*line))
     return pl.DataFrame(rows, strict=False)

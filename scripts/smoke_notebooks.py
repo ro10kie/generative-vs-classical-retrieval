@@ -1,13 +1,20 @@
-"""Run every experiment notebook top to bottom on the smoke configuration.
+"""Run every experiment notebook of a milestone top to bottom on the smoke configuration.
 
-    uv run python scripts/smoke_notebooks.py
+    uv run python scripts/smoke_notebooks.py [--milestone m1|m2]
 
-Builds data/smoke/ from the real processed data if needed (gvcr.smoke), then executes each
-notebooks/m1_*.ipynb with SMOKE=True and the held-out switches on (in smoke runs they point at
-stand-in files and send nothing). Executed copies go to a temporary folder; the committed
-notebooks are not modified. Run before every checkpoint report.
+m1 (default): builds data/smoke/ from the real processed data if needed (gvcr.smoke), then
+executes each notebooks/m1_*.ipynb with SMOKE=True and the held-out switches on (in smoke runs
+they point at stand-in files and send nothing).
+m2: builds data/m2/smoke/ from the real processed tables (gvcr.m2.smoke), empties the smoke
+results and checkpoints of earlier smoke runs, then executes each notebooks/m2_*.ipynb with
+SMOKE=True and ALLOW_HELDOUT=True: the stand-in's "test period" lies inside the real training
+period, so the real validation and test periods are never read.
+Executed copies go to a temporary folder; the committed notebooks are not modified. Run before
+every checkpoint report.
 """
 
+import argparse
+import shutil
 import sys
 import tempfile
 import time
@@ -16,13 +23,31 @@ from pathlib import Path
 import papermill as pm
 
 from gvcr.config import load_config
-from gvcr.smoke import make_smoke_data
 
-print("smoke data:", make_smoke_data(load_config("configs/m1.toml", smoke=True)))
-params = {"SMOKE": True, "SUBMIT_TO_KAGGLE": True}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--milestone", default="m1", choices=["m1", "m2"])
+args = parser.parse_args()
+
+if args.milestone == "m1":
+    from gvcr.smoke import make_smoke_data
+
+    print("smoke data:", make_smoke_data(load_config("configs/m1.toml", smoke=True)))
+    params = {"SMOKE": True, "SUBMIT_TO_KAGGLE": True}
+else:
+    from gvcr.m2.smoke import make_smoke_data
+
+    cfg = load_config("configs/m2.toml", smoke=True)
+    for leftover in (
+        Path(cfg["paths"]["results_dir"]),
+        Path(cfg["paths"]["data_dir"]) / "checkpoints",
+    ):
+        shutil.rmtree(leftover, ignore_errors=True)  # smoke outputs only (git-ignored)
+    print("smoke data:", make_smoke_data(cfg))
+    params = {"SMOKE": True, "ALLOW_HELDOUT": True}
+
 failed = []
 with tempfile.TemporaryDirectory() as out:
-    for nb in sorted(Path("notebooks").glob("m1_*.ipynb")):
+    for nb in sorted(Path("notebooks").glob(f"{args.milestone}_*.ipynb")):
         t = time.time()
         try:
             pm.execute_notebook(

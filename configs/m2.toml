@@ -65,7 +65,8 @@ seeds = [0, 1, 2]
 gpu = "L4"
 
 [sasrec_tuning]                   # stages of the tuning on validation (8.4): one seed each,
-                                  # every variant on top of [sasrec]; scripts/m2_sasrec.py
+                                  # every variant on top of [sasrec_reference], so a stage
+                                  # runs the same after [sasrec] is frozen; scripts/m2_sasrec.py
                                   # valid --stage <name>. Results in WORKLOG.md
 a = [  # width and dropout; (64, 0.5) is the reference-size configuration, run with 3 seeds
   {hidden = 64, inner = 256, dropout_hidden = 0.2, dropout_attn = 0.2},

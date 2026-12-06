@@ -14,3 +14,32 @@ user_buckets = 10
 [split]                           # inside the real training period
 valid_start_ms = 1561939200000    # 2019-07-01 00:00:00 UTC
 test_start_ms = 1583020800000     # 2020-03-01 00:00:00 UTC
+
+[covisit_grid.stage1]             # two configurations per stage
+window = [1, 20]
+distance_decay = [1.0]
+recency_decay = [0.1]
+top_k = [200]
+
+[covisit_grid.stage2]
+window = [20]
+distance_decay = [1.0, 0.8]
+recency_decay = [0.03]
+top_k = [200]
+
+[sasrec_reference]                # tiny models that train on the laptop CPU in seconds
+hidden = 16
+inner = 32
+max_epochs = 2
+seeds = [0]
+
+[sasrec]
+hidden = 16
+inner = 32
+max_epochs = 2
+seeds = [0, 1]
+
+[sasrec_tuning]
+a = [{dropout_hidden = 0.2, dropout_attn = 0.2}]
+b = [{lr = 0.0003}]
+c = [{weight_decay = 1e-4}]

@@ -10,9 +10,10 @@ and the test-period evaluation.
 valid: one Modal GPU container per seed (and per --set variant), all in parallel; result files
 are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --set KEY=VALUE
 overrides a key of the section, for example --set hidden=128; give it several times.
---stage NAME runs the variants of that stage of [sasrec_tuning] in configs/m2.toml, seed 0 unless
---seeds says otherwise; --variants '[{"hidden": 128, "inner": 512}, ...]' runs a list given here.
-Each variant goes on top of the --set overrides; all run in parallel.
+--stage NAME runs the variants of that stage of [sasrec_tuning] in configs/m2.toml on top of
+[sasrec_reference], seed 0 unless --seeds says otherwise; --variants '[{"hidden": 128}, ...]'
+runs a list given here, on top of --section. Each variant goes on top of the --set overrides;
+all run in parallel.
 slices: the error analysis of a trained seed on validation (8.3-e), from a local checkpoint
 (copy it from the volume with `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
@@ -44,14 +45,15 @@ args = parser.parse_args()
 
 if args.mode == "valid":
     fixed = parse_overrides(args.set)
-    listed = None
+    listed, section = None, args.section
     if args.stage:
         listed = load_config(args.config, smoke=args.smoke)["sasrec_tuning"][args.stage]
+        section = "sasrec_reference"  # stages vary the reference-size configuration
     elif args.variants:
         listed = json.loads(args.variants)
     variants = [fixed | v for v in listed] if listed else [fixed]
     seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
-    run_valid(args.config, args.section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
+    run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
 elif args.mode == "slices":
     cfg = load_config(args.config, smoke=args.smoke)
     out = sasrec_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")
