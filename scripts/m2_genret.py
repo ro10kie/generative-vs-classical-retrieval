@@ -1,0 +1,52 @@
+"""The semantic-ID generative retriever of milestone 2 (docs/design.md, 8.8): tokenizer, decoder
+training and validation scoring.
+
+    uv run python scripts/m2_genret.py valid [--section genret_reference|genret] [--set KEY=VALUE]
+                                             [--stage NAME | --variants JSON] [--seeds 0 1 2]
+                                             [--gpu L4] [--smoke]
+    uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
+
+valid: one Modal GPU container per seed (and per variant), all in parallel; each fits its seed's
+tokenizer, trains the decoder and keeps the step with the best validation NDCG@10. Result files
+are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --stage NAME runs
+the variants of [genret_tuning] NAME on top of [genret_reference], seed 0 unless --seeds says
+otherwise. codes: the seed's semantic IDs and how they fill the code space, on the local CPU.
+Logic: gvcr.m2.runs, gvcr.m2.genret_train.
+"""
+
+import argparse
+import json
+
+from gvcr.config import load_config, parse_overrides
+from gvcr.m2.launch import run_valid
+from gvcr.m2.runs import genret_codes
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", choices=["valid", "codes"])
+parser.add_argument("--config", default="configs/m2.toml")
+parser.add_argument("--section", default="genret", choices=["genret_reference", "genret"])
+parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
+parser.add_argument("--stage", default=None, help="valid: a stage of [genret_tuning]")
+parser.add_argument("--variants", default=None, help="valid: a JSON list of overrides")
+parser.add_argument("--seeds", type=int, nargs="*", default=None)
+parser.add_argument("--seed", type=int, default=0, help="codes: which seed")
+parser.add_argument("--gpu", default=None)
+parser.add_argument("--smoke", action="store_true")
+args = parser.parse_args()
+
+fixed = parse_overrides(args.set)
+if args.mode == "codes":
+    cfg = load_config(
+        args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
+    )
+    print(json.dumps(genret_codes(cfg, args.section, args.seed)[1], indent=1))
+else:
+    listed, section = None, args.section
+    if args.stage:
+        listed = load_config(args.config, smoke=args.smoke)["genret_tuning"][args.stage]
+        section = "genret_reference"  # stages vary the reference-size configuration
+    elif args.variants:
+        listed = json.loads(args.variants)
+    variants = [fixed | v for v in listed] if listed else [fixed]
+    seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
+    run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)

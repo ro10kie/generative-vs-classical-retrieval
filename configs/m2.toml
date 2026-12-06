@@ -126,3 +126,48 @@ max_epochs = 300
 patience = 10
 seeds = [0, 1, 2]
 gpu = "L4"
+
+[genret_reference]                # gvcr.m2.genret, genret_train, tokenizer, beam; fixed in advance
+                                  # (8.3-i): SpecGR's TIGER sizes for Video_Games (8.8-g)
+levels = 3                        # residual k-means levels, before the collision code
+codebook = 144                    # codes per level (SpecGR: code_book_size 144)
+kmeans_iter = 100                 # Lloyd's steps at most, per level
+width = 64                        # d_model
+layers = 4                        # encoder layers and decoder layers, each
+heads = 4
+head_dim = 64                     # d_kv: attention is heads x head_dim = 256 wide
+ff = 1024                         # d_ff
+dropout = 0.1
+lr = 0.001                        # AdamW
+warmup = 10000                    # steps of linear warm-up, then cosine to zero at max_steps
+weight_decay = 0.05
+batch_size = 256
+max_steps = 200000
+eval_every = 10000                # steps between validation evaluations
+patience = 5                      # evaluations without a better validation NDCG@10
+beams = 50
+eval_chunk = 1024                 # validation cases decoded at once
+seeds = [0, 1, 2]
+gpu = "L4"
+
+[genret]                          # tuned on validation (8.8-d); until frozen, the reference size
+levels = 3
+codebook = 144
+kmeans_iter = 100
+width = 64
+layers = 4
+heads = 4
+head_dim = 64
+ff = 1024
+dropout = 0.1
+lr = 0.001
+warmup = 10000
+weight_decay = 0.05
+batch_size = 256
+max_steps = 200000
+eval_every = 10000
+patience = 5
+beams = 50
+eval_chunk = 1024
+seeds = [0, 1, 2]
+gpu = "L4"

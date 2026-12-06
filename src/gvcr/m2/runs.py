@@ -13,27 +13,32 @@ import numpy as np
 import polars as pl
 
 from gvcr.config import config_hash, load_config
-from gvcr.m2 import sasrec
+from gvcr.m2 import genret_train, sasrec
 from gvcr.m2.baselines import (
     covisitation,
     covisitation_scorer,
     popularity,
     popularity_scorer,
 )
-from gvcr.m2.download import REPO, REVISION
+from gvcr.m2.download import ENCODER, REPO, REVISION
 from gvcr.m2.harness import (
     HeldoutAccessError,
     cases,
+    catalogue,
     error_slices,
     evaluate,
     load_dataset,
     training,
 )
 from gvcr.m2.heldout import check_allowed, evaluate_test
+from gvcr.m2.text import load_embeddings
+from gvcr.m2.tokenizer import semantic_ids
 from gvcr.provenance import code_digest, file_digest, provenance, write_result
 
 SASREC_SECTIONS = ("sasrec_reference", "sasrec")
-NOT_PART_OF_A_MODEL = {"seeds", "gpu"}  # which seeds run, and where, is not the configuration
+GENRET_SECTIONS = ("genret_reference", "genret")
+# Which seeds run, where, and how many cases are decoded at once are not the configuration.
+NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk"}
 
 
 def _eval_key(cfg: dict) -> dict:
@@ -54,6 +59,11 @@ def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
         own = {  # a case with nothing to read is ranked by popularity (8.4-a)
             "popularity": {"days": cfg["popularity"]["days"]},
             "sasrec": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
+        }
+    elif rung in GENRET_SECTIONS:
+        own = {
+            "encoder": ENCODER,
+            "genret": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
         }
     else:
         raise ValueError(f"unknown rung {rung!r}")
@@ -109,7 +119,17 @@ def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -
         "config": config,
         "dataset": {"repo": REPO, "revision": REVISION},
         **payload,
-        "code_digest": code_digest("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs"),
+        "code_digest": code_digest(
+            "m2/harness",
+            "m2/baselines",
+            "m2/sasrec",
+            "m2/runs",
+            "m2/tokenizer",
+            "m2/genret",
+            "m2/beam",
+            "m2/genret_train",
+            "m2/text",
+        ),
         **provenance(cfg, seed=seed),
     }
     if "hardware" not in record:  # a run on this machine; a remote run records its own
@@ -155,7 +175,55 @@ def run_baseline_test(cfg: dict, rung: str, allow_heldout: bool = False) -> dict
 
 def checkpoint_name(cfg: dict, section: str, seed: int) -> str:
     key, _ = rung_config(cfg, section)
-    return f"sasrec-{key}-seed{seed}.pt"
+    family = "genret" if section in GENRET_SECTIONS else "sasrec"
+    return f"{family}-{key}-seed{seed}.pt"
+
+
+def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarray, dict]:
+    """Every item's semantic ID from the seed's tokenizer, fitted on the items with a training
+    row; the validation catalogue is numbered first (8.8-b)."""
+    c = cfg[section]
+    ds = ds or load_dataset(cfg)
+    return semantic_ids(
+        load_embeddings(cfg),
+        ds.item_seen,
+        catalogue(ds, "valid"),
+        int(c["levels"]),
+        int(c["codebook"]),
+        seed,
+        int(c["kmeans_iter"]),
+    )
+
+
+def train_genret_valid(
+    cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
+) -> dict:
+    """Fit the seed's tokenizer, train one seed of a generative configuration ("genret_reference"
+    or "genret") and select it on validation; the caller writes the record."""
+    ev = cfg["eval"]
+    cap = int(ev["history_cap"])
+    ds = load_dataset(cfg)
+    codes, tokenizer_stats = genret_codes(cfg, section, seed, ds)
+    out = genret_train.train(
+        cfg[section],
+        ev,
+        codes,
+        training(ds, cap).examples,
+        ds,
+        cases(ds, "valid", cap),
+        np.flatnonzero(catalogue(ds, "valid")),
+        seed,
+        device,
+        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        after_checkpoint,
+    )
+    return {
+        "section": section,
+        "checkpoint": checkpoint_name(cfg, section, seed),
+        "hardware": hardware(device),
+        "tokenizer": tokenizer_stats,
+        **out,
+    }
 
 
 def train_sasrec_valid(

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 from gvcr.m2.data import M2Paths, build_tables
@@ -47,6 +48,13 @@ def make_smoke_data(cfg: dict, force: bool = False) -> dict:
     )
     interactions, items, users = build_tables(rows)
     dst.processed.mkdir(parents=True, exist_ok=True)
+    # The stand-in's items keep their real text vectors, if those have been computed.
+    source_vectors = src.processed / "item_text_emb.npy"
+    if source_vectors.exists():
+        real = pl.read_parquet(src.items).select("parent_asin", real_item="item")
+        rows_of = items.join(real, on="parent_asin", how="left", maintain_order="left")
+        np.save(dst.processed / "item_text_emb.npy",
+                np.load(source_vectors)[rows_of["real_item"].to_numpy()])  # fmt: skip
     interactions.write_parquet(dst.interactions)
     items.write_parquet(dst.items)
     users.write_parquet(dst.users)

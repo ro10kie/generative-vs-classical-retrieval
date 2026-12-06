@@ -55,9 +55,28 @@ def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     )
 
 
+@app.function(gpu="L4", cpu=4.0, memory=16384, timeout=6 * 3600, volumes={REMOTE: volume})
+def train_genret(config: str, overrides: dict, section: str, seed: int) -> dict:
+    """Fit one seed's tokenizer, train the decoder and select it on validation
+    (gvcr.m2.runs.train_genret_valid); the GPU type is set by the caller."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import train_genret_valid
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    return train_genret_valid(
+        cfg, section, seed, "cuda", Path(REMOTE_M2) / "checkpoints", after_checkpoint=volume.commit
+    )
+
+
 @app.local_entrypoint()
 def upload(category: str = "Video_Games") -> None:
-    """Print the command that copies the processed tables of a category to the volume (a few
-    MB; run it yourself). The split files and the metadata are not uploaded."""
-    src = f"data/m2/processed/{category}"
-    print(f"uv run modal volume put {VOLUME} {src} /m2/processed/{category}")
+    """Print the commands that copy what training reads to the volume: the processed tables and
+    the item text vectors (about 90 MB on Video_Games). The split files, the metadata and the
+    user table are not uploaded."""
+    for name in ("interactions.parquet", "items.parquet", "conversion.json", "item_text_emb.npy"):
+        src = f"data/m2/processed/{category}/{name}"
+        print(f"uv run modal volume put {VOLUME} {src} /m2/processed/{category}/{name}")

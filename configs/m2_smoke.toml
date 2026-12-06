@@ -45,3 +45,29 @@ b = [{lr = 0.0003}]
 c = [{weight_decay = 1e-4}]
 edge = [{weight_decay = 1e-3}]
 finalists = [{weight_decay = 1e-4}]
+
+[genret_reference]                # a tiny decoder that trains on the laptop CPU in seconds
+codebook = 8
+width = 16
+layers = 1
+heads = 2
+head_dim = 8
+ff = 32
+warmup = 2
+max_steps = 6
+eval_every = 3
+beams = 10
+seeds = [0]
+
+[genret]
+codebook = 8
+width = 16
+layers = 1
+heads = 2
+head_dim = 8
+ff = 32
+warmup = 2
+max_steps = 6
+eval_every = 3
+beams = 10
+seeds = [0, 1]

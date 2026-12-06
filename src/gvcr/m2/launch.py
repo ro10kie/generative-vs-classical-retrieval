@@ -1,8 +1,9 @@
-"""Launch SASRec runs on Modal and write their result files here, with this checkout's commit.
-Front ends: scripts/m2_sasrec.py and notebooks/m2_03_sasrec.ipynb.
+"""Launch SASRec and generative-retriever runs on Modal and write their result files here, with
+this checkout's commit. Front ends: scripts/m2_sasrec.py, scripts/m2_genret.py and the notebooks.
 
 Every (variant, seed) is its own GPU container, all in parallel. A variant is a set of overrides
-of the configuration's SASRec section; the empty variant is the section as written.
+of the configuration's section (sasrec... or genret...); the empty variant is the section as
+written.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 import modal
 
 from gvcr.config import load_config
-from gvcr.m2.runs import train_sasrec_valid, write_sasrec_valid
+from gvcr.m2.runs import GENRET_SECTIONS, train_genret_valid, train_sasrec_valid, write_sasrec_valid
 from gvcr.provenance import git_state
 
 
@@ -45,21 +46,23 @@ def run_valid(
         for seed in seeds if seeds is not None else [int(s) for s in cfg[section]["seeds"]]:
             jobs.append((variant, seed, cfg))
     paths = []
+    genret = section in GENRET_SECTIONS
     if smoke:
+        local = train_genret_valid if genret else train_sasrec_valid
         for variant, seed, cfg in jobs:
-            out = train_sasrec_valid(
-                cfg, section, seed, "cpu", Path(cfg["paths"]["data_dir"]) / "checkpoints"
-            )
+            out = local(cfg, section, seed, "cpu", Path(cfg["paths"]["data_dir"]) / "checkpoints")
             paths.append(write_sasrec_valid(cfg, section, seed, out))
         return paths
 
-    from gvcr.m2.modal_app import app, train_sasrec
+    from gvcr.m2.modal_app import app, train_genret, train_sasrec
+
+    remote = train_genret if genret else train_sasrec
 
     state = git_state()
     with app.run():
         calls = []
         for variant, seed, cfg in jobs:
-            fn = train_sasrec.with_options(gpu=gpu or cfg[section]["gpu"])
+            fn = remote.with_options(gpu=gpu or cfg[section]["gpu"])
             overrides = {"_git": state, **({section: variant} if variant else {})}
             calls.append((variant, seed, cfg, fn.spawn(config, overrides, section, seed)))
         failed = []
@@ -74,8 +77,10 @@ def run_valid(
                 continue
             path = write_sasrec_valid({**cfg, "_git": state}, section, seed, out)
             m = out["metrics"]["all"]
+            best = out.get("best_epoch", out.get("best_step"))
+            last = out.get("epochs", out.get("steps"))
             print(
-                f"{json.dumps(variant)} seed {seed}: epoch {out['best_epoch']} of {out['epochs']}, "
+                f"{json.dumps(variant)} seed {seed}: best {best} of {last}, "
                 f"ndcg@10 {m['ndcg@10']:.4f} recall@50 {m['recall@50']:.4f} -> {path}",
                 flush=True,
             )
