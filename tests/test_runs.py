@@ -849,3 +849,37 @@ def test_cpp_requests_by_session_need_a_reachable_store(cfg, tmp_path):
         srv = _Serve(out, "--valkey", bad)
         done = subprocess.run(srv.cmd, check=False, capture_output=True, text=True, timeout=60)
         assert done.returncode != 0 and "--valkey" in done.stderr, bad
+
+
+@needs_serving_bin
+def test_cpp_store_read_is_not_sent_again_after_a_timeout(cfg, tmp_path):
+    import socket
+    import threading
+
+    _, out = _tiny_serving_export(cfg, tmp_path)
+    accepted, stop = [], threading.Event()
+    with socket.socket() as listener:  # a store that accepts connections and never answers
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(8)
+        listener.settimeout(0.1)
+
+        def accept():
+            while not stop.is_set():
+                try:
+                    accepted.append(listener.accept()[0])
+                except TimeoutError:
+                    continue
+
+        thread = threading.Thread(target=accept)
+        thread.start()
+        addr = f"127.0.0.1:{listener.getsockname()[1]}"
+        extra = ["--valkey", addr, "--valkey-timeout-ms", "200", "--batch-workers", "1"]
+        try:
+            with _Serve(out, *extra) as srv:
+                assert _post(srv, "/recommend/session", {"session": 1})[0] == 503
+                assert len(accepted) == 1  # the timed-out MGET was not sent on a new connection
+        finally:
+            stop.set()
+            thread.join()
+            for conn in accepted:
+                conn.close()

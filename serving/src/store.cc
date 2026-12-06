@@ -3,6 +3,7 @@
 #include <hiredis.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <sys/time.h>
 
@@ -116,10 +117,16 @@ std::vector<std::optional<std::string>> Store::mget(const std::vector<int64_t>& 
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     if (reply) break;
     // MGET can be sent again: once more on a connection the store closed, not after a timeout.
+    // hiredis 1.5.1 reports a reply timeout as REDIS_ERR_TIMEOUT only on Windows; elsewhere
+    // recv() fails with EAGAIN and it sets REDIS_ERR_IO with strerror(errno) (net.c,
+    // redisNetRead; its test.c checks that message).
     const int err = ctx_->err;
     const std::string why = ctx_->errstr;
+    const bool timed_out =
+        err == REDIS_ERR_TIMEOUT ||
+        (err == REDIS_ERR_IO && (why == std::strerror(EAGAIN) || why == std::strerror(EWOULDBLOCK)));
     close();
-    if (err == REDIS_ERR_TIMEOUT || attempt == 1 || (err != REDIS_ERR_EOF && err != REDIS_ERR_IO)) {
+    if (timed_out || attempt == 1 || (err != REDIS_ERR_EOF && err != REDIS_ERR_IO)) {
       throw StoreUnavailable("store read failed: " + why);
     }
   }
