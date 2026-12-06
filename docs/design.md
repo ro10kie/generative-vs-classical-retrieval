@@ -600,6 +600,8 @@ When a final configuration misses its floor, the pipeline is examined with the c
 - If a fault is found, it is fixed; the test-period results obtained before the fix stay in the log marked as void; the rungs it affects are selected again on validation and evaluated once more; the log names the fault.
 - If no fault is found, the miss is the result. It is reported with the reference-size run and the differences listed in 8.5, and the configuration is not tuned further against the test period: as in 4.5, a model changed after its test evaluation gets no second one.
 
+The first of these two rules holds for a pipeline fault found in any other way too, for example in review, whether or not the rung has a floor (added 2026-12-06): the fault is fixed, the affected test-period results are marked void with the fault named, the affected rungs are selected again on validation, and each is evaluated once more at a commit after the fix. Co-visitation's first test-period result on Video_Games was voided this way.
+
 Home_and_Kitchen has no published number and so no floor; only evaluations of kind 2 are made there.
 
 **8.3-j Seeds, a development subsample, and noise.**
