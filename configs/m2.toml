@@ -95,6 +95,13 @@ c = [  # around stage b's best (lr 3e-4, weight decay 1e-4, the largest tried): 
   {lr = 0.0003, weight_decay = 1e-4, dropout_hidden = 0.3, dropout_attn = 0.3},
   {lr = 0.0003, weight_decay = 1e-4, hidden = 128, inner = 512},
 ]
+finalists = [  # the four best of stages b and c by validation NDCG@10, within .0004 of each
+               # other on seed 0; run with --seeds 1 2 and chosen on the mean of three seeds
+  {lr = 0.0003, weight_decay = 1e-4, layers = 3},
+  {lr = 0.001, weight_decay = 3e-4},
+  {lr = 0.0003, weight_decay = 1e-4, layers = 1},
+  {lr = 0.0003, weight_decay = 1e-4},
+]
 
 [sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
                                   # frozen, the same as [sasrec_reference]
