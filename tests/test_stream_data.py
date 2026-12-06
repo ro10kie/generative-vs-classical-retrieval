@@ -224,11 +224,14 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
                 "offered_rate": rate,
                 "achieved_rate": achieved,
                 "late_us": {"0.99": late_p99},
+                "start_us": 1_000_000,
+                "seconds": 10.0,
             },
             "job": {
                 "latency_ms": {"0.5": p50, "0.99": 2 * p50, "0.999": 3 * p50},
                 "measured_clicks": 10,
                 "negative": 0,
+                "last_write_us": 11_000_000 + int(p50 * 1000),  # p50 after the last send
             },
         }
 
@@ -247,3 +250,58 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
     assert low["rounds"] == 3 and low["p50_ms"] == {"median": 25.0, "min": 20.0, "max": 30.0}
     assert low["all_rounds_kept_schedule"] and low["measured_clicks"] == 30
     assert not rows[("default", 1000)]["all_rounds_kept_schedule"]
+    assert low["last_write_after_send_s"] == {"median": 0.025, "min": 0.02, "max": 0.03}
+
+
+def test_stream_tables_read_the_driver_lines_and_skip_smoke_parity(tmp_path):
+    import json
+
+    from gvcr.report import stream_parity_table, stream_replay_table
+
+    d = tmp_path / "stream"
+    d.mkdir()
+    lines = [
+        {"label": "w"},
+        {"killed_task_manager_after_s": 60, "events_unread_at_kill": 500},
+        {"restored_from": "file:/checkpoints/j/chk-3", "checkpoints_completed": 9},
+        {
+            "run": "w-a",
+            "events": 1000,
+            "clicks_written": 950,
+            "seconds_from_job_start": 10.4,
+            "events_per_s": 96.2,
+            "execution_mode": "process",
+        },
+        {
+            "run": "w-b",
+            "events": 200,
+            "clicks_written": 180,
+            "seconds_from_job_start": 2.0,
+            "events_per_s": 100.0,
+            "execution_mode": "process",
+        },
+    ]
+    (d / "replay-w.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    t = {r["run"]: r for r in stream_replay_table(tmp_path).to_dicts()}
+    assert t["w-a"]["restored_from"] == "chk-3" and t["w-a"]["unread_at_kill"] == "500"
+    assert t["w-b"]["killed_after_s"] == "-" and t["w-b"]["events_per_s"] == 100
+
+    def parity(label, smoke):
+        return {
+            "label": label,
+            "at": "cut",
+            "commit": "c",
+            "smoke": smoke,
+            "dirty": False,
+            "expected": 5,
+            "stored": 5,
+            "missing": 0,
+            "extra": 0,
+            "differ": 0,
+            "duplicated": 0,
+            "equal": True,
+        }
+
+    (d / "parity-cut-full.json").write_text(json.dumps(parity("full", False)))
+    (d / "parity-cut-smoke.json").write_text(json.dumps(parity("smoke", True)))
+    assert stream_parity_table(tmp_path)["run"].to_list() == ["full"]

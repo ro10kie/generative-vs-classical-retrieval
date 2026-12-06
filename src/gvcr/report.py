@@ -445,6 +445,125 @@ def serving_target(results_dir: Path) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
+# The streaming path (docs/design.md, 6.5); result files in results/m1/stream/.
+
+
+def stream_replay_table(results_dir: Path) -> pl.DataFrame:
+    """Each replay through the job (streaming/bin/replay_parity.sh, its JSON lines kept as
+    replay-<label>.jsonl): events, seconds from the job's start to its last write, events per
+    second; for a run with the task manager killed, when, how much was unread, and the restore."""
+    rows = []
+    for f in sorted((results_dir / "stream").glob("replay-*.jsonl")):
+        lines = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+        kill = next((x for x in lines if "killed_task_manager_after_s" in x), None)
+        restore = next((x for x in lines if "restored_from" in x), None)
+        for x in lines:
+            if "events_per_s" not in x:
+                continue
+            killed = kill is not None and x["run"].endswith("-a")  # the kill is in part 1
+            rows.append(
+                {
+                    "run": x["run"],
+                    "events": x["events"],
+                    "clicks_written": x["clicks_written"],
+                    "seconds": round(x["seconds_from_job_start"]),
+                    "events_per_s": round(x["events_per_s"]),
+                    "killed_after_s": str(kill["killed_task_manager_after_s"]) if killed else "-",
+                    "unread_at_kill": str(kill["events_unread_at_kill"]) if killed else "-",
+                    "restored_from": restore["restored_from"].rsplit("/", 1)[-1]
+                    if killed and restore
+                    else "-",
+                }
+            )
+    return pl.DataFrame(rows)
+
+
+def stream_parity_table(results_dir: Path) -> pl.DataFrame:
+    """Stored windows against the offline ones, every session (scripts/stream_data.py compare)."""
+    rows = []
+    for f in sorted((results_dir / "stream").glob("parity-*.json")):
+        r = json.loads(f.read_text())
+        if r.get("dirty") or r.get("smoke"):
+            continue
+        rows.append(
+            {
+                "at": r["at"],
+                "run": r["label"],
+                "commit": r["commit"],
+                **{k: r[k] for k in ("expected", "stored", "missing", "extra", "differ")},
+                "duplicated": r["duplicated"],
+                "equal": "yes" if r["equal"] else "no",
+            }
+        )
+    return pl.DataFrame(rows)
+
+
+def _spread(d: dict, digits: int) -> str:
+    return f"{d['median']:.{digits}f} ({d['min']:.{digits}f}-{d['max']:.{digits}f})"
+
+
+def stream_latency_table(results_dir: Path) -> pl.DataFrame:
+    """Event-to-feature latency per configuration and offered rate (scripts/stream_data.py
+    latency): median (min-max) over the rounds. Percentiles are upper bucket edges."""
+    rows = []
+    for f in sorted((results_dir / "stream").glob("latency-*.json")):
+        r = json.loads(f.read_text())
+        if r.get("dirty") or r.get("smoke"):
+            continue
+        commits = sorted({run["commit"] for run in r["runs"]})
+        for row in r["rows"]:
+            rows.append(
+                {
+                    "grid": r["label"],
+                    "commit": ",".join(commits),
+                    "config": row["config"],
+                    "offered": row["rate"],
+                    "rounds": row["rounds"],
+                    "p50_ms": _spread(row["p50_ms"], 1),
+                    "p99_ms": _spread(row["p99_ms"], 1),
+                    "p99.9_ms": f"{row['p999_ms']['median']:.1f}",
+                    "achieved": round(row["achieved_rate"]["median"]),
+                    "last_write_after_send_s": _spread(row["last_write_after_send_s"], 2),
+                    "kept_schedule": "yes" if row["all_rounds_kept_schedule"] else "no",
+                }
+            )
+    if not rows:
+        return pl.DataFrame()
+    return pl.DataFrame(rows).sort("grid", pl.col("config") != "default", "offered")
+
+
+def stream_read_table(results_dir: Path) -> pl.DataFrame:
+    """The service with the session's window in the request against reading it from the store
+    (results/m1/stream/loadtest-store-{clicks,session}.json, one round each): end-to-end latency
+    and the store read per batch."""
+    files = {w: results_dir / "stream" / f"loadtest-store-{w}.json" for w in ("clicks", "session")}
+    if not all(f.exists() for f in files.values()):
+        return pl.DataFrame()
+    clicks, session = (json.loads(f.read_text()) for f in files.values())
+    rows = []
+    for rate, c in clicks["by_offered_rate"].items():
+        s = session["by_offered_rate"][rate]
+        read = s["store"]["read_us"]
+        rows.append(
+            {
+                "commit": session["build"]["commit"][:7],
+                "offered": int(rate),
+                "achieved_request": round(c["requests_per_s"]),
+                "achieved_store": round(s["requests_per_s"]),
+                **{
+                    f"{q}_ms_{name}": f"{r['latency_ms'][q]:g}"
+                    for q in ("p50", "p99")
+                    for name, r in (("request", c), ("store", s))
+                },
+                "read_p50_us": round(read["p50"]),
+                "read_p99_us": round(read["p99"]),
+                "read_failures": s["store"]["failures"],
+                "errors": c["non_2xx"] + c["socket_errors"] + s["non_2xx"] + s["socket_errors"],
+            }
+        )
+    return pl.DataFrame(rows).sort("offered")
+
+
 def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]:
     """All M1 result tables, keyed by their README block."""
     from gvcr.config import config_hash
@@ -462,4 +581,8 @@ def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]
         "m1-test": test_week_table(results, include_dirty),
         "m1-serving": serving_table(results),
         "m1-serving-target": serving_target(results),
+        "m1-stream-replay": stream_replay_table(results),
+        "m1-stream-parity": stream_parity_table(results),
+        "m1-stream-read": stream_read_table(results),
+        "m1-stream-latency": stream_latency_table(results),
     }

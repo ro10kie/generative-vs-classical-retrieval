@@ -316,7 +316,9 @@ MAX_LATE_P99_US = 1_000
 def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
     """Summarise a latency grid (streaming/bin/latency_grid.sh output, one JSON line per run):
     per configuration and offered rate, the median and range over the rounds of the latency
-    percentiles and the achieved rate, and whether every round kept the producer's schedule."""
+    percentiles and the achieved rate, whether every round kept the producer's schedule, and how
+    long after the producer's last event the job's last write came (a job that keeps up writes
+    within its latency; a job that falls behind works through its backlog for longer)."""
     runs = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
     for r in runs:
         p = r["producer"]
@@ -324,6 +326,8 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
             p["achieved_rate"] >= MIN_ACHIEVED * p["offered_rate"]
             and p["late_us"]["0.99"] <= MAX_LATE_P99_US
         )
+        send_end_us = p["start_us"] + p["seconds"] * 1e6
+        r["last_write_after_send_s"] = (r["job"]["last_write_us"] - send_end_us) / 1e6
     rows = []
     for key in sorted({(r["config"], r["rate"]) for r in runs}):
         group = [r for r in runs if (r["config"], r["rate"]) == key]
@@ -343,6 +347,7 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
                 "rounds": len(group),
                 **latency,
                 "achieved_rate": spread([r["producer"]["achieved_rate"] for r in group]),
+                "last_write_after_send_s": spread([r["last_write_after_send_s"] for r in group]),
                 "producer_late_p99_us_max": max(r["producer"]["late_us"]["0.99"] for r in group),
                 "measured_clicks": sum(r["job"]["measured_clicks"] for r in group),
                 "negative_latencies": sum(r["job"]["negative"] for r in group),
