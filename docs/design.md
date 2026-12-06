@@ -669,7 +669,7 @@ How the planned rungs differ from those:
 
 | | SpecGR | Planned here |
 |---|---|---|
-| SASRec | RecBole, configuration unknown | written in this repository; default sizes, then tuned on validation; unseen items ranked last |
+| SASRec | RecBole, configuration unknown | written in this repository; default sizes, then tuned on validation; unseen items ranked last and skipped in histories; a history left empty is ranked by popularity (8.4-a) |
 | Generative retriever: text encoder | sentence-t5-base | a choice of checkpoint 2 (8.7) |
 | Tokenizer | RQ-VAE, 3 levels of 256 (144) codes and a collision code | residual k-means; sizes and collision handling are choices of checkpoint 2; an RQ-VAE is checkpoint 4's ablation |
 | Model | a library's T5 encoder-decoder, 4 + 4 layers, width 64 | a Transformer written in this repository; architecture and size are choices of checkpoint 2 |

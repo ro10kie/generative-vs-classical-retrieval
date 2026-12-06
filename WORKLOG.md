@@ -2,6 +2,45 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-06 (milestone 2, checkpoint 1: Video_Games data, harness, popularity, co-visitation, SASRec)
+
+**Tried.**
+- Downloaded the four pinned Video_Games files (the split files and the metadata at Hugging Face commit `2b6d039`, each checked against its SHA-256) and converted the split files into interaction, item and user tables, with the checks of `docs/design.md` 8.3-a (`scripts/m2_download.py`, `scripts/m2_prepare.py`).
+- Built the evaluation harness of 8.3 and the test-period guard of 8.3-i (`gvcr.m2.harness`, `gvcr.m2.heldout`) and checked them against 8.3, line by line, before any number was computed.
+- On validation, chosen by NDCG@10: popularity over a window of 30, 90 or 365 days or the whole training period; co-visitation over 64 configurations, then 24 around the best; SASRec at the reference size (RecBole 1.2.1's defaults) with 3 seeds, then four tuning stages on seed 0 (width and dropout; learning rate and weight decay; depth, dropout, width and stronger decay around the best; one step beyond the best) and 4 finalists with 3 seeds. SASRec trained on Modal, one L4 per run. Error analysis on validation (8.3-e) before freezing, then each frozen configuration on the test period, once.
+
+**Found.**
+- The split files pass every check of 8.3-a, and the counts equal SpecGR's Table A2: 645,265 training examples, 33,094 validation cases (27.9% with an unseen target), 41,465 test cases (60.3%); 22,976 items have a training row and 24,070 are first seen before the test period, as in SpecGR's configuration files. Every case's history, 720,824 cases over the three periods, equals the last 20 items of the official files' history column.
+- The 20-item cap cuts 7.5% of the training examples and 8.5% and 8.1% of the validation and test cases. Same-timestamp cases: 61 training examples and none in validation or test, below 8.3-g's 1% threshold.
+- 2.0% of the validation cases and 16.4% of the test cases hold only history items without a training row; 23.2% and 62.1% hold at least one (8.4-a).
+- Item text: 25,611 of 25,612 items have a title and 18,796 a description. Of the 2,636 items without a training row, 720 (27%) have a description, against 79% of the others.
+- ASINs were handed out roughly in listing order: an item's ASIN rank and its first interaction have a rank correlation of .95, and 73% of the top tenth of ASINs have no training row. Numbering items by ASIN would have carried newness into every tie.
+- Validation (NDCG@10, Recall@50): popularity, 90 days, .0111 and .0649; co-visitation (window 20, no distance decay, recency decay 0.03, 200 neighbours) .0192 and .0708; SASRec at the reference size .0194 ± .0002 and .1028 ± .0014; SASRec frozen (weight decay 3e-4) .0214 ± .0001 and .1034 ± .0002.
+- SASRec tuning: width (64 to 256) and dropout (0.2, 0.5) moved validation NDCG@10 no more than seed noise, and every run at learning rate 1e-3 peaked by epoch 17. Weight decay mattered: 1e-4 to 3e-4 added .0010 to .0020 at every learning rate tried. One step beyond the best, learning rate 3e-3 or weight decay 1e-3, fell to .0186 and .0184. Co-visitation's two grid stages ended on a plateau: the best dozen configurations lie within .0002.
+- Error analysis on validation (seed 0): weight decay moves SASRec's hits to popular targets. On targets with 20 or more training rows (41% of the cases) Recall@50 rises from .209 to .233; on targets with 1 to 4 rows it falls from .022 to 0, with 5 to 19 rows from .071 to .038. Selection on NDCG@10 over all cases rewards that. Every rung of this checkpoint scores 0 on unseen targets, and the cases whose history holds nothing a rung can read score as popularity (.0263 Recall@50) in all three.
+- Test period (Recall@50 and NDCG@50 over all 41,465 cases): popularity .0351 and .0116; co-visitation .0389 and .0149; SASRec at the reference size .0542 ± .0012 and .0174 ± .0001; SASRec frozen .0550 ± .0007 and .0186 ± .0001. Checkpoint 1's floor (.0429 and .0146) is met. The frozen SASRec is 15% above SpecGR's SASRec (.0477 and .0162), and the reference size 14% and 7% above. The differences that could explain it are in the README (Milestone 2); the test period is not broken down further (8.3-i). On seen cases SASRec reaches a Recall@50 of .1385, level with SpecGR's UniSRec (.1386) and 6% below its TIGER (.1472).
+
+**Test-period evaluations** (2026-12-06, commit `69494fe`, logged in `results/m2/heldout_log.jsonl`; Recall@50 and NDCG@50 over all cases):
+- popularity, final, configuration `752849e5f4`: .0351, .0116.
+- co-visitation, final, configuration `d5bd604389`: .0389, .0149.
+- SASRec, reference size (RecBole 1.2.1's defaults), configuration `a9b4095fb8`, seeds 0 to 2: .0542 ± .0012, .0174 ± .0001.
+- SASRec, final (weight decay 3e-4), configuration `5184f3e778`, seeds 0 to 2: .0550 ± .0007, .0186 ± .0001.
+- Also logged: three reads of the test period for counts and checks without any prediction (8.3-i, step 1).
+
+**Failed.**
+- The first harness rested on a wrong claim: that numbering items by ASIN says nothing about when an item first occurs (the correlation above). It also ranked a target that a rung leaves out of its list (-inf) after the list, by index, so a list shorter than K could score a hit; cast float64 scores to float32, which made near-ties equal; loaded the test period's rows into every Dataset; let a void record allow the same evaluation again with nothing changed; ignored the category in the test-period log; and passed missing or negative timestamps. All of these were found by reading the code against 8.3 before any number was computed; each is fixed and has a test.
+- `results/m2/data/` matched the `.gitignore` pattern `data/`, which ignores a folder of that name at any depth; the counts moved to `results/m2/dataset/`.
+- Two co-visitation results were written while code was being committed and were marked dirty; they were run again at a clean commit.
+- SASRec's stage c: a Modal container was preempted and restarted with the same input, and could not resume, because its checkpoint was loaded onto the GPU, the CPU random-number state included, which `torch.set_rng_state` refuses. The launcher then stopped the stage's six other runs. Checkpoints now load to the CPU, a run records the epoch it resumed after, and the launcher waits for every run; the seven runs resumed from their checkpoints.
+
+**Technical decisions** (`docs/design.md`, 8.3-f, 8.4-a; `configs/m2.toml`).
+- Co-visitation and SASRec fall back on the popularity list when a case's history leaves them nothing to rank by (8.4-a, option b).
+- Items are numbered by the SHA-256 of their ASIN; a score of -inf leaves an item out of a list, which is a miss at every K (8.3-f).
+- The test period's rows are loaded only with `allow_heldout`. The guard keeps categories apart, allows reference-size evaluations only for SASRec and the generative model on Video_Games, and evaluates a voided configuration again only at another commit.
+- Frozen: popularity over the last 90 days; co-visitation with window 20, no distance decay, recency decay 0.03 and 200 neighbours; SASRec with RecBole's defaults and weight decay 3e-4. SASRec's tuning stages vary the reference-size configuration, so they run the same after the freeze.
+
+**Next.** Checkpoint 2 on Video_Games: the choices of 8.7 (text encoder, tokenizer, decoder, beam search, content tower), then the text embeddings, the semantic tokenizer, the decoder with constrained beam search, and the two-tower with a content tower.
+
 ## 2026-12-06 (milestone 2: the dataset's split, published numbers, evaluation protocol)
 
 **Tried.** Read how Amazon Reviews 2023's official 5-core timestamp split is made (the benchmark scripts of hyp1231/AmazonReviews2023 at `b18fdf5`, the dataset's site and its Hugging Face repository at `2b6d039`), the published results on that split and the code behind them (SpecGR, arXiv 2410.02939 v2, and Jamesding000/SpecGR at `f0ded88`), and other published comparisons of semantic-ID models with a tuned SASRec. Laid out and decided milestone 2's evaluation protocol and ladder (`docs/design.md`, section 8). No data was downloaded and no code written; every number below is from a source, none from this repository.
