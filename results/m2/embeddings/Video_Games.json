@@ -1,0 +1,35 @@
+{
+  "experiment": "m2_embeddings",
+  "category": "Video_Games",
+  "encoder": "sentence-t5-base",
+  "max_seq_length": 256,
+  "items": 25612,
+  "dimensions": 768,
+  "empty_texts": 0,
+  "tokens_mean": 408.675972200531,
+  "tokens_median": 287.0,
+  "texts_cut_at_max_seq_length": 14431,
+  "norms_min_max": [
+    0.9999998211860657,
+    1.0000001192092896
+  ],
+  "vectors_sha256_16": "13089b6eb4598743",
+  "device": "cpu",
+  "dtype": "torch.float32",
+  "seconds": 696.6,
+  "commit": "9dd9bed",
+  "dirty": false,
+  "started_at": "2026-12-06T21:25:22+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
