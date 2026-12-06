@@ -1,0 +1,16 @@
+# Smoke overlay for configs/m2.toml: the same code on a small stand-in, to check that scripts and
+# notebooks run end to end. Numbers from smoke runs are never reported.
+# The stand-in holds the training-period rows of 1 in 10 users (gvcr.m2.smoke), split again at
+# the cut-offs below, so smoke runs never read the real validation or test periods.
+
+[paths]
+data_dir = "data/m2/smoke"
+results_dir = "results/smoke/m2"
+
+[smoke_data]
+source_data_dir = "data/m2"
+user_buckets = 10
+
+[split]                           # inside the real training period
+valid_start_ms = 1561939200000    # 2019-07-01 00:00:00 UTC
+test_start_ms = 1583020800000     # 2020-03-01 00:00:00 UTC

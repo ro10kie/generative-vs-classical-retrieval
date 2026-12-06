@@ -1,0 +1,62 @@
+"""Smoke data for milestone 2: the processed tables' layout on a small stand-in.
+
+The stand-in holds the training-period rows of 1 in `user_buckets` users (a fixed hash of the
+user index), split again into three periods at the smoke configuration's cut-offs, which lie
+inside the training period. Smoke runs therefore never read the real validation or test periods.
+Numbers from smoke runs are never reported.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import polars as pl
+
+from gvcr.m2.data import M2Paths, build_tables
+
+
+def make_smoke_data(cfg: dict, force: bool = False) -> dict:
+    """Write <smoke data_dir>/processed/<category>/ from the real processed tables."""
+    if not cfg.get("smoke"):
+        raise ValueError("make_smoke_data takes the smoke configuration")
+    dst = M2Paths.from_config(cfg)
+    if dst.interactions.exists() and not force:
+        return json.loads(dst.conversion.read_text())
+    src = M2Paths(Path(cfg["smoke_data"]["source_data_dir"]), Path(), dst.category)
+    buckets = int(cfg["smoke_data"]["user_buckets"])
+    valid_start, test_start = (int(cfg["split"][k]) for k in ("valid_start_ms", "test_start_ms"))
+    bucket = (pl.col("user").cast(pl.UInt64) * 2654435761) % (2**32) % buckets
+    rows = (
+        pl.read_parquet(src.interactions)
+        .filter((pl.col("period") == 0) & (bucket == 0))
+        .join(pl.read_parquet(src.users), on="user")
+        .join(pl.read_parquet(src.items).select("item", "parent_asin"), on="item")
+        .select(
+            "user_id",
+            "parent_asin",
+            "ts",
+            "pos",  # training rows are the first rows of each user: positions stay 0..n-1
+            period=pl.when(pl.col("ts") < valid_start)
+            .then(0)
+            .when(pl.col("ts") < test_start)
+            .then(1)
+            .otherwise(2)
+            .cast(pl.Int8),
+        )
+    )
+    interactions, items, users = build_tables(rows)
+    dst.processed.mkdir(parents=True, exist_ok=True)
+    interactions.write_parquet(dst.interactions)
+    items.write_parquet(dst.items)
+    users.write_parquet(dst.users)
+    record = {
+        "category": dst.category,
+        "smoke": True,
+        "source": str(src.interactions),
+        "rows": interactions.height,
+        "users": users.height,
+        "items": items.height,
+    }
+    dst.conversion.write_text(json.dumps(record, indent=2) + "\n")
+    return record

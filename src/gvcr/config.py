@@ -12,7 +12,10 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-SMOKE_OVERLAY = {"configs/m1.toml": "configs/m1_smoke.toml"}
+SMOKE_OVERLAY = {
+    "configs/m1.toml": "configs/m1_smoke.toml",
+    "configs/m2.toml": "configs/m2_smoke.toml",
+}
 # Override paths that may be absent from the configuration file.
 OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower"), ("two_tower", "reject_session_targets")}
 # Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
