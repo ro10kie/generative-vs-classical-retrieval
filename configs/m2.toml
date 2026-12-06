@@ -108,8 +108,9 @@ edge = [  # the finalists' best (lr 1e-3, weight decay 3e-4) had the largest lea
   {lr = 0.003, weight_decay = 3e-4},
 ]
 
-[sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
-                                  # frozen, the same as [sasrec_reference]
+[sasrec]                          # gvcr.m2.sasrec; frozen on 2026-12-06: the best mean
+                                  # validation NDCG@10 over three seeds among the finalists of
+                                  # [sasrec_tuning]; RecBole's defaults but for weight decay
 hidden = 64
 inner = 256
 layers = 2
@@ -119,7 +120,7 @@ dropout_attn = 0.5
 layer_norm_eps = 1e-12
 init_std = 0.02
 lr = 0.001
-weight_decay = 0.0
+weight_decay = 3e-4               # L2, as torch.optim.Adam applies it (RecBole's default: 0)
 batch_size = 2048
 max_epochs = 300
 patience = 10
