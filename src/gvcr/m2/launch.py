@@ -1,9 +1,10 @@
-"""Launch SASRec and generative-retriever runs on Modal and write their result files here, with
-this checkout's commit. Front ends: scripts/m2_sasrec.py, scripts/m2_genret.py and the notebooks.
+"""Launch SASRec, generative-retriever and content two-tower runs on Modal and write their result
+files here, with this checkout's commit and the digest of its code at launch. Front ends:
+scripts/m2_sasrec.py, scripts/m2_genret.py, scripts/m2_content.py and the notebooks.
 
 Every (variant, seed) is its own GPU container, all in parallel. A variant is a set of overrides
-of the configuration's section (sasrec... or genret...); the empty variant is the section as
-written.
+of the configuration's section (sasrec..., genret... or content); the empty variant is the
+section as written.
 """
 
 from __future__ import annotations
@@ -15,8 +16,15 @@ from pathlib import Path
 import modal
 
 from gvcr.config import load_config
-from gvcr.m2.runs import GENRET_SECTIONS, train_genret_valid, train_sasrec_valid, write_sasrec_valid
-from gvcr.provenance import git_state
+from gvcr.m2.runs import (
+    RECORD_CODE,
+    family,
+    train_content_valid,
+    train_genret_valid,
+    train_sasrec_valid,
+    write_sasrec_valid,
+)
+from gvcr.provenance import code_digest, git_state
 
 
 def wait_for(call):
@@ -46,19 +54,22 @@ def run_valid(
         for seed in seeds if seeds is not None else [int(s) for s in cfg[section]["seeds"]]:
             jobs.append((variant, seed, cfg))
     paths = []
-    genret = section in GENRET_SECTIONS
     if smoke:
-        local = train_genret_valid if genret else train_sasrec_valid
+        local = {"genret": train_genret_valid, "content": train_content_valid,
+                 "sasrec": train_sasrec_valid}[family(section)]  # fmt: skip
         for variant, seed, cfg in jobs:
             out = local(cfg, section, seed, "cpu", Path(cfg["paths"]["data_dir"]) / "checkpoints")
             paths.append(write_sasrec_valid(cfg, section, seed, out))
         return paths
 
-    from gvcr.m2.modal_app import app, train_genret, train_sasrec
+    from gvcr.m2.modal_app import app, train_content, train_genret, train_sasrec
 
-    remote = train_genret if genret else train_sasrec
+    remote = {"genret": train_genret, "content": train_content,
+              "sasrec": train_sasrec}[family(section)]  # fmt: skip
 
-    state = git_state()
+    # What the containers run is this checkout as it is now: its commit and the digest of its
+    # code go into every record, however long the runs take and whatever changes meanwhile.
+    state, digest = git_state(), code_digest(*RECORD_CODE)
     with app.run():
         calls = []
         for variant, seed, cfg in jobs:
@@ -75,7 +86,9 @@ def run_valid(
                 failed.append(f"{json.dumps(variant)} seed {seed}: {type(e).__name__}: {e}")
                 print(f"FAILED {failed[-1]}", flush=True)
                 continue
-            path = write_sasrec_valid({**cfg, "_git": state}, section, seed, out)
+            path = write_sasrec_valid(
+                {**cfg, "_git": state, "_code_digest": digest}, section, seed, out
+            )
             m = out["metrics"]["all"]
             best = out.get("best_epoch", out.get("best_step"))
             last = out.get("epochs", out.get("steps"))

@@ -1,7 +1,10 @@
-"""Modal front end of milestone 2: SASRec training on a GPU (docs/design.md, 8.4).
+"""Modal front end of milestone 2: SASRec, generative-retriever and content two-tower training on
+a GPU (docs/design.md, 8.4 and 8.8).
 
     uv run modal run src/gvcr/m2/modal_app.py::upload   # prints the upload command; run it once
     uv run python scripts/m2_sasrec.py valid ...         # spawns `train_sasrec` below
+    uv run python scripts/m2_genret.py valid ...         # spawns `train_genret`
+    uv run python scripts/m2_content.py valid ...        # spawns `train_content`
 
 The container runs the same package code as local runs, with the configuration's data folder
 pointed at <volume>/m2. Git is not available in the container, so the caller passes its commit in
@@ -68,6 +71,23 @@ def train_genret(config: str, overrides: dict, section: str, seed: int) -> dict:
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
     return train_genret_valid(
+        cfg, section, seed, "cuda", Path(REMOTE_M2) / "checkpoints", after_checkpoint=volume.commit
+    )
+
+
+@app.function(gpu="L4", cpu=4.0, memory=16384, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def train_content(config: str, overrides: dict, section: str, seed: int) -> dict:
+    """Train one seed of the content two-tower and select it on validation
+    (gvcr.m2.runs.train_content_valid); the GPU type is set by the caller."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import train_content_valid
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    return train_content_valid(
         cfg, section, seed, "cuda", Path(REMOTE_M2) / "checkpoints", after_checkpoint=volume.commit
     )
 

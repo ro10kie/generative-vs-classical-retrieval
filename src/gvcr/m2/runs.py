@@ -1,4 +1,4 @@
-"""Run functions of milestone 2's first three rungs: what scripts/m2_*.py and notebooks/m2_*
+"""Run functions of milestone 2's rungs: what scripts/m2_*.py and notebooks/m2_*
 call. Each writes a result file with its configuration, seed and commit (CLAUDE.md, section 7):
 validation results to <results_dir>/valid/, test-period results only through gvcr.m2.heldout.
 """
@@ -11,18 +11,22 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import torch
 
 from gvcr.config import config_hash, load_config
-from gvcr.m2 import genret_train, sasrec
+from gvcr.m2 import content, genret_train, sasrec
 from gvcr.m2.baselines import (
     covisitation,
     covisitation_scorer,
     popularity,
     popularity_scorer,
 )
+from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.download import ENCODER, REPO, REVISION
 from gvcr.m2.harness import (
     HeldoutAccessError,
+    _block,
+    _labels,
     cases,
     catalogue,
     error_slices,
@@ -37,6 +41,10 @@ from gvcr.provenance import code_digest, file_digest, provenance, write_result
 
 SASREC_SECTIONS = ("sasrec_reference", "sasrec")
 GENRET_SECTIONS = ("genret_reference", "genret")
+CONTENT_SECTIONS = ("content",)
+# The modules whose source a validation record's code digest covers.
+RECORD_CODE = ("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs", "m2/tokenizer", "m2/genret",
+               "m2/beam", "m2/genret_train", "m2/text", "m2/content")  # fmt: skip
 # Which seeds run, where, and how many cases are decoded at once are not the configuration.
 NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk"}
 
@@ -64,6 +72,11 @@ def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
         own = {
             "encoder": ENCODER,
             "genret": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
+        }
+    elif rung in CONTENT_SECTIONS:
+        own = {
+            "encoder": ENCODER,
+            "content": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
         }
     else:
         raise ValueError(f"unknown rung {rung!r}")
@@ -119,17 +132,9 @@ def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -
         "config": config,
         "dataset": {"repo": REPO, "revision": REVISION},
         **payload,
-        "code_digest": code_digest(
-            "m2/harness",
-            "m2/baselines",
-            "m2/sasrec",
-            "m2/runs",
-            "m2/tokenizer",
-            "m2/genret",
-            "m2/beam",
-            "m2/genret_train",
-            "m2/text",
-        ),
+        # A run launched on Modal carries the digest of the code it was launched with (cfg
+        # "_code_digest", like its commit in "_git"); the files may have changed since.
+        "code_digest": cfg.get("_code_digest") or code_digest(*RECORD_CODE),
         **provenance(cfg, seed=seed),
     }
     if "hardware" not in record:  # a run on this machine; a remote run records its own
@@ -173,10 +178,18 @@ def run_baseline_test(cfg: dict, rung: str, allow_heldout: bool = False) -> dict
     )
 
 
+def family(section: str) -> str:
+    """The model a trained section configures: "sasrec", "genret" or "content"."""
+    for name, sections in (("sasrec", SASREC_SECTIONS), ("genret", GENRET_SECTIONS),
+                           ("content", CONTENT_SECTIONS)):  # fmt: skip
+        if section in sections:
+            return name
+    raise ValueError(f"no trained model in section {section!r}")
+
+
 def checkpoint_name(cfg: dict, section: str, seed: int) -> str:
     key, _ = rung_config(cfg, section)
-    family = "genret" if section in GENRET_SECTIONS else "sasrec"
-    return f"{family}-{key}-seed{seed}.pt"
+    return f"{family(section)}-{key}-seed{seed}.pt"
 
 
 def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarray, dict]:
@@ -222,6 +235,34 @@ def train_genret_valid(
         "checkpoint": checkpoint_name(cfg, section, seed),
         "hardware": hardware(device),
         "tokenizer": tokenizer_stats,
+        **out,
+    }
+
+
+def train_content_valid(
+    cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
+) -> dict:
+    """Train one seed of the content two-tower (8.8-f) and select it on validation; the caller
+    writes the record."""
+    ev = cfg["eval"]
+    cap = int(ev["history_cap"])
+    ds = load_dataset(cfg)
+    out = content.train(
+        cfg[section],
+        ev,
+        load_embeddings(cfg),
+        training(ds, cap),
+        ds,
+        cases(ds, "valid", cap),
+        seed,
+        device,
+        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        after_checkpoint,
+    )
+    return {
+        "section": section,
+        "checkpoint": checkpoint_name(cfg, section, seed),
+        "hardware": hardware(device),
         **out,
     }
 
@@ -300,6 +341,140 @@ def sasrec_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
     }
     write_result(
         Path(cfg["paths"]["results_dir"]) / "slices" / f"sasrec-{key}-seed{seed}.json", record
+    )
+    return record
+
+
+def code_depth(listed: np.ndarray, codes: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """For each case, the most leading codes that any listed item shares with the target: 0 when
+    no listed item has the target's first code, all of them only when the target is listed.
+    listed [n, beams] item indices, -1 for a beam that holds no item; codes [n_items, L]."""
+    t = codes[target][:, None, :]
+    c = codes[np.where(listed >= 0, listed, 0)]
+    shared = np.cumprod(c == t, axis=2).sum(2)
+    shared[listed < 0] = 0
+    return shared.max(1)
+
+
+@torch.no_grad()
+def first_code_rank(model, codes: np.ndarray, cs, device: str, chunk: int) -> np.ndarray:
+    """For each case, the rank (1: the best) of the target's first code among all first codes, by
+    the model's scores before anything is decoded."""
+    s = model.s
+    lo, hi = s.offsets[0], s.offsets[0] + s.sizes[0]
+    codes_t = torch.from_numpy(codes).to(device)
+    out = np.empty(len(cs), dtype=np.int64)
+    for a in range(0, len(cs), chunk):
+        part = slice(a, a + chunk)
+        h = genret_train.history_codes(codes_t, cs.history[part])
+        n = torch.from_numpy(cs.hist_len[part].astype(np.int64)).to(device)
+        target = codes_t[torch.from_numpy(cs.target[part].astype(np.int64)).to(device)]
+        # Position 0 reads the history and the start token only: the target does not leak in.
+        logits = model(h, n, target)[:, 0, lo:hi]
+        out[part] = ((logits > logits.gather(1, target[:, :1])).sum(1) + 1).cpu().numpy()
+    return out
+
+
+def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
+    """Error analysis of one trained seed of the generative retriever on the validation cases
+    (8.3-e, 8.8-h), from its checkpoint, written to <results_dir>/slices/. Besides error_slices:
+    `code_depth`, the share of cases whose list reaches 0, 1, ... of the target's leading codes
+    (all of them is a hit), by seen and unseen target and for the seen cases missed; recall on
+    seen cases by the size of the target's collision group (the items of the validation
+    catalogue sharing its codes before the collision code); and `first_code_rank`, where the
+    model ranks the target's first code before decoding, for seen cases whose list holds an item
+    with that first code or none (a low rank: the model's error; a high one: the search's). Its
+    metrics are those of the training run's best step, computed again here (on another device,
+    they may differ in the last digits)."""
+    ev = cfg["eval"]
+    cap, ks = int(ev["history_cap"]), [int(k) for k in ev["ks"]]
+    c = cfg[section]
+    ds = load_dataset(cfg)
+    cs = cases(ds, "valid", cap)
+    name = checkpoint_name(cfg, section, seed)
+    path = Path(checkpoint_dir) / name
+    model, codes = genret_train.load_best(path, device)
+    in_valid = catalogue(ds, "valid")
+    trie = Trie.build(codes, np.flatnonzero(in_valid), model.s.sizes).to(device)
+    codes_t = torch.from_numpy(codes).to(device)
+    lists = []
+
+    @torch.no_grad()
+    def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+        n = torch.from_numpy(hist_len.astype(np.int64)).to(device)
+        hc = genret_train.history_codes(codes_t, history)
+        items, scores = beam_search(model, hc, n, trie, int(c["beams"]))
+        lists.append(items.cpu().numpy())
+        return as_scores(items, scores, ds.n_items)
+
+    out = evaluate(score, ds, cs, ks, int(c["eval_chunk"]), device, return_ranks=True)
+    listed = np.concatenate(lists)
+    depth = code_depth(listed, codes, cs.target)
+    seen = ds.item_seen[cs.target]
+    missed = out["ranks"] > max(ks)
+    n_codes = codes.shape[1]
+    rank1 = first_code_rank(model, codes, cs, device, int(c["eval_chunk"]))
+    first_listed = depth >= 1
+    rank_bins = [(1, "1"), (2, "2-3"), (4, "4-10"), (11, "11-30"), (31, "31+")]
+
+    def rank_shares(chosen: np.ndarray) -> dict:
+        labels, n = _labels(rank1[chosen], rank_bins), max(1, int(chosen.sum()))
+        part = {b: float((labels == b).sum() / n) for _, b in rank_bins}
+        return {"cases": int(chosen.sum()), **part}
+
+    distinct_first = np.array(
+        [len(np.unique(row[row >= 0])) for row in np.where(listed >= 0, codes[listed, 0], -1)]
+    )
+
+    def shares(chosen: np.ndarray) -> dict:
+        part = np.bincount(depth[chosen], minlength=n_codes + 1) / max(1, chosen.sum())
+        return {"cases": int(chosen.sum()), **{str(d): float(v) for d, v in enumerate(part)}}
+
+    levels = int(c["levels"])
+    _, inv, cnt = np.unique(codes[in_valid, :levels], axis=0, return_inverse=True,
+                            return_counts=True)  # fmt: skip
+    group = np.zeros(ds.n_items, dtype=np.int64)
+    group[np.flatnonzero(in_valid)] = cnt[inv.ravel()]
+    labels = _labels(group[cs.target], [(0, "1"), (2, "2-4"), (5, "5-19"), (20, "20+")])
+    key, config = rung_config(cfg, section)
+    record = {
+        "experiment": "m2_valid_slices",
+        "rung": "genret",
+        "period": "valid",
+        "config_hash": key,
+        "config": config,
+        "checkpoint": name,
+        "checkpoint_sha256_16": file_digest(path),
+        "metrics": {k: v for k, v in out.items() if k != "ranks"},
+        "slices": error_slices(out["ranks"], ds, cs, ks),
+        "code_depth": {
+            "positions": n_codes,
+            "all": shares(np.ones(len(cs), dtype=bool)),
+            "seen": shares(seen),
+            "seen_missed": shares(seen & missed),
+            "unseen": shares(~seen),
+        },
+        "first_code_rank": {
+            "seen_first_code_listed": rank_shares(seen & first_listed),
+            "seen_first_code_not_listed": rank_shares(seen & ~first_listed),
+            "unseen": rank_shares(~seen),
+        },
+        "listed_distinct_first_codes": {
+            q: float(np.percentile(distinct_first, p))
+            for q, p in (("q25", 25), ("median", 50), ("q75", 75))
+        },
+        "seen_target_collision_group": {
+            label: {
+                "share": float((labels[seen] == label).mean()),
+                **_block(out["ranks"][seen & (labels == label)], ks),
+            }
+            for label in ["1", "2-4", "5-19", "20+"]
+        },
+        "hardware": hardware(device),
+        **provenance(cfg, seed=seed),
+    }
+    write_result(
+        Path(cfg["paths"]["results_dir"]) / "slices" / f"genret-{key}-seed{seed}.json", record
     )
     return record
 

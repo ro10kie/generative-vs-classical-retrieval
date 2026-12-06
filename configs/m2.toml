@@ -183,3 +183,23 @@ eval_chunk = 1024
 matmul_precision = "high"
 seeds = [0, 1, 2]
 gpu = "H100"
+
+[content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes,
+                                  # learning rate and batch size (6.1-d; 6.2: about 5,200 positions)
+dim = 128                         # tower output, cosine scores
+hidden = 256                      # the query tower's GRU
+item_hidden = 512                 # the item tower: 768 -> 512 -> dim, ReLU
+temperature = 0.05
+n_uniform = 32768                 # more than the items with a training row: every such item once
+in_batch = true                   # false: the full softmax alone, no in-batch candidates (8.8-f)
+lr = 0.001                        # Adam
+batch_size = 5120                 # training examples per batch
+max_epochs = 100                  # passes over the training examples, at most
+patience = 5                      # passes without a better validation NDCG@10
+matmul_precision = "high"         # TF32 matrix products
+seeds = [0, 1, 2]
+gpu = "H100"
+
+[content_tuning]                  # variants on top of [content] (8.8-f); scripts/m2_content.py
+                                  # valid --stage <name> --seeds 0 1 2. Results in WORKLOG.md
+a = [{in_batch = false}]          # the full softmax alone

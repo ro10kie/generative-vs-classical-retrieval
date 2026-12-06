@@ -5,41 +5,54 @@ training and validation scoring.
                                              [--stage NAME | --variants JSON] [--seeds 0 1 2]
                                              [--gpu L4] [--smoke]
     uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
+    uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
+                                              --checkpoints DIR [--set KEY=VALUE] [--smoke]
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each fits its seed's
 tokenizer, trains the decoder and keeps the step with the best validation NDCG@10. Result files
 are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --stage NAME runs
 the variants of [genret_tuning] NAME on top of [genret_reference], seed 0 unless --seeds says
 otherwise. codes: the seed's semantic IDs and how they fill the code space, on the local CPU.
+slices: the error analysis of a trained seed on validation (8.3-e, 8.8-h), on the local CPU,
+from a local checkpoint (copy it from the volume with
+`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
 Logic: gvcr.m2.runs, gvcr.m2.genret_train.
 """
 
 import argparse
 import json
+from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.launch import run_valid
-from gvcr.m2.runs import genret_codes
+from gvcr.m2.runs import genret_codes, genret_slices
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid", "codes"])
+parser.add_argument("mode", choices=["valid", "codes", "slices"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--section", default="genret", choices=["genret_reference", "genret"])
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
 parser.add_argument("--stage", default=None, help="valid: a stage of [genret_tuning]")
 parser.add_argument("--variants", default=None, help="valid: a JSON list of overrides")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
-parser.add_argument("--seed", type=int, default=0, help="codes: which seed")
+parser.add_argument("--seed", type=int, default=0, help="codes, slices: which seed")
 parser.add_argument("--gpu", default=None)
+parser.add_argument("--checkpoints", type=Path, default=None, help="slices: a local folder")
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
-if args.mode == "codes":
+if args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
     )
-    print(json.dumps(genret_codes(cfg, args.section, args.seed)[1], indent=1))
+    if args.mode == "codes":
+        print(json.dumps(genret_codes(cfg, args.section, args.seed)[1], indent=1))
+    else:
+        out = genret_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")
+        print(out["config_hash"], json.dumps(out["metrics"]["all"]))
+        print(json.dumps(out["code_depth"], indent=1))
+        print(json.dumps(out["seen_target_collision_group"], indent=1))
 else:
     listed, section = None, args.section
     if args.stage:

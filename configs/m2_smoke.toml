@@ -71,3 +71,17 @@ max_steps = 6
 eval_every = 3
 beams = 10
 seeds = [0, 1]
+
+[genret_tuning]
+a = [{width = 8}]
+
+[content]                         # tiny towers that train on the laptop CPU in seconds
+dim = 8
+hidden = 16
+item_hidden = 16
+batch_size = 64
+max_epochs = 2
+seeds = [0]
+
+[content_tuning]
+a = [{in_batch = false}]
