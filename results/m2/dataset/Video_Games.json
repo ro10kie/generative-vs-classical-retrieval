@@ -1,0 +1,198 @@
+{
+  "experiment": "m2_data",
+  "category": "Video_Games",
+  "history_cap": 20,
+  "conversion": {
+    "category": "Video_Games",
+    "files": {
+      "train": "data/m2/hf/benchmark/5core/timestamp_w_his/Video_Games.train.csv",
+      "valid": "data/m2/hf/benchmark/5core/timestamp_w_his/Video_Games.valid.csv",
+      "test": "data/m2/hf/benchmark/5core/timestamp_w_his/Video_Games.test.csv"
+    },
+    "checks_failed_rows": {
+      "ids_missing": 0,
+      "ts_missing_or_negative": 0,
+      "ts_outside_file_period": 0,
+      "positions_not_0_to_n": 0,
+      "history_not_earlier_rows": 0,
+      "ts_decreasing_along_user": 0,
+      "repeated_user_item_pairs": 0,
+      "users_below_5_rows": 0,
+      "items_below_5_rows": 0
+    },
+    "site_comparison": {
+      "users": {
+        "count": 94762,
+        "site_k": 94.8,
+        "matches": true
+      },
+      "items": {
+        "count": 25612,
+        "site_k": 25.6,
+        "matches": true
+      },
+      "interactions": {
+        "count": 814586,
+        "site_k": 814.6,
+        "matches": true
+      },
+      "train": {
+        "count": 736827,
+        "site_k": 736.8,
+        "matches": true
+      },
+      "valid": {
+        "count": 34510,
+        "site_k": 34.5,
+        "matches": true
+      },
+      "test": {
+        "count": 43249,
+        "site_k": 43.2,
+        "matches": true
+      }
+    }
+  },
+  "case_counts": {
+    "items": {
+      "all": 25612,
+      "with_training_row": 22976,
+      "without_training_row": 2636,
+      "valid_catalogue": 24070,
+      "valid_catalogue_without_training_row": 1094
+    },
+    "periods": {
+      "train": {
+        "rows": 736827,
+        "cases": 645265,
+        "dropped_empty_history": 91562,
+        "cut_by_cap": 48682,
+        "same_timestamp_in_history": 61,
+        "history_some_items_without_training_row": 0,
+        "history_only_items_without_training_row": 0,
+        "history_length_mean": 8.275502313003186,
+        "history_length_median": 4.0
+      },
+      "valid": {
+        "rows": 34510,
+        "cases": 33094,
+        "dropped_empty_history": 1416,
+        "cut_by_cap": 2802,
+        "same_timestamp_in_history": 0,
+        "history_some_items_without_training_row": 7043,
+        "history_only_items_without_training_row": 646,
+        "history_length_mean": 9.571946576418686,
+        "history_length_median": 5.0,
+        "unseen_cases": 9223,
+        "unseen_share": 0.27869100138998004
+      },
+      "test": {
+        "rows": 43249,
+        "cases": 41465,
+        "dropped_empty_history": 1784,
+        "cut_by_cap": 3372,
+        "same_timestamp_in_history": 0,
+        "history_some_items_without_training_row": 18979,
+        "history_only_items_without_training_row": 6789,
+        "history_length_mean": 9.474448329916797,
+        "history_length_median": 5.0,
+        "unseen_cases": 25002,
+        "unseen_share": 0.6029663571686965
+      }
+    }
+  },
+  "specgr_comparison": {
+    "items_k": {
+      "ours": 25.6,
+      "specgr": 25.6,
+      "matches": true
+    },
+    "unseen_items_share": {
+      "ours": 0.103,
+      "specgr": 0.103,
+      "matches": true
+    },
+    "train_examples_k": {
+      "ours": 645.3,
+      "specgr": 645.3,
+      "matches": true
+    },
+    "valid_cases_k": {
+      "ours": 33.1,
+      "specgr": 33.1,
+      "matches": true
+    },
+    "valid_unseen_share": {
+      "ours": 0.279,
+      "specgr": 0.279,
+      "matches": true
+    },
+    "test_cases_k": {
+      "ours": 41.5,
+      "specgr": 41.5,
+      "matches": true
+    },
+    "test_unseen_share": {
+      "ours": 0.603,
+      "specgr": 0.603,
+      "matches": true
+    },
+    "train_items": {
+      "ours": 22976,
+      "specgr": 22976,
+      "matches": true
+    },
+    "valid_catalogue": {
+      "ours": 24070,
+      "specgr": 24070,
+      "matches": true
+    }
+  },
+  "item_text": {
+    "meta_records": 137269,
+    "meta_repeated_parent_asin": 0,
+    "all_items": {
+      "items": 25612,
+      "has_record": 25612,
+      "has_title": 25611,
+      "has_description": 18796,
+      "has_title_and_description": 18795,
+      "has_features": 22307,
+      "has_categories": 24743
+    },
+    "items_with_training_row": {
+      "items": 22976,
+      "has_record": 22976,
+      "has_title": 22975,
+      "has_description": 18076,
+      "has_title_and_description": 18075,
+      "has_features": 19762,
+      "has_categories": 22153
+    },
+    "items_without_training_row": {
+      "items": 2636,
+      "has_record": 2636,
+      "has_title": 2636,
+      "has_description": 720,
+      "has_title_and_description": 720,
+      "has_features": 2545,
+      "has_categories": 2590
+    }
+  },
+  "code_digest": "f164d576e84e239c",
+  "commit": "457c5b3",
+  "dirty": false,
+  "started_at": "2026-12-06T18:01:49+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
