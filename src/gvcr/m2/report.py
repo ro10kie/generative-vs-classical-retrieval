@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import polars as pl
 
 
@@ -27,3 +30,38 @@ def item_text_table(record: dict) -> pl.DataFrame:
         [{"items": group, **text[group]} for group in
          ("all_items", "items_with_training_row", "items_without_training_row")]
     )  # fmt: skip
+
+
+def _load(results_dir: Path, split: str, rung: str) -> list[dict]:
+    files = sorted((Path(results_dir) / split).glob(f"{rung}-*.json"))
+    rows = [json.loads(f.read_text()) for f in files]
+    return [r for r in rows if not (r.get("dirty") or r.get("smoke"))]
+
+
+def valid_table(results_dir: Path, rung: str, keys: tuple[str, ...] = ()) -> pl.DataFrame:
+    """Validation results of a rung, one row per result file (clean commits only), best
+    validation NDCG@10 first. `keys`: configuration keys of the rung's section to show."""
+    rows = []
+    for r in _load(results_dir, "valid", rung):
+        section = r["config"].get(rung, {})
+        m = r["metrics"]
+        row = {"config": r["config_hash"], "seed": r.get("seed")}
+        row |= {k: section.get(k) for k in keys}
+        row |= {
+            "ndcg@10": m["all"]["ndcg@10"],
+            "recall@10": m["all"]["recall@10"],
+            "recall@50": m["all"]["recall@50"],
+            "ndcg@50": m["all"]["ndcg@50"],
+            "recall@50_seen": m["seen"]["recall@50"],
+            "recall@50_unseen": m["unseen"]["recall@50"],
+        }
+        if "best_epoch" in r:
+            row |= {
+                "best_epoch": r["best_epoch"],
+                "epochs": r["epochs"],
+                "seconds": r.get("seconds_this_run"),
+            }
+        rows.append(row)
+    if not rows:
+        return pl.DataFrame()
+    return pl.DataFrame(rows, strict=False).sort("ndcg@10", descending=True)
