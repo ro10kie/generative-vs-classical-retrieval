@@ -30,7 +30,7 @@ from gvcr.m2.harness import (
     training,
 )
 from gvcr.m2.heldout import check_allowed, evaluate_test
-from gvcr.provenance import code_digest, provenance, write_result
+from gvcr.provenance import code_digest, file_digest, provenance, write_result
 
 SASREC_SECTIONS = ("sasrec_reference", "sasrec")
 NOT_PART_OF_A_MODEL = {"seeds", "gpu"}  # which seeds run, and where, is not the configuration
@@ -264,13 +264,24 @@ def run_sasrec_test(
         ]
         if missing:  # every seed together, or none (8.3-i)
             raise FileNotFoundError(f"checkpoints missing: {missing}")
+        for s in seeds:
+            state = sasrec.load_checkpoint(Path(checkpoint_dir) / checkpoint_name(cfg, section, s))
+            state = state["state"]
+            c = cfg[section]
+            if state["epoch"] < int(c["max_epochs"]) and state["bad"] < int(c["patience"]):
+                raise RuntimeError(f"{checkpoint_name(cfg, section, s)}: training did not finish")
     results = []
     for section in sections:
-        fns = {}
+        fns, used = {}, {}
         for seed in [int(s) for s in cfg[section]["seeds"]]:
             path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
             model, vocab = sasrec.load_best(cfg[section], ev, tr, path, device)
             fns[str(seed)] = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
+            used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
         config = configs[section][1]
-        results.append(evaluate_test(cfg, "sasrec", ROLE[section], config, fns, True, device))
+        results.append(
+            evaluate_test(
+                cfg, "sasrec", ROLE[section], config, fns, True, device, extra={"checkpoints": used}
+            )
+        )
     return results

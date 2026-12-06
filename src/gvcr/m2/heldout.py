@@ -136,9 +136,11 @@ def evaluate_test(
     score_fns: dict[str, ScoreFn],
     allow_heldout: bool = False,
     device: str = "cpu",
+    extra: dict | None = None,
 ) -> dict:
     """Evaluate one configuration of a rung on the test period, every seed together (`score_fns`
-    maps a seed, or "-" for a rung without seeds, to its scoring function)."""
+    maps a seed, or "-" for a rung without seeds, to its scoring function). `extra` goes into the
+    result and the log entry as it is (for example the checkpoints a rung was scored from)."""
     if not allow_heldout:
         raise HeldoutAccessError(
             "the test period is evaluated only with allow_heldout=True, for a configuration "
@@ -170,6 +172,7 @@ def evaluate_test(
         "seeds": list(per_seed),
         "metrics": _mean_and_spread(per_seed),
         "metrics_per_seed": per_seed,
+        **(extra or {}),
         **provenance(cfg, seed=None),
     }
     path = write_result(
@@ -185,6 +188,7 @@ def evaluate_test(
         "config": config,
         "result_file": str(path),
         "metrics": result["metrics"],
+        **(extra or {}),
         **{k: result[k] for k in ("commit", "dirty", "started_at", "config_source", "smoke")},
     }
     _append(cfg, entry)

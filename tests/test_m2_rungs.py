@@ -197,3 +197,68 @@ def test_a_checkpoint_loads_to_the_cpu_whatever_device_wrote_it(data, tmp_path):
     torch.set_rng_state(saved["rng_cpu"])
     out = sasrec.train(SMALL, cfg["eval"], tr, ds, cases(ds, "valid", CAP), 0, "cpu", path, pop)
     assert out["resumed_after_epoch"] == 1 and out["epochs"] == 2
+
+
+def test_a_run_records_which_training_code_trained_which_epochs(data, tmp_path):
+    ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
+    valid, pop = cases(ds, "valid", CAP), popularity(tr, 0, 1_000)
+    path = tmp_path / "run.pt"
+    one = {**SMALL, "max_epochs": 1}
+    first = sasrec.train(one, cfg["eval"], tr, ds, valid, 0, "cpu", path, pop, log=lambda _: None)
+    digest = first["segments"][0]["code_digest"]
+    assert first["segments"] == [{"from_epoch": 1, "to_epoch": 1, "code_digest": digest}]
+    second = sasrec.train(
+        SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", path, pop, log=lambda _: None
+    )
+    assert [(s["from_epoch"], s["to_epoch"]) for s in second["segments"]] == [(1, 1), (2, 2)]
+
+    # An unfinished checkpoint written by other training code is not resumed.
+    other = tmp_path / "other.pt"
+    sasrec.train(one, cfg["eval"], tr, ds, valid, 0, "cpu", other, pop, log=lambda _: None)
+    saved = sasrec.load_checkpoint(other)
+    saved["state"]["segments"][-1]["code_digest"] = "something else"
+    torch.save(saved, other)
+    with pytest.raises(RuntimeError, match="other training code"):
+        sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", other, pop, log=lambda _: None)
+
+
+def _with_sasrec_sections(cfg: dict, final_epochs: int) -> dict:
+    keep = {k: v for k, v in SMALL.items()}
+    return {
+        **cfg,
+        "popularity": {"days": 0},
+        "sasrec_reference": {**keep, "seeds": [0], "gpu": "cpu"},
+        "sasrec": {
+            **keep,
+            "weight_decay": 1e-4,
+            "max_epochs": final_epochs,
+            "seeds": [0],
+            "gpu": "cpu",
+        },
+    }
+
+
+def test_the_test_step_scores_finished_checkpoints_and_records_them(data, tmp_path):
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.runs import run_sasrec_test, train_sasrec_valid
+
+    cfg = _with_sasrec_sections(data["cfg"], final_epochs=2)
+    ckpt = tmp_path / "checkpoints"
+    train_sasrec_valid(cfg, "sasrec_reference", 0, "cpu", ckpt)
+    short = {**cfg, "sasrec": {**cfg["sasrec"], "max_epochs": 1}}  # stops before the configured 2
+    train_sasrec_valid(short, "sasrec", 0, "cpu", ckpt)
+    import shutil
+
+    from gvcr.m2.runs import checkpoint_name
+
+    shutil.copy(
+        ckpt / checkpoint_name(short, "sasrec", 0), ckpt / checkpoint_name(cfg, "sasrec", 0)
+    )
+    with pytest.raises(RuntimeError, match="did not finish"):
+        run_sasrec_test(cfg, ckpt, allow_heldout=True)
+    assert read_log(cfg) == []  # refused before any evaluation
+    train_sasrec_valid(cfg, "sasrec", 0, "cpu", ckpt)  # finishes the run
+    results = run_sasrec_test(cfg, ckpt, allow_heldout=True)
+    assert [r["role"] for r in results] == ["reference", "final"]
+    entries = read_log(cfg)
+    assert all(e["checkpoints"]["0"]["sha256_16"] for e in entries)

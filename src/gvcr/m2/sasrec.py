@@ -13,9 +13,14 @@ item embeddings; weights drawn from N(0, 0.02). It differs in four ways:
   ranked by the popularity rung's list (8.4-a, option b);
 - attention uses torch's scaled_dot_product_attention with a causal mask (histories are packed
   to the left, so no position attends to padding);
-- one example per training example, every epoch (RecBole's sequential loader does the same).
+- one example per training example, every epoch (RecBole's sequential loader does the same);
+- early stopping counts only a strictly better validation NDCG@10 as an improvement and stops
+  after `patience` epochs without one; RecBole's `early_stopping` (recbole/utils/utils.py) also
+  counts an equal value and stops after `stopping_step` + 1 such epochs.
 
 Training checkpoints after every epoch and resumes from the checkpoint (CLAUDE.md, section 8).
+The checkpoint records the digest of the training code for each stretch of epochs; an unfinished
+run is not resumed with other training code, and the result lists the stretches.
 Each epoch ends with the validation metrics; training stops after `patience` epochs without a
 better validation NDCG@10, and the best epoch's weights are kept (8.3-f).
 """
@@ -34,6 +39,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from gvcr.m2.harness import Cases, Dataset, Training, evaluate
+from gvcr.provenance import code_digest
+
+TRAINING_CODE = ("m2/sasrec", "m2/harness")  # the model, the loop, and the early-stopping metric
 
 
 @dataclass(frozen=True)
@@ -191,11 +199,27 @@ def train(
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         state = saved["state"]
+        finished = state["epoch"] >= int(c["max_epochs"]) or state["bad"] >= int(c["patience"])
+        written_by = (state.get("segments") or [{}])[-1].get("code_digest")
+        if not finished and written_by != code_digest(*TRAINING_CODE):
+            raise RuntimeError(
+                f"{checkpoint} was trained by other training code ({written_by}); delete it to "
+                "train this configuration again"
+            )
         torch.set_rng_state(saved["rng_cpu"])
         if device == "cuda" and saved.get("rng_cuda") is not None:
             torch.cuda.set_rng_state(saved["rng_cuda"])
         log(f"resumed after epoch {state['epoch']}")
     resumed_after = state["epoch"]
+    segments = state.setdefault("segments", [])
+    if state["epoch"] < int(c["max_epochs"]) and state["bad"] < int(c["patience"]):
+        segments.append(
+            {
+                "from_epoch": state["epoch"] + 1,
+                "to_epoch": None,
+                "code_digest": code_digest(*TRAINING_CODE),
+            }
+        )
     gen = torch.Generator(device="cpu")
     batch, n = int(c["batch_size"]), len(seq)
     t0 = time.time()
@@ -215,6 +239,7 @@ def train(
             total_t += loss.detach() * len(idx)  # summed on the device: no sync per step
         total = float(total_t)
         state["epoch"] += 1
+        segments[-1]["to_epoch"] = state["epoch"]
         metrics = evaluate(scorer(model, vocab, fallback, device), ds, valid, ks, chunk, device)
         value = metrics["all"][select]
         state["curve"].append({"epoch": state["epoch"], "loss": total / n, select: value})
@@ -249,6 +274,7 @@ def train(
         "curve": state["curve"],
         "seconds_this_run": round(time.time() - t0, 1),
         "resumed_after_epoch": resumed_after,  # 0: trained in one go
+        "segments": state.get("segments"),  # epochs trained by each version of the training code
         "vocab_items": len(vocab),
     }
 
