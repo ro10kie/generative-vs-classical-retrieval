@@ -328,8 +328,8 @@ Where the backlog waits (grid-3: one round each, indicative; the job's vertices 
 chain (Kafka source and the Python parse step) has sent that the keyed window function has not
 read yet. Busy and backpressured: shares of time, means over subtasks and over the samples of
 the measured window; Flink itself averages each over the preceding 60 s (`TimerGauge`, Flink
-source, release-2.2 branch). `source_out_pool_max`: the fullest output buffer pool of a source
-subtask.
+source, release-2.3 branch). `source_out_pool_max`: the fullest output buffer pool of a source
+subtask; above 1 when it holds overdraft buffers (`LocalBufferPool`).
 
 <!-- results:m1-stream-backlog:start -->
 | run | commit | p50_ms | last_write_after_send_s | kafka_unread_at_send_end | in_flight_at_send_end | in_flight_max | keyed_busy | source_busy | source_backpressured | source_out_pool_max |
@@ -337,6 +337,10 @@ subtask.
 | grid-3-default-9000-r1 | 935393c | 5208.7 | 9.17 | 0 | 45494 | 45494 | 1.00 | 0.14 | 0.00 | 0.75 |
 | grid-3-low-6000-r1 | 935393c | 18295.7 | 16.81 | 6843 | 60563 | 91630 | 1.00 | 0.26 | 0.42 | 1.25 |
 <!-- results:m1-stream-backlog:end -->
+
+In both, the Python window function is the bottleneck and the backlog waits in the source's output
+buffers; the source keeps reading Kafka, so its lag stays at 0 until those buffers are full
+(`docs/design.md`, 6.5, "Measured runs").
 
 ## How results are verified
 
@@ -361,7 +365,10 @@ subtask.
   at the validation cut, at the end of the replay and after a replay with the task manager
   killed; the window encoding and update are unit-tested without Flink (`streaming/tests/`).
   The service's store path is tested against Valkey in CI: its answer through the store equals
-  its answer for the same clicks in the request (`tests/test_runs.py -k cpp`).
+  its answer for the same clicks in the request (`tests/test_runs.py -k cpp`). A latency run
+  counts only if the producer kept its schedule (at least 99% of the offered rate, p99 lateness
+  at most 1 ms); each run records the Flink image, the savepoint and store snapshot it restored,
+  and the commit; the summaries are unit-tested (`tests/test_stream_data.py`).
 
 ## Reproducing
 
