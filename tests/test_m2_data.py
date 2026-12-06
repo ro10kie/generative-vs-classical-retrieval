@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import random
 
 import polars as pl
 import pytest
@@ -37,11 +38,14 @@ def test_well_formed_files_convert_to_the_official_order(tmp_path):
     items = pl.read_parquet(paths.items)
     inter = pl.read_parquet(paths.interactions)
 
-    # Users and items are numbered in the order of their id strings.
+    # Users are numbered in the order of their ids, items in the order of their ids' SHA-256.
     assert users["user_id"].to_list() == sorted(seqs)
-    asins = sorted({asin for rows in seqs.values() for asin, _ in rows})
-    assert items["parent_asin"].to_list() == asins
+    asins = {asin for rows in seqs.values() for asin, _ in rows}
+    by_hash = sorted(asins, key=lambda a: hashlib.sha256(a.encode()).hexdigest())
+    assert by_hash != sorted(asins)  # the two orders differ here, so the test tells them apart
+    assert items["parent_asin"].to_list() == by_hash
     assert items["item"].to_list() == list(range(len(asins)))
+    assert set(items.columns) == {"item", "parent_asin", "first_ts", "first_period", "train_rows"}
 
     # Every user's rows, in the official order, with positions 0..n-1 and the file's period.
     asin = dict(zip(items["item"], items["parent_asin"], strict=True))
@@ -54,16 +58,27 @@ def test_well_formed_files_convert_to_the_official_order(tmp_path):
         assert rows["period"].to_list() == [PERIODS.index(period_of(t)) for _, t in expected]
     assert inter.height == sum(len(r) for r in seqs.values())
 
-    # Per item: first interaction, its period, training rows, all rows.
+    # Per item: first interaction, its period, training rows.
     for row in items.iter_rows(named=True):
         times = [t for rows in seqs.values() for a, t in rows if a == row["parent_asin"]]
         assert row["first_ts"] == min(times)
         assert row["first_period"] == PERIODS.index(period_of(min(times)))
         assert row["train_rows"] == sum(t < VALID_START for t in times)
-        assert row["rows"] == len(times)
-    late = items.filter(pl.col("parent_asin").str.starts_with("N_"))
+    late = items.filter(pl.col("parent_asin").str.starts_with("N_")).sort("parent_asin")
     assert late["train_rows"].to_list() == [0, 0]
     assert late["first_period"].to_list() == [2, 1]  # N_TEST, N_VALID
+
+
+def test_the_order_of_rows_in_the_files_does_not_matter(tmp_path):
+    lines = official_lines(synthetic_sequences())
+    _convert(tmp_path / "a", lines)
+    rng = random.Random(5)
+    shuffled = {p: rng.sample(v, len(v)) for p, v in lines.items()}
+    _convert(tmp_path / "b", shuffled)
+    for name in ("interactions", "items", "users"):
+        a = pl.read_parquet(getattr(M2Paths.from_config(_cfg(tmp_path / "a")), name))
+        b = pl.read_parquet(getattr(M2Paths.from_config(_cfg(tmp_path / "b")), name))
+        assert a.equals(b), name
 
 
 def _corrupt(lines, period, index, fn):
@@ -137,17 +152,35 @@ def test_a_missing_row_breaks_positions_and_histories(tmp_path):
         convert(_cfg(tmp_path))
 
 
-def test_a_repeated_pair_and_a_short_user_are_caught(tmp_path):
+def test_a_repeated_pair_a_short_user_and_a_rare_item_are_caught(tmp_path):
     seqs = synthetic_sequences()
     # User U009 reviews its first item again, later, with a correct history.
     seqs["U009"] = [*seqs["U009"], (seqs["U009"][0][0], TEST_START + 900)]
     # A user with four rows.
     seqs["U999"] = [("I000", 10), ("I001", 20), ("I002", 30), ("I003", 40)]
+    # An item with four rows.
+    for user_id in ("U000", "U001", "U002", "U003"):
+        seqs[user_id] = [*seqs[user_id], ("RARE", TEST_START + 950)]
     write_split_files(tmp_path / "data", official_lines(seqs))
     with pytest.raises(ValueError) as err:
         convert(_cfg(tmp_path))
     assert "'repeated_user_item_pairs': 1" in str(err.value)
     assert "'users_below_5_rows': 1" in str(err.value)
+    assert "'items_below_5_rows': 1" in str(err.value)
+
+
+@pytest.mark.parametrize("bad_ts", ["", "-5"])
+def test_a_missing_or_negative_timestamp_is_caught(tmp_path, bad_ts):
+    lines = official_lines(synthetic_sequences())
+    lines = _corrupt(
+        lines,
+        "train",
+        0,
+        lambda line: ",".join([*_fields(line)[:3], bad_ts, _fields(line)[4]]),
+    )
+    write_split_files(tmp_path / "data", lines)
+    with pytest.raises(ValueError, match="'ts_missing_or_negative': 1"):
+        convert(_cfg(tmp_path))
 
 
 def test_item_text_counts_blank_fields_as_missing(tmp_path):

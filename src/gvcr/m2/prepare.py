@@ -15,6 +15,7 @@ import polars as pl
 
 from gvcr.m2.data import M2Paths, convert, item_text_counts
 from gvcr.m2.harness import case_counts, load_dataset
+from gvcr.m2.heldout import log_count_read
 from gvcr.m2.published import SPECGR_ITEM_ORDER, SPECGR_TABLE_A2
 from gvcr.m2.smoke import make_smoke_data
 from gvcr.provenance import code_digest, provenance, write_result
@@ -50,9 +51,11 @@ def compare_with_specgr(category: str, counts: dict) -> dict:
 def prepare(cfg: dict, force: bool = False) -> dict:
     paths = M2Paths.from_config(cfg)
     conversion = make_smoke_data(cfg, force) if cfg.get("smoke") else convert(cfg, force)
-    ds = load_dataset(cfg)
+    # The test period is read for counts without any prediction (8.3-i, step 1), and logged.
+    ds = load_dataset(cfg, allow_heldout=True)
     cap = int(cfg["eval"]["history_cap"])
     counts = case_counts(ds, cap)
+    log_count_read(cfg, "case counts: cases, unseen share, cut, same-timestamp (8.3-b, 8.3-g)")
     # The smoke stand-in has no metadata of its own; its items are items of the real category.
     meta_dir = Path(cfg["smoke_data"]["source_data_dir"]) if cfg.get("smoke") else paths.data
     meta_file = M2Paths(meta_dir, paths.results, paths.category).meta_file

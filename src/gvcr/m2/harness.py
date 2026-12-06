@@ -7,13 +7,15 @@
   cases rank every item.
 - Seen and unseen (8.3-e): a case is seen when its target has a training row.
 - Metrics (8.3-f): Recall@K and NDCG@K from the target's rank; equal scores are ordered by the
-  item's index; nothing is removed from a ranking.
+  item's index (a hash order, gvcr.m2.data); nothing is removed from a ranking; a target the rung
+  gives -inf is not in its list, which counts as a miss at every K.
 - The random line (8.3-d): what a list of K unseen items drawn at random would score.
 
 A rung sees only a case's history (`ScoreFn`) and what it is fitted on (`Training`): never the
-target, whether an item has training rows, or when an item first occurs. Test-period cases are
-built only with `allow_heldout=True`, which only gvcr.m2.heldout passes (8.3-i); case_counts
-reads them for counts alone (8.3-i, step 1).
+target, the item table, or when an item first occurs. The test period's rows are loaded only by
+`load_dataset(cfg, allow_heldout=True)`, which gvcr.m2.heldout.evaluate_test calls (8.3-i), and
+gvcr.m2.prepare for counts without any prediction (8.3-i, step 1); without it the Dataset holds no
+test-period row, so no case, history or count can come from that period.
 """
 
 from __future__ import annotations
@@ -31,8 +33,10 @@ from gvcr.m2.data import PERIODS, M2Paths
 PERIOD_CODE = {name: code for code, name in enumerate(PERIODS)}
 
 # history [b, cap] int32, oldest first, -1 after the last item; hist_len [b] int32
-#   -> scores [b, n_items] over every item of the item table (float; -inf: cannot score)
+#   -> scores [b, n_items] over every item of the item table (float; -inf: not in the list)
 ScoreFn = Callable[[np.ndarray, np.ndarray], "torch.Tensor | np.ndarray"]
+
+MISS = np.iinfo(np.int64).max  # the rank of a target that is not in the rung's list
 
 
 class HeldoutAccessError(RuntimeError):
@@ -43,7 +47,8 @@ class HeldoutAccessError(RuntimeError):
 class Dataset:
     """The converted tables of one category as arrays. Rows are sorted by user and position,
     and every user's positions are 0, 1, ..., n - 1 (checked on load), so the row of a user's
-    item at position p is the row at position 0 plus p."""
+    item at position p is the row at position 0 plus p. Without `heldout`, the test period's
+    rows are left out; they are the last rows of their users, so the positions stay 0..n-1."""
 
     user: np.ndarray  # int32
     item: np.ndarray  # int32
@@ -52,6 +57,7 @@ class Dataset:
     period: np.ndarray  # int8
     item_train_rows: np.ndarray  # int32 [n_items]
     item_first_period: np.ndarray  # int8 [n_items]
+    heldout: bool = False  # whether the test period's rows are loaded
 
     @property
     def n_items(self) -> int:
@@ -73,9 +79,12 @@ def check_layout(user: np.ndarray, pos: np.ndarray) -> None:
         raise ValueError("rows are not sorted by user with positions 0..n-1")
 
 
-def load_dataset(cfg: dict) -> Dataset:
+def load_dataset(cfg: dict, allow_heldout: bool = False) -> Dataset:
+    """The category's tables; the test period's rows only with `allow_heldout` (8.3-i)."""
     paths = M2Paths.from_config(cfg)
     inter = pl.read_parquet(paths.interactions)
+    if not allow_heldout:
+        inter = inter.filter(pl.col("period") != PERIOD_CODE["test"])
     items = pl.read_parquet(paths.items).sort("item")
     if not np.array_equal(items["item"].to_numpy(), np.arange(items.height)):
         raise ValueError("items are not numbered 0..n-1")
@@ -87,6 +96,7 @@ def load_dataset(cfg: dict) -> Dataset:
         period=inter["period"].to_numpy().astype(np.int8),
         item_train_rows=items["train_rows"].to_numpy().astype(np.int32),
         item_first_period=items["first_period"].to_numpy().astype(np.int8),
+        heldout=allow_heldout,
     )
     check_layout(ds.user, ds.pos)
     return ds
@@ -110,6 +120,11 @@ class Cases:
 
 
 def _build_cases(ds: Dataset, period: str, cap: int) -> Cases:
+    if period == "test" and not ds.heldout:
+        raise HeldoutAccessError(
+            "the Dataset holds no test-period rows: load_dataset(cfg, allow_heldout=True) is "
+            "called only by gvcr.m2.heldout.evaluate_test and for counts (8.3-i)"
+        )
     rows = np.flatnonzero((ds.period == PERIOD_CODE[period]) & (ds.pos >= 1))
     full_len = ds.pos[rows]
     hist_len = np.minimum(full_len, cap).astype(np.int32)
@@ -130,12 +145,9 @@ def _build_cases(ds: Dataset, period: str, cap: int) -> Cases:
     )
 
 
-def cases(ds: Dataset, period: str, cap: int, allow_heldout: bool = False) -> Cases:
-    """The cases of a period ("valid" or "test"), or the training examples ("train")."""
-    if period == "test" and not allow_heldout:
-        raise HeldoutAccessError(
-            "test-period cases are built only by gvcr.m2.heldout.evaluate_test (8.3-i)"
-        )
+def cases(ds: Dataset, period: str, cap: int) -> Cases:
+    """The cases of a period ("valid" or "test"), or the training examples ("train"). Test-period
+    cases need a Dataset loaded with allow_heldout=True."""
     return _build_cases(ds, period, cap)
 
 
@@ -179,7 +191,9 @@ def target_ranks(
 ) -> torch.Tensor:
     """1-based rank of each case's target among the catalogue's items: 1 + the items scored
     higher + the items scored equal with a smaller index (8.3-f). Items outside the catalogue do
-    not count. -inf marks an item the rung cannot score; NaN and +inf are errors."""
+    not count. -inf marks an item that is not in the rung's list (one it cannot score, 8.3-d, or
+    one a shorter list leaves out, 8.3-f): a target scored -inf gets MISS, a miss at every K.
+    NaN and +inf are errors."""
     if scores.ndim != 2 or scores.shape[1] != in_catalogue.shape[0]:
         raise ValueError(f"scores {tuple(scores.shape)} for {in_catalogue.shape[0]} items")
     if torch.isnan(scores).any() or torch.isposinf(scores).any():
@@ -190,7 +204,8 @@ def target_ranks(
     index = torch.arange(scores.shape[1], device=scores.device)[None, :]
     higher = (scores > target_score) & in_catalogue
     tied_before = (scores == target_score) & (index < targets[:, None]) & in_catalogue
-    return 1 + higher.sum(1) + tied_before.sum(1)
+    rank = 1 + higher.sum(1) + tied_before.sum(1)
+    return torch.where(torch.isneginf(target_score[:, 0]), MISS, rank)
 
 
 def rank_cases(
@@ -206,8 +221,10 @@ def rank_cases(
     for start in range(0, len(cs), chunk):
         part = slice(start, start + chunk)
         scores = torch.as_tensor(score_fn(cs.history[part], cs.hist_len[part]), device=device)
+        if not scores.is_floating_point():
+            scores = scores.double()  # float32 and float64 are ranked as they come
         targets = torch.from_numpy(cs.target[part]).to(device)
-        ranks[part] = target_ranks(scores.float(), targets, mask).cpu().numpy()
+        ranks[part] = target_ranks(scores, targets, mask).cpu().numpy()
     return ranks
 
 
@@ -257,8 +274,10 @@ def evaluate(
     ks: list[int],
     chunk: int,
     device: str = "cpu",
+    return_ranks: bool = False,
 ) -> dict:
-    """Metrics of one rung on one period's cases, with the period's random line."""
+    """Metrics of one rung on one period's cases, with the period's random line (and, with
+    `return_ranks`, every case's rank under "ranks", for error_slices)."""
     in_catalogue = catalogue(ds, cs.period)
     ranks = rank_cases(score_fn, cs, in_catalogue, chunk, device)
     seen = ds.item_seen[cs.target]
@@ -267,13 +286,60 @@ def evaluate(
         int((in_catalogue & ~ds.item_seen).sum()), out["unseen_share"], ks
     )
     out["catalogue_items"] = int(in_catalogue.sum())
+    if return_ranks:
+        out["ranks"] = ranks
+    return out
+
+
+def unseen_in_history(ds: Dataset, cs: Cases) -> np.ndarray:
+    """[n, cap] True where a history item (after the cut) has no training row."""
+    present = np.arange(cs.history.shape[1])[None, :] < cs.hist_len[:, None]
+    return present & ~ds.item_seen[np.where(present, cs.history, 0)]
+
+
+def _labels(values: np.ndarray, bins: list[tuple[int, str]]) -> np.ndarray:
+    """The label of the last bin whose lower end a value reaches."""
+    out = np.full(len(values), bins[0][1], dtype=object)
+    for low, label in bins:
+        out[values >= low] = label
+    return out
+
+
+def error_slices(ranks: np.ndarray, ds: Dataset, cs: Cases, ks: list[int]) -> dict:
+    """Metrics by slice of the cases, for the error analysis on validation (8.3-e): the
+    target's training rows; the history's length (cases whose history the cap cut are "cut");
+    and whether the cut history holds items without a training row (none, some, all)."""
+    cap = cs.history.shape[1]
+    length = _labels(cs.full_len, [(1, "1"), (2, "2-4"), (5, "5-9"), (10, f"10-{cap}")])
+    length[cs.full_len > cap] = "cut"
+    unseen = unseen_in_history(ds, cs).sum(1)
+    slices = {
+        "target_training_rows": (
+            _labels(
+                ds.item_train_rows[cs.target], [(0, "0"), (1, "1-4"), (5, "5-19"), (20, "20+")]
+            ),
+            ["0", "1-4", "5-19", "20+"],
+        ),
+        "history_length": (length, ["1", "2-4", "5-9", f"10-{cap}", "cut"]),
+        "history_items_without_training_row": (
+            np.where(unseen == cs.hist_len, "all", np.where(unseen > 0, "some", "none")),
+            ["none", "some", "all"],
+        ),
+    }
+    out: dict = {}
+    for name, (labels, order) in slices.items():
+        out[name] = {}
+        for label in order:
+            chosen = labels == label
+            out[name][label] = {"share": float(chosen.mean()), **_block(ranks[chosen], ks)}
     return out
 
 
 def case_counts(ds: Dataset, cap: int) -> dict:
     """Counts of 8.3-b and 8.3-g per period, without any prediction (8.3-i, step 1): rows,
     cases, rows dropped for an empty history, unseen targets, cases whose history the cap cuts,
-    and cases whose history holds an item with the case's own timestamp."""
+    and cases whose history holds an item with the case's own timestamp. The test period is
+    counted only in a Dataset loaded with allow_heldout=True."""
     out: dict = {"items": {}, "periods": {}}
     seen = ds.item_seen
     out["items"] = {
@@ -283,18 +349,24 @@ def case_counts(ds: Dataset, cap: int) -> dict:
         "valid_catalogue": int(catalogue(ds, "valid").sum()),
         "valid_catalogue_without_training_row": int((catalogue(ds, "valid") & ~seen).sum()),
     }
-    for period in PERIODS:
+    for period in PERIODS if ds.heldout else PERIODS[:2]:
         cs = _build_cases(ds, period, cap)
         n_rows = int((ds.period == PERIOD_CODE[period]).sum())
         # The most recent history item is one row before the case; timestamps do not decrease
         # along a user's rows, so a history item with the case's timestamp is there if anywhere.
         same_ts = ds.ts[cs.row - 1] == cs.ts
+        unseen_history = unseen_in_history(ds, cs).sum(1)
         block = {
             "rows": n_rows,
             "cases": len(cs),
             "dropped_empty_history": n_rows - len(cs),
             "cut_by_cap": int((cs.full_len > cap).sum()),
             "same_timestamp_in_history": int(same_ts.sum()),
+            # after the cut; what an id-based rung has nothing for (8.4, 8.4-a)
+            "history_some_items_without_training_row": int(
+                ((unseen_history > 0) & (unseen_history < cs.hist_len)).sum()
+            ),
+            "history_only_items_without_training_row": int((unseen_history == cs.hist_len).sum()),
             "history_length_mean": float(cs.full_len.mean()),
             "history_length_median": float(np.median(cs.full_len)),
         }

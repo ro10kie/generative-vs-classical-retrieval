@@ -6,9 +6,18 @@ import numpy as np
 import pytest
 from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
 
+from gvcr.config import config_hash
 from gvcr.m2.data import convert
 from gvcr.m2.harness import HeldoutAccessError, load_dataset
-from gvcr.m2.heldout import evaluate_test, log_path, read_log, standing_evaluations, void_result
+from gvcr.m2.heldout import (
+    check_allowed,
+    evaluate_test,
+    log_count_read,
+    log_path,
+    read_log,
+    standing_evaluations,
+    void_result,
+)
 
 
 @pytest.fixture
@@ -28,18 +37,18 @@ def _flat_fns(cfg, seeds=("0", "1")):
     return {s: flat for s in seeds}
 
 
-def _run(cfg, role="final", config_hash="h1", **kw):
-    return evaluate_test(
-        cfg, "popularity", role, config_hash, {"x": 1}, _flat_fns(cfg), allow_heldout=True, **kw
-    )
+def _run(cfg, role="final", config=None, rung="sasrec"):
+    return evaluate_test(cfg, rung, role, config or {"x": 1}, _flat_fns(cfg), allow_heldout=True)
 
 
 def test_needs_the_flag_and_a_clean_commit(cfg):
     with pytest.raises(HeldoutAccessError, match="allow_heldout"):
-        evaluate_test(cfg, "popularity", "final", "h1", {}, _flat_fns(cfg))
+        evaluate_test(cfg, "sasrec", "final", {}, _flat_fns(cfg))
     dirty = {**cfg, "_git": {"commit": "abc1234", "dirty": True}}
     with pytest.raises(HeldoutAccessError, match="commit"):
         _run(dirty)
+    with pytest.raises(ValueError, match="rung"):
+        _run(cfg, rung="sasrec_v2")
     assert not log_path(cfg).exists()
 
 
@@ -49,19 +58,35 @@ def test_logs_once_and_refuses_a_second_evaluation(cfg):
     assert result["metrics"]["all"]["recall@1"]["std"] == 0.0
     (entry,) = read_log(cfg)
     assert entry["kind"] == "test_evaluation" and entry["commit"] == "abc1234"
+    assert entry["category"] == "Video_Games"
+    assert entry["config_hash"] == config_hash("sasrec", {"x": 1})  # computed, not passed in
     with open(entry["result_file"]) as f:
         assert json.load(f)["role"] == "final"
     with pytest.raises(HeldoutAccessError, match="was evaluated"):
         _run(cfg)  # the same configuration
     with pytest.raises(HeldoutAccessError, match="final test evaluation"):
-        _run(cfg, config_hash="h2")  # another configuration of the rung, after its final one
-    _run(cfg, role="reference", config_hash="h0")  # the reference-size configuration, once
+        _run(cfg, config={"x": 2})  # another configuration of the rung, after its final one
+    _run(cfg, role="reference", config={"x": 0})  # the reference-size configuration, once
     with pytest.raises(HeldoutAccessError, match="reference test evaluation"):
-        _run(cfg, role="reference", config_hash="h3")
+        _run(cfg, role="reference", config={"x": 3})
     assert len(read_log(cfg)) == 2
 
 
-def test_a_void_record_allows_the_evaluation_again(cfg):
+def test_reference_evaluations_only_where_a_published_number_is_read(cfg):
+    with pytest.raises(HeldoutAccessError, match="no reference-size evaluation"):
+        _run(cfg, role="reference", rung="popularity")
+    home = {**cfg, "data": {"category": "Home_and_Kitchen"}}
+    with pytest.raises(HeldoutAccessError, match="no reference-size evaluation"):
+        check_allowed(home, "sasrec", "reference", "h")
+
+
+def test_categories_are_kept_apart(cfg):
+    _run(cfg)  # sasrec final on Video_Games
+    home = {**cfg, "data": {"category": "Home_and_Kitchen"}}
+    check_allowed(home, "sasrec", "final", config_hash("sasrec", {"x": 1}))  # not refused
+
+
+def test_a_void_record_allows_the_evaluation_again_after_a_fix(cfg):
     _run(cfg)
     first = standing_evaluations(cfg)[0]["id"]
     with pytest.raises(ValueError, match="fault"):
@@ -70,8 +95,18 @@ def test_a_void_record_allows_the_evaluation_again(cfg):
         void_result(cfg, "no-such-id", "a fault")
     void_result(cfg, first, "the history was cut after skipping unseen items")
     assert standing_evaluations(cfg) == []
-    _run(cfg)
+    with pytest.raises(HeldoutAccessError, match="still at its commit"):
+        _run(cfg)  # nothing has changed since the voided evaluation
+    fixed = {**cfg, "_git": {"commit": "def5678", "dirty": False}}
+    _run(fixed)
     kinds = [e["kind"] for e in read_log(cfg)]
     assert kinds == ["test_evaluation", "void", "test_evaluation"]
     with pytest.raises(KeyError):
         void_result(cfg, first, "again")  # already void
+
+
+def test_count_reads_are_logged_and_refuse_nothing(cfg):
+    log_count_read(cfg, "case counts")
+    (entry,) = read_log(cfg)
+    assert entry["kind"] == "test_period_counts" and entry["category"] == "Video_Games"
+    _run(cfg)  # a count read is not an evaluation

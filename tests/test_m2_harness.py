@@ -11,11 +11,13 @@ from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_sp
 
 from gvcr.m2.data import M2Paths, convert
 from gvcr.m2.harness import (
+    MISS,
     HeldoutAccessError,
     case_counts,
     cases,
     catalogue,
     check_layout,
+    error_slices,
     evaluate,
     load_dataset,
     metrics,
@@ -23,6 +25,7 @@ from gvcr.m2.harness import (
     rank_cases,
     target_ranks,
     training,
+    unseen_in_history,
 )
 
 CAP = 3
@@ -38,7 +41,14 @@ def setup(tmp_path):
     items = pl.read_parquet(paths.items)
     users = pl.read_parquet(paths.users)
     index = dict(zip(items["parent_asin"], items["item"], strict=True))
-    return {"cfg": cfg, "ds": load_dataset(cfg), "seqs": seqs, "index": index, "users": users}
+    return {
+        "cfg": cfg,
+        "ds": load_dataset(cfg),  # without the test period's rows
+        "ds_heldout": load_dataset(cfg, allow_heldout=True),
+        "seqs": seqs,
+        "index": index,
+        "users": users,
+    }
 
 
 def _expected_cases(seqs, index, period_codes, cap, valid_start=1_000, test_start=2_000):
@@ -75,13 +85,21 @@ def test_cases_hold_the_last_items_before_the_case(setup, period, code):
         assert n == min(full, CAP)
 
 
-def test_test_cases_need_the_flag(setup):
+def test_test_period_rows_need_the_flag(setup):
+    ds = setup["ds"]
+    assert not ds.heldout and (ds.period != 2).all()
     with pytest.raises(HeldoutAccessError):
-        cases(setup["ds"], "test", CAP)
-    cs = cases(setup["ds"], "test", CAP, allow_heldout=True)
+        cases(ds, "test", CAP)
+    held = setup["ds_heldout"]
+    assert (held.period == 2).sum() > 0
+    cs = cases(held, "test", CAP)
     assert _as_tuples(cs, setup["users"]) == _expected_cases(
         setup["seqs"], setup["index"], {2}, CAP
     )
+    # Without the test rows, the other periods' cases are the same.
+    for period in ("train", "valid"):
+        a, b = cases(ds, period, CAP), cases(held, period, CAP)
+        assert _as_tuples(a, setup["users"]) == _as_tuples(b, setup["users"])
 
 
 def test_training_holds_every_training_row_and_the_examples(setup):
@@ -112,10 +130,11 @@ def test_layout_check_refuses_gaps_and_disorder():
 
 
 def _brute_rank(scores, target, in_catalogue):
-    """Position of the target after a stable sort of the catalogue's items by falling score."""
-    items = [j for j in range(len(scores)) if in_catalogue[j]]
+    """Position of the target in the rung's list: the catalogue's items with a finite score,
+    sorted by falling score, equal scores by index. A target not in the list is a miss."""
+    items = [j for j in range(len(scores)) if in_catalogue[j] and scores[j] > -math.inf]
     order = sorted(items, key=lambda j: (-scores[j], j))
-    return order.index(target) + 1
+    return order.index(target) + 1 if target in order else MISS
 
 
 def test_target_ranks_match_a_sort_with_ties_broken_by_index():
@@ -130,6 +149,30 @@ def test_target_ranks_match_a_sort_with_ties_broken_by_index():
         torch.tensor(scores), torch.tensor(targets), torch.tensor(in_catalogue)
     ).tolist()
     assert got == [_brute_rank(s, t, in_catalogue) for s, t in zip(scores, targets, strict=True)]
+
+
+def test_a_list_shorter_than_k_is_scored_as_it_is():
+    # The rung lists items 2 and 3 only; the target, item 0, is not in the list.
+    scores = torch.tensor([[-math.inf, -math.inf, 5.0, 4.0], [-math.inf, -math.inf, 5.0, 4.0]])
+    ranks = target_ranks(scores, torch.tensor([0, 3]), torch.ones(4, dtype=torch.bool))
+    assert ranks.tolist() == [MISS, 2]
+    m = metrics(ranks.numpy(), np.array([True, True]), [3, 50])
+    assert m["all"]["recall@50"] == 0.5 and m["all"]["ndcg@3"] == pytest.approx(0.5 / math.log2(3))
+
+
+def test_float64_scores_keep_their_precision(setup):
+    ds = setup["ds"]
+    cs = cases(ds, "valid", CAP)
+    in_cat = catalogue(ds, "valid")
+    target = int(cs.target[0])
+
+    def near_tie(history, hist_len):
+        s = np.zeros((len(history), ds.n_items), dtype=np.float64)
+        s[:, :] = 1.0
+        s[:, target] = 1.0 + 1e-9  # a float32 cast would make this a tie
+        return s
+
+    assert rank_cases(near_tie, cs, in_cat, chunk=4)[0] == 1
 
 
 def test_target_ranks_refuse_bad_input():
@@ -189,6 +232,30 @@ def test_constant_scores_rank_by_index_and_chunks_do_not_matter(setup):
     assert rank_cases(flat, cs, in_cat, chunk=1000).tolist() == expected
 
 
+def test_chunks_do_not_change_ranks_of_varied_scores(setup):
+    ds = setup["ds"]
+    cs = cases(ds, "valid", CAP)
+    in_cat = catalogue(ds, "valid")
+    table = np.random.default_rng(1).integers(0, 3, (len(cs), ds.n_items)).astype(np.float32)
+    table[table == 0] = -np.inf
+
+    def rows_in_order():  # the scores of the next cases, in the order rank_cases asks for them
+        done = [0]
+
+        def score(history, hist_len):
+            out = table[done[0] : done[0] + len(history)]
+            done[0] += len(history)
+            return out
+
+        return score
+
+    whole = rank_cases(rows_in_order(), cs, in_cat, chunk=len(cs))
+    assert rank_cases(rows_in_order(), cs, in_cat, chunk=3).tolist() == whole.tolist()
+    expected = [_brute_rank(table[i], int(t), in_cat) for i, t in enumerate(cs.target)]
+    assert whole.tolist() == expected
+    assert (whole == MISS).any() and (whole < MISS).any()
+
+
 def test_evaluate_reports_groups_and_the_random_line(setup):
     ds = setup["ds"]
     cs = cases(ds, "valid", CAP)
@@ -206,8 +273,9 @@ def test_evaluate_reports_groups_and_the_random_line(setup):
 
 
 def test_case_counts(setup):
-    ds, seqs = setup["ds"], setup["seqs"]
-    counts = case_counts(ds, CAP)
+    seqs = setup["seqs"]
+    assert set(case_counts(setup["ds"], CAP)["periods"]) == {"train", "valid"}
+    counts = case_counts(setup["ds_heldout"], CAP)
     rows = {p: 0 for p in ("train", "valid", "test")}
     for user_rows in seqs.values():
         for _, ts in user_rows:
@@ -223,3 +291,51 @@ def test_case_counts(setup):
     assert sum(b["cut_by_cap"] for b in counts["periods"].values()) == cut
     assert counts["items"]["without_training_row"] == 2
     assert counts["items"]["valid_catalogue_without_training_row"] == 1
+
+
+def test_error_slices_partition_the_cases(setup):
+    ds = setup["ds"]
+    cs = cases(ds, "valid", CAP)
+    ranks = np.arange(1, len(cs) + 1)
+    out = error_slices(ranks, ds, cs, [1, 3])
+    for name, groups in out.items():
+        assert sum(g["cases"] for g in groups.values()) == len(cs), name
+        assert sum(g["share"] for g in groups.values()) == pytest.approx(1.0)
+    # By hand: the targets' training rows and the cut.
+    rows = ds.item_train_rows[cs.target]
+    assert out["target_training_rows"]["0"]["cases"] == int((rows == 0).sum())
+    assert out["history_length"]["cut"]["cases"] == int((cs.full_len > CAP).sum())
+    unseen = unseen_in_history(ds, cs).sum(1)
+    assert out["history_items_without_training_row"]["none"]["cases"] == int((unseen == 0).sum())
+    some = out["history_items_without_training_row"]["some"]["cases"]
+    every = out["history_items_without_training_row"]["all"]["cases"]
+    assert some + every == int((unseen > 0).sum())
+    counts = case_counts(ds, CAP)["periods"]
+    assert counts["valid"]["history_only_items_without_training_row"] == every
+    assert counts["train"]["history_some_items_without_training_row"] == 0
+    assert counts["train"]["history_only_items_without_training_row"] == 0
+
+
+def test_history_without_training_rows_none_some_all():
+    from gvcr.m2.harness import Cases, Dataset
+
+    one = np.zeros(1, np.int32)
+    ds = Dataset(one, one, one.astype(np.int64), one, one.astype(np.int8),
+                 item_train_rows=np.array([1, 0, 2], np.int32),
+                 item_first_period=np.array([0, 1, 0], np.int8))  # fmt: skip
+    cs = Cases(
+        period="valid",
+        row=np.arange(3),
+        user=np.zeros(3, np.int32),
+        ts=np.zeros(3, np.int64),
+        target=np.array([0, 2, 1], np.int32),
+        history=np.array([[0, 1, -1], [1, -1, -1], [0, 2, -1]], np.int32),
+        hist_len=np.array([2, 1, 2], np.int32),
+        full_len=np.array([2, 1, 5], np.int32),
+    )
+    out = error_slices(np.array([1, 2, 3]), ds, cs, [1])
+    groups = out["history_items_without_training_row"]
+    assert [groups[g]["cases"] for g in ("none", "some", "all")] == [1, 1, 1]
+    assert groups["all"]["recall@1"] == 0.0 and groups["some"]["recall@1"] == 1.0
+    assert out["history_length"]["cut"]["cases"] == 1  # full length 5 > cap 3
+    assert out["target_training_rows"]["0"]["cases"] == 1

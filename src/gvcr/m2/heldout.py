@@ -4,13 +4,20 @@ The test period is evaluated only through `evaluate_test`:
 
 - it needs `allow_heldout=True`, and a clean commit (outside smoke runs), so that the evaluated
   configuration is the committed one;
-- a rung's test evaluation has a role: "reference" (the reference-size configuration fixed in
-  advance, 8.3-i kind 1) or "final" (the configuration frozen on validation, kind 2). Each rung
-  gets at most one standing evaluation per role, and a configuration is evaluated at most once;
-- every evaluation is appended to <results_dir>/heldout_log.jsonl with its date, commit,
-  configuration and result, and its result file goes to <results_dir>/test/;
+- the configuration's hash is computed here from the configuration itself, and the rung must be
+  one of RUNGS;
+- an evaluation has a role: "reference", the reference-size configuration fixed in advance to
+  read the pipeline against a published number (8.3-i, kind 1: only SASRec and the generative
+  model, only on Video_Games), or "final", the configuration frozen on validation (kind 2). Per
+  category, a rung gets at most one standing evaluation per role, and a configuration is
+  evaluated once;
 - an evaluation stops counting only when `void_result` appends a record that names it and the
-  fault (8.3-i). The log is only ever appended to.
+  fault that was fixed (8.3-i); the same configuration is then evaluated again only at a
+  different commit, since a fix changes the code;
+- every evaluation is appended to <results_dir>/heldout_log.jsonl with its date, commit,
+  category, configuration and result, and its result file goes to <results_dir>/test/. Reads of
+  the test period for counts without any prediction (8.3-i, step 1) are logged too. The log is
+  only ever appended to.
 """
 
 from __future__ import annotations
@@ -21,10 +28,14 @@ from pathlib import Path
 
 import numpy as np
 
+from gvcr.config import config_hash
 from gvcr.m2.harness import HeldoutAccessError, ScoreFn, cases, evaluate, load_dataset
 from gvcr.provenance import current_git, provenance, write_result
 
 ROLES = ("reference", "final")
+RUNGS = ("popularity", "covisit", "sasrec", "two_tower", "generative")  # the ladder, 8.4
+# Kind 1 of 8.3-i: the reference-size configurations read against a published number (8.5).
+REFERENCE_ALLOWED = {("Video_Games", "sasrec"), ("Video_Games", "generative")}
 
 
 def log_path(cfg: dict) -> Path:
@@ -45,27 +56,52 @@ def _append(cfg: dict, entry: dict) -> None:
         f.write(json.dumps(entry, default=str) + "\n")
 
 
-def standing_evaluations(cfg: dict) -> list[dict]:
-    """Test evaluations in the log that no void record names."""
+def _evaluations(cfg: dict) -> tuple[list[dict], list[dict]]:
+    """Test evaluations in the log: those no void record names, and the voided ones."""
     entries = read_log(cfg)
     voided = {e["voids"] for e in entries if e["kind"] == "void"}
-    return [e for e in entries if e["kind"] == "test_evaluation" and e["id"] not in voided]
+    tests = [e for e in entries if e["kind"] == "test_evaluation"]
+    return [e for e in tests if e["id"] not in voided], [e for e in tests if e["id"] in voided]
 
 
-def check_allowed(cfg: dict, rung: str, role: str, config_hash: str) -> None:
-    """Refuse an evaluation the log does not allow."""
+def standing_evaluations(cfg: dict) -> list[dict]:
+    return _evaluations(cfg)[0]
+
+
+def check_allowed(cfg: dict, rung: str, role: str, key: str) -> None:
+    """Refuse an evaluation the protocol or the log does not allow."""
+    category = cfg["data"]["category"]
+    if rung not in RUNGS:
+        raise ValueError(f"rung must be one of {RUNGS}")
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
-    for e in standing_evaluations(cfg):
-        if e["rung"] == rung and e["config_hash"] == config_hash:
+    if role == "reference" and (category, rung) not in REFERENCE_ALLOWED:
+        raise HeldoutAccessError(
+            f"no reference-size evaluation of {rung} on {category}: 8.3-i allows one only to "
+            "read the pipeline against a published number (SASRec and the generative model on "
+            "Video_Games)"
+        )
+    standing, voided = _evaluations(cfg)
+    for e in standing:
+        if e["category"] != category or e["rung"] != rung:
+            continue
+        if e["config_hash"] == key:
             raise HeldoutAccessError(
-                f"{rung} configuration {config_hash} was evaluated on the test period "
-                f"({e['id']}); a second evaluation needs that result voided first (8.3-i)"
+                f"{rung} configuration {key} was evaluated on the test period ({e['id']}); a "
+                "second evaluation needs that result voided first, for a fault (8.3-i)"
             )
-        if e["rung"] == rung and e["role"] == role:
+        if e["role"] == role:
             raise HeldoutAccessError(
-                f"{rung} has its {role} test evaluation ({e['id']}); a configuration changed "
-                "after it gets no second one (8.3-i)"
+                f"{rung} has its {role} test evaluation on {category} ({e['id']}); a "
+                "configuration changed after it gets no second one (8.3-i)"
+            )
+    commit = current_git(cfg)["commit"]
+    for e in voided:
+        same = (e["category"], e["rung"], e["config_hash"]) == (category, rung, key)
+        if same and e["commit"] == commit:
+            raise HeldoutAccessError(
+                f"{e['id']} was voided for a fault, but the code is still at its commit "
+                f"{commit}: evaluate again once the fix is committed (8.3-i)"
             )
 
 
@@ -94,7 +130,6 @@ def evaluate_test(
     cfg: dict,
     rung: str,
     role: str,
-    config_hash: str,
     config: dict,
     score_fns: dict[str, ScoreFn],
     allow_heldout: bool = False,
@@ -110,36 +145,39 @@ def evaluate_test(
     git = current_git(cfg)
     if git["dirty"] and not cfg.get("smoke"):
         raise HeldoutAccessError("commit the code and configuration before a test evaluation")
-    check_allowed(cfg, rung, role, config_hash)
+    key = config_hash(rung, config)
+    check_allowed(cfg, rung, role, key)
     ev = cfg["eval"]
     ks, cap, chunk = [int(k) for k in ev["ks"]], int(ev["history_cap"]), int(ev["case_chunk"])
-    ds = load_dataset(cfg)
-    cs = cases(ds, "test", cap, allow_heldout=True)
+    ds = load_dataset(cfg, allow_heldout=True)
+    cs = cases(ds, "test", cap)
     per_seed = {str(s): evaluate(fn, ds, cs, ks, chunk, device) for s, fn in score_fns.items()}
     when = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S")
+    category = cfg["data"]["category"]
+    evaluation_id = f"{category}-{rung}-{role}-{key}-{when}"
     result = {
         "experiment": "m2_test",
         "rung": rung,
         "role": role,
         "period": "test",
-        "category": cfg["data"]["category"],
-        "config_hash": config_hash,
+        "category": category,
+        "config_hash": key,
         "config": config,
         "seeds": list(per_seed),
         "metrics": _mean_and_spread(per_seed),
         "metrics_per_seed": per_seed,
         **provenance(cfg, seed=None),
     }
-    evaluation_id = f"{rung}-{role}-{config_hash}-{when}"
     path = write_result(
         Path(cfg["paths"]["results_dir"]) / "test" / f"{evaluation_id}.json", result
     )
     entry = {
         "kind": "test_evaluation",
         "id": evaluation_id,
+        "category": category,
         "rung": rung,
         "role": role,
-        "config_hash": config_hash,
+        "config_hash": key,
         "config": config,
         "result_file": str(path),
         "metrics": result["metrics"],
@@ -148,6 +186,12 @@ def evaluate_test(
     _append(cfg, entry)
     print(f"logged to {log_path(cfg)}; add to WORKLOG.md: {json.dumps(entry, default=str)}")
     return result
+
+
+def log_count_read(cfg: dict, what: str) -> None:
+    """Record a read of the test period for counts without any prediction (8.3-i, step 1)."""
+    entry = {"kind": "test_period_counts", "category": cfg["data"]["category"], "what": what}
+    _append(cfg, {**entry, **provenance(cfg, seed=None)})
 
 
 def void_result(cfg: dict, evaluation_id: str, fault: str) -> dict:

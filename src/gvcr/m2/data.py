@@ -14,18 +14,24 @@ Output, under <data_dir>/processed/<category>/:
         ts      Int64  timestamp in ms, as in the file
         pos     Int32  the number of the user's earlier interactions (the length of `history`)
         period  Int8   0 train, 1 valid, 2 test: the file the row came from
-    items.parquet         item, parent_asin, first_ts, first_period, train_rows, rows
+    items.parquet         item, parent_asin, first_ts, first_period, train_rows
     users.parquet         user, user_id
     conversion.json       counts, and the checks, all of which passed
 
-Users and items are numbered in the order of their id strings, so an item's index says nothing
-about when it first occurs (docs/design.md, 8.3-e). The rating column is not kept: ratings are
-not model inputs (8.1). The history column is not kept either: the checks below show that it is
-exactly the user's earlier rows of the table, which is how the harness rebuilds it (gvcr.m2.harness).
+Items are numbered in the order of the SHA-256 of their parent_asin. Not in the order of the
+parent_asin itself: ASINs were handed out roughly in the order products were listed (on
+Video_Games the rank correlation of ASIN order with an item's first interaction is 0.95), so that
+order would tell which items are new, which no rung may use (docs/design.md, 8.3-e), and it would
+decide ties (8.3-f). Users are numbered in the order of their user_id. An item's count of rows in
+all periods is not kept: it would hold test-period counts next to the training ones.
+The rating column is not kept: ratings are not model inputs (8.1). The history column is not kept
+either: the checks below show that it is exactly the user's earlier rows of the table, which is
+how the harness rebuilds it (gvcr.m2.harness).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -126,6 +132,7 @@ def check_rows(
         .when(pl.col("period") == 1)
         .then((pl.col("ts") >= valid_start_ms) & (pl.col("ts") < test_start_ms))
         .otherwise(pl.col("ts") >= test_start_ms)
+        .fill_null(False)  # a missing timestamp is in no period
     )
     prev_item = pl.col("parent_asin").shift(1).over("user_id")
     prev_history = pl.col("history").shift(1).over("user_id")
@@ -139,10 +146,14 @@ def check_rows(
         .then(prev_item)
         .otherwise(prev_history + " " + prev_item)
     )
+    # Comparisons with a missing value are missing, and .sum() skips them: every check below
+    # counts a missing value as a failure, or has a check of its own for it.
     failures = df.select(
+        ids_missing=(pl.col("user_id").is_null() | pl.col("parent_asin").is_null()).sum(),
+        ts_missing_or_negative=(pl.col("ts").is_null() | (pl.col("ts") < 0)).sum(),
         ts_outside_file_period=(~in_period).sum(),
         positions_not_0_to_n=(pl.col("pos") != pl.int_range(pl.len()).over("user_id")).sum(),
-        history_not_earlier_rows=(pl.col("history") != expected_history).sum(),
+        history_not_earlier_rows=pl.col("history").ne_missing(expected_history).sum(),
         ts_decreasing_along_user=(pl.col("ts") < pl.col("ts").shift(1).over("user_id")).sum(),
     ).row(0, named=True)
     failures["repeated_user_item_pairs"] = (
@@ -157,15 +168,16 @@ def check_rows(
 
 def build_tables(df: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """Interactions, items and users from rows that passed check_rows."""
+    items = df.group_by("parent_asin").agg(
+        first_ts=pl.col("ts").min(),
+        first_period=pl.col("period").min(),
+        train_rows=(pl.col("period") == 0).sum().cast(pl.Int32),
+    )
+    order_key = [hashlib.sha256(a.encode()).hexdigest() for a in items["parent_asin"]]
     items = (
-        df.group_by("parent_asin")
-        .agg(
-            first_ts=pl.col("ts").min(),
-            first_period=pl.col("period").min(),
-            train_rows=(pl.col("period") == 0).sum().cast(pl.Int32),
-            rows=pl.len().cast(pl.Int32),
-        )
-        .sort("parent_asin")
+        items.with_columns(pl.Series("order_key", order_key))
+        .sort("order_key")
+        .drop("order_key")
         .with_row_index("item")
         .with_columns(pl.col("item").cast(pl.Int32))
     )
