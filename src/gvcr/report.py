@@ -504,7 +504,9 @@ def _spread(d: dict, digits: int) -> str:
 
 def stream_latency_table(results_dir: Path) -> pl.DataFrame:
     """Event-to-feature latency per configuration and offered rate (scripts/stream_data.py
-    latency): median (min-max) over the rounds. Percentiles are upper bucket edges."""
+    latency): median (min-max) over the rounds. Percentiles are upper bucket edges. `unread_*`:
+    the source's unread Kafka records at the end of the warm-up and at the producer's last event
+    ("-" where the grid did not sample them)."""
     rows = []
     for f in sorted((results_dir / "stream").glob("latency-*.json")):
         r = json.loads(f.read_text())
@@ -519,11 +521,17 @@ def stream_latency_table(results_dir: Path) -> pl.DataFrame:
                     "config": row["config"],
                     "offered": row["rate"],
                     "rounds": row["rounds"],
+                    "warmup_s": ",".join(f"{w:g}" for w in row.get("warmup_s") or []) or "-",
                     "p50_ms": _spread(row["p50_ms"], 1),
                     "p99_ms": _spread(row["p99_ms"], 1),
                     "p99.9_ms": f"{row['p999_ms']['median']:.1f}",
                     "achieved": round(row["achieved_rate"]["median"]),
                     "last_write_after_send_s": _spread(row["last_write_after_send_s"], 2),
+                    **{
+                        f"unread_{k}": _spread(pending[k], 0) if pending else "-"
+                        for k in ("at_warmup_end", "at_send_end")
+                        for pending in [row.get("pending_records")]
+                    },
                     "kept_schedule": "yes" if row["all_rounds_kept_schedule"] else "no",
                 }
             )

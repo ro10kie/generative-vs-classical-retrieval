@@ -318,7 +318,10 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
     per configuration and offered rate, the median and range over the rounds of the latency
     percentiles and the achieved rate, whether every round kept the producer's schedule, and how
     long after the producer's last event the job's last write came (a job that keeps up writes
-    within its latency; a job that falls behind works through its backlog for longer)."""
+    within its latency; a job that falls behind works through its backlog for longer). Where the
+    runs carry samples of the source's unread Kafka records (`pending_records`, [time us, count
+    or None]), also the count at the end of the warm-up, at the producer's last event, and the
+    largest: the last sample at or before each time, None if there is none."""
     runs = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
     for r in runs:
         p = r["producer"]
@@ -328,6 +331,19 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
         )
         send_end_us = p["start_us"] + p["seconds"] * 1e6
         r["last_write_after_send_s"] = (r["job"]["last_write_us"] - send_end_us) / 1e6
+        samples = [(t, n) for t, n in r.get("pending_records", []) if n is not None]
+        if samples:
+
+            def at(t_us, samples=samples):
+                before = [n for t, n in samples if t <= t_us]
+                return before[-1] if before else None
+
+            warmup_end_us = p["start_us"] + p.get("warmup_s", 0) * 1e6
+            r["pending"] = {
+                "at_warmup_end": at(warmup_end_us),
+                "at_send_end": at(send_end_us),
+                "max": max(n for _, n in samples),
+            }
     rows = []
     for key in sorted({(r["config"], r["rate"]) for r in runs}):
         group = [r for r in runs if (r["config"], r["rate"]) == key]
@@ -340,14 +356,19 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
             name: spread([r["job"]["latency_ms"][q] for r in group])
             for name, q in (("p50_ms", "0.5"), ("p99_ms", "0.99"), ("p999_ms", "0.999"))
         }
+        pending = None
+        if all(r.get("pending") and None not in r["pending"].values() for r in group):
+            pending = {k: spread([r["pending"][k] for r in group]) for k in group[0]["pending"]}
         rows.append(
             {
                 "config": key[0],
                 "rate": key[1],
                 "rounds": len(group),
+                "warmup_s": sorted({r["producer"].get("warmup_s") for r in group}),
                 **latency,
                 "achieved_rate": spread([r["producer"]["achieved_rate"] for r in group]),
                 "last_write_after_send_s": spread([r["last_write_after_send_s"] for r in group]),
+                "pending_records": pending,
                 "producer_late_p99_us_max": max(r["producer"]["late_us"]["0.99"] for r in group),
                 "measured_clicks": sum(r["job"]["measured_clicks"] for r in group),
                 "negative_latencies": sum(r["job"]["negative"] for r in group),

@@ -215,7 +215,7 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
 
     from gvcr.stream_data import summarize_latency
 
-    def run(config, rate, rnd, p50, achieved, late_p99):
+    def run(config, rate, rnd, p50, achieved, late_p99, pending=None):
         return {
             "config": config,
             "rate": rate,
@@ -226,6 +226,7 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
                 "late_us": {"0.99": late_p99},
                 "start_us": 1_000_000,
                 "seconds": 10.0,
+                "warmup_s": 2.0,
             },
             "job": {
                 "latency_ms": {"0.5": p50, "0.99": 2 * p50, "0.999": 3 * p50},
@@ -233,13 +234,22 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
                 "negative": 0,
                 "last_write_us": 11_000_000 + int(p50 * 1000),  # p50 after the last send
             },
-        }
+        } | ({"pending_records": pending} if pending is not None else {})
 
     raw = tmp_path / "grid.jsonl"
     lines = [
-        run("low", 1000, 1, 20.0, 1000.0, 50),
-        run("low", 1000, 2, 30.0, 999.0, 80),
-        run("low", 1000, 3, 25.0, 1000.0, 60),
+        # samples at 0.5 s (none yet), 2.5 s, 9 s and 11.5 s; warm-up ends at 3 s, sending at 11 s
+        run(
+            "low",
+            1000,
+            1,
+            20.0,
+            1000.0,
+            50,
+            [[500_000, None], [2_500_000, 4], [9_000_000, 7], [11_500_000, 0]],
+        ),
+        run("low", 1000, 2, 30.0, 999.0, 80, [[2_000_000, 2], [10_000_000, 9]]),
+        run("low", 1000, 3, 25.0, 1000.0, 60, [[3_000_000, 6], [11_000_000, 5]]),
         run("default", 1000, 1, 1000.0, 980.0, 50),  # under 99% of the offered rate
     ]
     raw.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
@@ -251,6 +261,13 @@ def test_summarize_latency_groups_rounds_and_checks_the_schedule(tmp_path):
     assert low["all_rounds_kept_schedule"] and low["measured_clicks"] == 30
     assert not rows[("default", 1000)]["all_rounds_kept_schedule"]
     assert low["last_write_after_send_s"] == {"median": 0.025, "min": 0.02, "max": 0.03}
+    assert low["warmup_s"] == [2.0]
+    assert low["pending_records"] == {
+        "at_warmup_end": {"median": 4.0, "min": 2, "max": 6},
+        "at_send_end": {"median": 7.0, "min": 5, "max": 9},
+        "max": {"median": 7.0, "min": 6, "max": 9},
+    }
+    assert rows[("default", 1000)]["pending_records"] is None  # not sampled
 
 
 def test_stream_tables_read_the_driver_lines_and_skip_smoke_parity(tmp_path):
