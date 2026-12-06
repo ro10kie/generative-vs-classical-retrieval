@@ -88,12 +88,27 @@ def test_covisitation_scores_and_the_popularity_fill():
     history = np.array([[0, 1, -1], [3, -1, -1]], np.int32)
     s = score(history, np.array([2, 1], np.int32)).numpy()
     # Case 0: item 1 (recency 1) and item 0 (recency .5): score(1) = .5 * 1, score(2) = 2 + .5 * .5
-    assert s[0, 2] == pytest.approx(1 + 2.25) and s[0, 1] == pytest.approx(1 + 0.5)
-    assert 0 <= s[0, 0] < 1 and 0 <= s[0, 3] < 1  # no co-visitation: popularity order below
+    assert s[0, 2] == pytest.approx(2.25) and s[0, 1] == pytest.approx(0.5)
+    assert -1 <= s[0, 0] < 0 and -1 <= s[0, 3] < 0  # no co-visitation: popularity order below
     assert s[0, 0] == s[0, 3]  # equal popularity: the harness breaks the tie by index
     assert s[0, 4] == -math.inf
     # Case 1: item 3 has no neighbours; the whole list is popularity.
-    assert (s[1, :4] < 1).all() and s[1, 1] > s[1, 0]
+    assert (s[1, :4] < 0).all() and s[1, 1] > s[1, 0]
+
+
+def test_covisitation_keeps_the_order_of_tiny_scores():
+    # Items 20 and 21 are reached only from the oldest of twelve history items, with weights 1
+    # and 2; at recency decay 0.03 their scores are about 2e-17 and 4e-17, below float64's
+    # resolution at 1.0. They must still come in the order of their scores, above the fill.
+    tr = _training(
+        [[0, 21, 99], [0, 20, 98], [0, 21, 97]] + [[i] for i in range(1, 12)], n_items=100
+    )
+    nb = covisitation(tr, 1, 1.0, 10)
+    fill = popularity(tr, 0, 10_000)
+    history = np.array([[0, *range(1, 12)]], np.int32)
+    s = covisitation_scorer(nb, 0.03, fill)(history, np.array([12], np.int32)).numpy()[0]
+    assert 0 < s[20] < s[21]
+    assert s[21] > s[20] > s[[i for i in range(100) if i not in (20, 21)]].max()
 
 
 def test_encode_skips_items_without_a_training_row_after_the_cut():

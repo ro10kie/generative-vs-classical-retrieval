@@ -78,10 +78,12 @@ def covisitation_scorer(nb: Neighbours, recency_decay: float, fill: np.ndarray):
     """A case's score for item j is the sum over its history items h of
     recency_decay ** r * weight(h, j), where r = 0 for the most recent item. Items with a
     positive score come first, by score; the rest follow in the order of `fill` (popularity
-    counts, -inf for items without training rows), so a list is never left to the item index."""
+    counts, -inf for items without training rows), so a list is never left to the item index.
+    The fill is mapped into [-1, 0) rather than the scores shifted up: a score from an old history
+    item can be below float64's resolution at 1.0 (0.03 ** 11 is about 2e-17)."""
     finite = np.isfinite(fill)
-    fill_rank = np.where(finite, fill / (fill[finite].max() + 1.0), -np.inf)  # in [0, 1)
-    fill_t = torch.from_numpy(fill_rank)
+    below = np.where(finite, fill / (fill[finite].max() + 1.0) - 1.0, -np.inf)  # in [-1, 0)
+    fill_t = torch.from_numpy(below)
 
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         b, cap = history.shape
@@ -103,6 +105,6 @@ def covisitation_scorer(nb: Neighbours, recency_decay: float, fill: np.ndarray):
             torch.from_numpy(np.repeat(recency, count) * nb.weights[at]),
             accumulate=True,
         )
-        return torch.where(cov > 0, 1.0 + cov, fill_t.expand(b, -1))
+        return torch.where(cov > 0, cov, fill_t.expand(b, -1))
 
     return score
