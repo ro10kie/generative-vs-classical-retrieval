@@ -1,0 +1,20 @@
+# Milestone 2: semantic-ID generative retrieval on Amazon Reviews 2023 (docs/design.md, section 8).
+# Read by scripts/ and notebooks/ through gvcr.config.load_config. configs/m2_smoke.toml overlays
+# this file for smoke runs.
+
+[paths]
+data_dir = "data/m2"              # hf/ (downloads), processed/<category>/
+results_dir = "results/m2"
+
+[data]                            # docs/design.md, 8.2
+category = "Video_Games"
+
+[split]                           # the official cut-offs, the same for every category (8.2)
+valid_start_ms = 1628643414042    # 2021-08-11 00:56:54 UTC
+test_start_ms = 1658002729837     # 2022-07-16 20:18:49 UTC
+
+[eval]                            # gvcr.m2.harness; docs/design.md, 8.3
+history_cap = 20                  # the last 20 items before a case (8.3-b)
+ks = [10, 50]                     # Recall@K and NDCG@K (8.3-f)
+select = "ndcg@10"                # models are selected on this, over all validation cases
+case_chunk = 4096                 # cases scored at once (memory: chunk x items scores)
