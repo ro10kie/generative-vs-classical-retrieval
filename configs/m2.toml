@@ -147,8 +147,9 @@ eval_every = 10000                # steps between validation evaluations
 patience = 5                      # evaluations without a better validation NDCG@10
 beams = 50
 eval_chunk = 1024                 # validation cases decoded at once
+matmul_precision = "high"         # TF32 matrix products (torch.set_float32_matmul_precision)
 seeds = [0, 1, 2]
-gpu = "L4"
+gpu = "H100"
 
 [genret]                          # tuned on validation (8.8-d); until frozen, the reference size
 levels = 3
@@ -169,5 +170,6 @@ eval_every = 10000
 patience = 5
 beams = 50
 eval_chunk = 1024
+matmul_precision = "high"
 seeds = [0, 1, 2]
-gpu = "L4"
+gpu = "H100"
