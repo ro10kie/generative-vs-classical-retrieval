@@ -4,7 +4,8 @@ and the test-period evaluation.
     uv run python scripts/m2_sasrec.py valid [--section sasrec_reference|sasrec] [--set KEY=VALUE]
                                              [--stage NAME | --variants JSON] [--seeds 0 1 2]
                                              [--gpu L4] [--smoke]
-    uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR [--smoke]
+    uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR
+                                              [--set KEY=VALUE] [--smoke]
     uv run python scripts/m2_sasrec.py test --checkpoints DIR --allow-heldout   # last step, once
 
 valid: one Modal GPU container per seed (and per --set variant), all in parallel; result files
@@ -55,9 +56,12 @@ if args.mode == "valid":
     seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
     run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
 elif args.mode == "slices":
-    cfg = load_config(args.config, smoke=args.smoke)
+    fixed = parse_overrides(args.set)
+    cfg = load_config(
+        args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
+    )
     out = sasrec_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")
-    print(json.dumps(out, indent=1))
+    print(out["config_hash"], json.dumps(out["metrics"]["all"]))
 else:
     cfg = load_config(args.config, smoke=args.smoke)
     for result in run_sasrec_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout):
