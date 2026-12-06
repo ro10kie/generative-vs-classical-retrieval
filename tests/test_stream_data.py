@@ -322,3 +322,41 @@ def test_stream_tables_read_the_driver_lines_and_skip_smoke_parity(tmp_path):
     (d / "parity-cut-full.json").write_text(json.dumps(parity("full", False)))
     (d / "parity-cut-smoke.json").write_text(json.dumps(parity("smoke", True)))
     assert stream_parity_table(tmp_path)["run"].to_list() == ["full"]
+
+
+def test_flink_backlog_counts_the_clicks_between_the_vertices():
+    from gvcr.stream_data import flink_backlog
+
+    def sample(t_s, sent, read, src_busy, keyed_busy, pool):
+        return {
+            "t_us": int(t_s * 1e6),
+            "vertices": [
+                {
+                    "name": "Source: events -> FlatMap",
+                    "read_records": sent + 10,
+                    "write_records": sent,
+                    "busy_ratio_mean": src_busy,
+                    "backpressured_ratio_mean": 0.0,
+                    "outPoolUsage_max": pool,
+                },
+                {
+                    "name": "KEYED PROCESS",
+                    "read_records": read,
+                    "write_records": 0,
+                    "busy_ratio_mean": keyed_busy,
+                    "backpressured_ratio_mean": 0.0,
+                },
+            ],
+        }
+
+    samples = [
+        sample(1, 100, 90, 0.1, 0.5, 0.2),  # warm-up
+        sample(3, 300, 200, 0.2, 0.8, 0.9),
+        sample(5, 500, 300, 0.4, 1.0, 0.6),
+        sample(7, 600, 600, 0.0, 0.3, 0.0),  # after the last send
+    ]
+    out = flink_backlog(samples, warmup_end_us=2e6, send_end_us=6e6)
+    assert out["in_flight_at_send_end"] == 200 and out["in_flight_max"] == 200
+    assert out["samples_measured"] == 2
+    assert abs(out["source_busy"] - 0.3) < 1e-9 and abs(out["keyed_busy"] - 0.9) < 1e-9
+    assert out["source_out_pool_max"] == 0.9 and out["source_backpressured"] == 0.0

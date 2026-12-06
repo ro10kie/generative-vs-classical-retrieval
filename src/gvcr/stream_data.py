@@ -313,6 +313,42 @@ MIN_ACHIEVED = 0.99
 MAX_LATE_P99_US = 1_000
 
 
+def flink_backlog(samples: list[dict], warmup_end_us: float, send_end_us: float) -> dict:
+    """Where a run's backlog waits, from samples of the job's two vertices (the source chain,
+    which reads Kafka and sends the clicks on, and the keyed window function). `in_flight`: clicks
+    the source chain has sent that the keyed function has not read, i.e. waiting in the buffers
+    between them; at the last sample at or before the producer's last event, and the largest.
+    Busy and backpressured ratios: means over the subtasks, averaged over the samples between the
+    end of the warm-up and the producer's last event. `source_out_pool_max`: the fullest output
+    buffer pool of a source subtask in any sample. Samples are up to 10 s old (Flink's metric
+    refresh); the counters of one sample come from the same refresh."""
+
+    def split(sample):
+        source = next(v for v in sample["vertices"] if v["name"].startswith("Source"))
+        keyed = next(v for v in sample["vertices"] if v is not source)
+        return source, keyed
+
+    in_flight = [
+        (s["t_us"], split(s)[0]["write_records"] - split(s)[1]["read_records"]) for s in samples
+    ]
+    before_end = [n for t, n in in_flight if t <= send_end_us]
+    measured = [split(s) for s in samples if warmup_end_us <= s["t_us"] <= send_end_us]
+
+    def mean_of(values):
+        values = [v for v in values if v is not None]
+        return float(np.mean(values)) if values else None
+
+    return {
+        "in_flight_at_send_end": before_end[-1] if before_end else None,
+        "in_flight_max": max(n for _, n in in_flight),
+        "source_busy": mean_of([src["busy_ratio_mean"] for src, _ in measured]),
+        "keyed_busy": mean_of([k["busy_ratio_mean"] for _, k in measured]),
+        "source_backpressured": mean_of([src["backpressured_ratio_mean"] for src, _ in measured]),
+        "source_out_pool_max": max((split(s)[0].get("outPoolUsage_max") or 0.0) for s in samples),
+        "samples_measured": len(measured),
+    }
+
+
 def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
     """Summarise a latency grid (streaming/bin/latency_grid.sh output, one JSON line per run):
     per configuration and offered rate, the median and range over the rounds of the latency
@@ -321,7 +357,9 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
     within its latency; a job that falls behind works through its backlog for longer). Where the
     runs carry samples of the source's unread Kafka records (`pending_records`, [time us, count
     or None]), also the count at the end of the warm-up, at the producer's last event, and the
-    largest: the last sample at or before each time, None if there is none."""
+    largest: the last sample at or before each time, None if there is none. Where they carry
+    samples of the job's vertices (`flink_samples`, bin/flink_sample.py), also `flink`: see
+    flink_backlog."""
     runs = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
     for r in runs:
         p = r["producer"]
@@ -344,6 +382,10 @@ def summarize_latency(cfg: dict, raw: Path, label: str) -> Path:
                 "at_send_end": at(send_end_us),
                 "max": max(n for _, n in samples),
             }
+        if r.get("flink_samples"):
+            r["flink"] = flink_backlog(
+                r["flink_samples"], p["start_us"] + p.get("warmup_s", 0) * 1e6, send_end_us
+            )
     rows = []
     for key in sorted({(r["config"], r["rate"]) for r in runs}):
         group = [r for r in runs if (r["config"], r["rate"]) == key]

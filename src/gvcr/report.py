@@ -540,6 +540,38 @@ def stream_latency_table(results_dir: Path) -> pl.DataFrame:
     return pl.DataFrame(rows).sort("grid", pl.col("config") != "default", "offered")
 
 
+def stream_backlog_table(results_dir: Path) -> pl.DataFrame:
+    """Where the backlog waits, per run of a grid sampled with FLINK_SAMPLES=1
+    (gvcr.stream_data.flink_backlog): the source's unread Kafka records and the clicks waiting
+    between the job's two vertices at the producer's last event, and the vertices' busy and
+    backpressured ratios over the measured window."""
+    rows = []
+    for f in sorted((results_dir / "stream").glob("latency-*.json")):
+        r = json.loads(f.read_text())
+        if r.get("dirty") or r.get("smoke"):
+            continue
+        for run in r["runs"]:
+            if "flink" not in run:
+                continue
+            fl = run["flink"]
+            rows.append(
+                {
+                    "run": run["run"],
+                    "commit": run["commit"],
+                    "p50_ms": round(run["job"]["latency_ms"]["0.5"], 1),
+                    "last_write_after_send_s": round(run["last_write_after_send_s"], 2),
+                    "kafka_unread_at_send_end": (run.get("pending") or {}).get("at_send_end"),
+                    "in_flight_at_send_end": fl["in_flight_at_send_end"],
+                    "in_flight_max": fl["in_flight_max"],
+                    "keyed_busy": round(fl["keyed_busy"], 2),
+                    "source_busy": round(fl["source_busy"], 2),
+                    "source_backpressured": round(fl["source_backpressured"], 2),
+                    "source_out_pool_max": round(fl["source_out_pool_max"], 2),
+                }
+            )
+    return pl.DataFrame(rows) if rows else pl.DataFrame()
+
+
 def stream_read_table(results_dir: Path) -> pl.DataFrame:
     """The service with the session's window in the request against reading it from the store
     (results/m1/stream/loadtest-store-{clicks,session}.json, one round each): end-to-end latency
@@ -593,4 +625,5 @@ def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]
         "m1-stream-parity": stream_parity_table(results),
         "m1-stream-read": stream_read_table(results),
         "m1-stream-latency": stream_latency_table(results),
+        "m1-stream-backlog": stream_backlog_table(results),
     }
