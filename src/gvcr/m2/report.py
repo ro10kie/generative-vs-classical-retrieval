@@ -171,3 +171,15 @@ def test_ladder(results_dir: Path) -> pl.DataFrame:
     if line:
         rows.append(_random_row(*line))
     return pl.DataFrame(rows, strict=False)
+
+
+def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
+    """The README's milestone 2 tables, by README block name."""
+    results = Path(cfg["paths"]["results_dir"])
+    category = cfg["data"]["category"]
+    record = json.loads((results / "dataset" / f"{category}.json").read_text())
+    return {
+        "m2-data": specgr_table(record),
+        "m2-valid": valid_ladder(cfg),
+        "m2-test": test_ladder(results),
+    }
