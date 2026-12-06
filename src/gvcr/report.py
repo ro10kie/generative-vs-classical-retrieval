@@ -558,15 +558,15 @@ def stream_backlog_table(results_dir: Path) -> pl.DataFrame:
                 {
                     "run": run["run"],
                     "commit": run["commit"],
-                    "p50_ms": round(run["job"]["latency_ms"]["0.5"], 1),
-                    "last_write_after_send_s": round(run["last_write_after_send_s"], 2),
+                    "p50_ms": f"{run['job']['latency_ms']['0.5']:.1f}",
+                    "last_write_after_send_s": f"{run['last_write_after_send_s']:.2f}",
                     "kafka_unread_at_send_end": (run.get("pending") or {}).get("at_send_end"),
                     "in_flight_at_send_end": fl["in_flight_at_send_end"],
                     "in_flight_max": fl["in_flight_max"],
-                    "keyed_busy": round(fl["keyed_busy"], 2),
-                    "source_busy": round(fl["source_busy"], 2),
-                    "source_backpressured": round(fl["source_backpressured"], 2),
-                    "source_out_pool_max": round(fl["source_out_pool_max"], 2),
+                    "keyed_busy": f"{fl['keyed_busy']:.2f}",
+                    "source_busy": f"{fl['source_busy']:.2f}",
+                    "source_backpressured": f"{fl['source_backpressured']:.2f}",
+                    "source_out_pool_max": f"{fl['source_out_pool_max']:.2f}",
                 }
             )
     return pl.DataFrame(rows) if rows else pl.DataFrame()
