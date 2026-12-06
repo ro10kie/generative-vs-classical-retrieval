@@ -1,0 +1,11 @@
+# The streaming measurement host, as recorded by streaming/bin/host_setup.sh when it was set up
+# (commit: the streaming/ code first copied there). Later runs record their own commit.
+date: 2026-12-05T14:44:16Z
+commit: af55521
+instance_type: m7i.2xlarge
+cpu: Intel(R) Xeon(R) Platinum 8488C
+vcpus: 8
+memory_gib: 30.8
+avx512vbmi: yes
+kernel: 7.0.0-1021-aws
+docker: 29.1.3

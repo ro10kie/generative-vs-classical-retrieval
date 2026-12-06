@@ -1,8 +1,8 @@
 {
   "kind": "stream_latency",
-  "commit": "3be288e",
+  "commit": "9fd4f11",
   "dirty": false,
-  "started_at": "2026-12-06T05:28:05+00:00",
+  "started_at": "2026-12-06T06:01:59+00:00",
   "seed": null,
   "config_source": [
     "configs/m1.toml"
@@ -74,7 +74,8 @@
       "producer_late_p99_us_max": 215.2694823049509,
       "measured_clicks": 964017,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -128,7 +129,8 @@
       "producer_late_p99_us_max": 206.14276248950455,
       "measured_clicks": 642946,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     }
   ],
   "runs": [
@@ -2425,6 +2427,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 9.16909,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -4733,6 +4736,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 16.809319,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 676,
         "at_send_end": 6843,

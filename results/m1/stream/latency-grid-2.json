@@ -1,8 +1,8 @@
 {
   "kind": "stream_latency",
-  "commit": "dca6f3a",
+  "commit": "9fd4f11",
   "dirty": false,
-  "started_at": "2026-12-06T05:06:14+00:00",
+  "started_at": "2026-12-06T06:01:58+00:00",
   "seed": null,
   "config_source": [
     "configs/m1.toml"
@@ -74,7 +74,8 @@
       "producer_late_p99_us_max": 215.2694823049509,
       "measured_clicks": 2892051,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -128,7 +129,8 @@
       "producer_late_p99_us_max": 215.2694823049509,
       "measured_clicks": 1293291,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -182,7 +184,8 @@
       "producer_late_p99_us_max": 206.14276248950455,
       "measured_clicks": 1928838,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     }
   ],
   "runs": [
@@ -493,6 +496,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 7.683986,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -802,6 +806,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 0.374264,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -1115,6 +1120,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 16.752328,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 1566,
@@ -1420,6 +1426,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 0.323198,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -1733,6 +1740,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 17.082237,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 5442,
@@ -2046,6 +2054,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 9.058353,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -2359,6 +2368,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 8.757022,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -2664,6 +2674,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 0.323473,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 0,
@@ -2977,6 +2988,7 @@
       ],
       "kept_schedule": true,
       "last_write_after_send_s": 17.82485,
+      "consistent": true,
       "pending": {
         "at_warmup_end": 0,
         "at_send_end": 12468,

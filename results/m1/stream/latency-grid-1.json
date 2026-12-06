@@ -1,8 +1,8 @@
 {
   "kind": "stream_latency",
-  "commit": "dca6f3a",
+  "commit": "9fd4f11",
   "dirty": false,
-  "started_at": "2026-12-06T04:14:55+00:00",
+  "started_at": "2026-12-06T06:01:58+00:00",
   "seed": null,
   "config_source": [
     "configs/m1.toml"
@@ -58,7 +58,8 @@
       "producer_late_p99_us_max": 234.75303506039583,
       "measured_clicks": 29559,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -96,7 +97,8 @@
       "producer_late_p99_us_max": 206.14276248950455,
       "measured_clicks": 329340,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -134,7 +136,8 @@
       "producer_late_p99_us_max": 128.0,
       "measured_clicks": 658437,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -172,7 +175,8 @@
       "producer_late_p99_us_max": 158.95779994540595,
       "measured_clicks": 988518,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -210,7 +214,8 @@
       "producer_late_p99_us_max": 145.76494524885652,
       "measured_clicks": 1314759,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -248,7 +253,8 @@
       "producer_late_p99_us_max": 181.01933598375618,
       "measured_clicks": 1959279,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "default",
@@ -286,7 +292,8 @@
       "producer_late_p99_us_max": 215.2694823049509,
       "measured_clicks": 2920149,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -324,7 +331,8 @@
       "producer_late_p99_us_max": 173.34471000792226,
       "measured_clicks": 29559,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -362,7 +370,8 @@
       "producer_late_p99_us_max": 145.76494524885652,
       "measured_clicks": 329340,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -400,7 +409,8 @@
       "producer_late_p99_us_max": 234.75303506039583,
       "measured_clicks": 658437,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -438,7 +448,8 @@
       "producer_late_p99_us_max": 234.75303506039583,
       "measured_clicks": 988518,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -476,7 +487,8 @@
       "producer_late_p99_us_max": 224.80027652778233,
       "measured_clicks": 1314759,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -514,7 +526,8 @@
       "producer_late_p99_us_max": 224.80027652778233,
       "measured_clicks": 1959279,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     },
     {
       "config": "low",
@@ -552,7 +565,8 @@
       "producer_late_p99_us_max": 206.14276248950455,
       "measured_clicks": 2920149,
       "negative_latencies": 0,
-      "all_rounds_kept_schedule": true
+      "all_rounds_kept_schedule": true,
+      "all_rounds_consistent": true
     }
   ],
   "runs": [
@@ -604,7 +618,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.434001
+      "last_write_after_send_s": 3.434001,
+      "consistent": true
     },
     {
       "config": "default",
@@ -654,7 +669,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.122477
+      "last_write_after_send_s": 2.122477,
+      "consistent": true
     },
     {
       "config": "default",
@@ -704,7 +720,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.761569
+      "last_write_after_send_s": 2.761569,
+      "consistent": true
     },
     {
       "config": "default",
@@ -754,7 +771,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.369226
+      "last_write_after_send_s": 2.369226,
+      "consistent": true
     },
     {
       "config": "default",
@@ -804,7 +822,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.951053
+      "last_write_after_send_s": 3.951053,
+      "consistent": true
     },
     {
       "config": "default",
@@ -854,7 +873,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.835937
+      "last_write_after_send_s": 3.835937,
+      "consistent": true
     },
     {
       "config": "default",
@@ -904,7 +924,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 6.418239
+      "last_write_after_send_s": 6.418239,
+      "consistent": true
     },
     {
       "config": "low",
@@ -954,7 +975,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.007701
+      "last_write_after_send_s": 0.007701,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1004,7 +1026,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.019689
+      "last_write_after_send_s": 0.019689,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1054,7 +1077,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.026274
+      "last_write_after_send_s": 0.026274,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1104,7 +1128,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.044403
+      "last_write_after_send_s": 0.044403,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1154,7 +1179,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.176699
+      "last_write_after_send_s": 0.176699,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1204,7 +1230,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 13.320789
+      "last_write_after_send_s": 13.320789,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1254,7 +1281,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 36.721565
+      "last_write_after_send_s": 36.721565,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1304,7 +1332,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.008718
+      "last_write_after_send_s": 0.008718,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1354,7 +1383,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.022541
+      "last_write_after_send_s": 0.022541,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1404,7 +1434,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.026041
+      "last_write_after_send_s": 0.026041,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1454,7 +1485,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.033374
+      "last_write_after_send_s": 0.033374,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1504,7 +1536,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.159816
+      "last_write_after_send_s": 0.159816,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1554,7 +1587,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 14.065526
+      "last_write_after_send_s": 14.065526,
+      "consistent": true
     },
     {
       "config": "low",
@@ -1604,7 +1638,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 36.868532
+      "last_write_after_send_s": 36.868532,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1654,7 +1689,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.443355
+      "last_write_after_send_s": 3.443355,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1704,7 +1740,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.358066
+      "last_write_after_send_s": 2.358066,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1754,7 +1791,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.644548
+      "last_write_after_send_s": 2.644548,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1804,7 +1842,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.741624
+      "last_write_after_send_s": 2.741624,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1854,7 +1893,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.661484
+      "last_write_after_send_s": 3.661484,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1904,7 +1944,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.458858
+      "last_write_after_send_s": 3.458858,
+      "consistent": true
     },
     {
       "config": "default",
@@ -1954,7 +1995,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 6.001711
+      "last_write_after_send_s": 6.001711,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2004,7 +2046,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 2.508795
+      "last_write_after_send_s": 2.508795,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2054,7 +2097,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.417224
+      "last_write_after_send_s": 3.417224,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2104,7 +2148,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.045579
+      "last_write_after_send_s": 3.045579,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2154,7 +2199,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.726454
+      "last_write_after_send_s": 3.726454,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2204,7 +2250,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.426773
+      "last_write_after_send_s": 3.426773,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2254,7 +2301,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 3.497778
+      "last_write_after_send_s": 3.497778,
+      "consistent": true
     },
     {
       "config": "default",
@@ -2304,7 +2352,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 5.635316
+      "last_write_after_send_s": 5.635316,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2354,7 +2403,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.008661
+      "last_write_after_send_s": 0.008661,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2404,7 +2454,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.017458
+      "last_write_after_send_s": 0.017458,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2454,7 +2505,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.022972
+      "last_write_after_send_s": 0.022972,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2504,7 +2556,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.036115
+      "last_write_after_send_s": 0.036115,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2554,7 +2607,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 0.177441
+      "last_write_after_send_s": 0.177441,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2604,7 +2658,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 13.333994
+      "last_write_after_send_s": 13.333994,
+      "consistent": true
     },
     {
       "config": "low",
@@ -2654,7 +2709,8 @@
         "negative": 0
       },
       "kept_schedule": true,
-      "last_write_after_send_s": 36.98323
+      "last_write_after_send_s": 36.98323,
+      "consistent": true
     }
   ]
 }
