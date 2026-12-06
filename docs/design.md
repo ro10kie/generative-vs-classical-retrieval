@@ -672,12 +672,12 @@ How the planned rungs differ from those:
 | | SpecGR | Planned here |
 |---|---|---|
 | SASRec | RecBole, configuration unknown | written in this repository; default sizes, then tuned on validation; unseen items ranked last and skipped in histories; a history left empty is ranked by popularity (8.4-a) |
-| Generative retriever: text encoder | sentence-t5-base | a choice of checkpoint 2 (8.7) |
-| Tokenizer | RQ-VAE, 3 levels of 256 (144) codes and a collision code | residual k-means; sizes and collision handling are choices of checkpoint 2; an RQ-VAE is checkpoint 4's ablation |
-| Model | a library's T5 encoder-decoder, 4 + 4 layers, width 64 | a Transformer written in this repository; architecture and size are choices of checkpoint 2 |
-| Decoding | 50 beams, unconstrained | beam search constrained by a trie to the catalogue of 8.3-d, with a KV cache |
+| Generative retriever: text encoder | sentence-t5-base | sentence-t5-base over SpecGR's item text (8.8-a) |
+| Tokenizer | RQ-VAE, 3 levels of 256 (144) codes and a collision code numbered by first interaction | residual k-means, 3 levels of 144 codes (64 and 256 tried on validation), a collision code numbered by the item hash in two passes (8.8-b); an RQ-VAE is checkpoint 4's ablation |
+| Model | a library's T5 encoder-decoder, 4 + 4 layers, width 64 | an encoder-decoder of standard pre-LayerNorm Transformer layers written in this repository, SpecGR's sizes for the reference run, tuned on validation; kept at the best validation NDCG@10 (8.8-d) |
+| Decoding | 50 beams, unconstrained, no KV cache | 50 beams constrained by a trie to the catalogue of 8.3-d, with a KV cache; nothing done for unseen items (8.8-e) |
 | Runs behind a number | not stated | 3 seeds, mean and spread |
-| Two-tower with a content tower (nearest published model: UniSRec) | a SASRec-style encoder over frozen text embeddings, cross-entropy over the candidate items | M1's two-tower objective (6.1, 6.2) with an item tower over text embeddings; laid out at checkpoint 2 |
+| Two-tower with a content tower (nearest published model: UniSRec) | a SASRec-style encoder over frozen text embeddings, cross-entropy over the candidate items | M1's GRU query tower and frozen objective (6.1, 6.2) with an MLP item tower over frozen sentence-t5 vectors (8.8-f) |
 
 The two checkpoint floors compare like with like and are floors, not bands. Each binds its rung's final configuration (8.3-i):
 
@@ -718,9 +718,9 @@ Each before the checkpoint that needs it, with options, trade-offs and a recomme
 - **Checkpoint 4.** The hardware and protocol of 8.6. The profiled optimisation. The RQ-VAE ablation. Where the images of the image ablation come from.
 - **Checkpoint 5.** The LLM, how histories and semantic IDs are written into its input and output, and its LoRA settings.
 
-### 8.8 Checkpoint 2: the generative retriever and the content tower (proposed 2026-12-06, not decided)
+### 8.8 Checkpoint 2: the generative retriever and the content tower (decided 2026-12-06: every recommendation)
 
-Checkpoint 2 builds, on Video_Games, the text embeddings, the semantic tokenizer, the decoder with constrained beam search and a KV cache, and the content two-tower; its floor is in 8.5 (seen test cases: Recall@50 at least .1325, NDCG@50 at least .0437). Each entry below gives the options, their trade-offs and a recommendation, marked in bold.
+Checkpoint 2 builds, on Video_Games, the text embeddings, the semantic tokenizer, the decoder with constrained beam search and a KV cache, and the content two-tower; its floor is in 8.5 (seen test cases: Recall@50 at least .1325, NDCG@50 at least .0437). Each entry below gives the options, their trade-offs and a recommendation, marked in bold; every recommendation was taken, and the other options are the rejected ones.
 
 Read for this section on 2026-12-06: `configs/base.yaml`, `configs/Video_Games.yaml`, `models/genrec/TIGER/model.py`, `models/genrec/TIGER/tokenizer.py`, `models/genrec/genrec.py` and `dataset/process_datasets.py` of Jamesding000/SpecGR at `f0ded88` (no licence: read, not copied); the Sentence-T5 paper (arXiv 2108.08877, v1 of 19 August 2021, v3) and the files of `sentence-transformers/sentence-t5-base` at Hugging Face commit `fc5d462`; the dataset paper's first version (arXiv 2403.03952 v1, section 3.1) for the BLaIR encoder; and M1's two-tower (6.1, 6.2).
 
