@@ -1,0 +1,104 @@
+{
+  "experiment": "m2_valid",
+  "rung": "covisit",
+  "period": "valid",
+  "category": "Video_Games",
+  "config_hash": "29d7be826e",
+  "config": {
+    "data": {
+      "category": "Video_Games"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10"
+    },
+    "popularity": {
+      "days": 90
+    },
+    "covisit": {
+      "window": 1,
+      "distance_decay": 0.5,
+      "recency_decay": 0.3,
+      "top_k": 200
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "metrics": {
+    "all": {
+      "cases": 33094,
+      "recall@10": 0.027890252009427692,
+      "ndcg@10": 0.015900653784561486,
+      "recall@50": 0.06100803771076328,
+      "ndcg@50": 0.023105999092959635
+    },
+    "seen": {
+      "cases": 23871,
+      "recall@10": 0.03866616396464329,
+      "ndcg@10": 0.022044163895365832,
+      "recall@50": 0.08457961543295212,
+      "ndcg@50": 0.03203342691895632
+    },
+    "unseen": {
+      "cases": 9223,
+      "recall@10": 0.0,
+      "ndcg@10": 0.0,
+      "recall@50": 0.0,
+      "ndcg@50": 0.0
+    },
+    "unseen_share": 0.27869100138998004,
+    "random_line": {
+      "unseen_items": 1094,
+      "all": {
+        "recall@10": 0.0025474497384824503,
+        "ndcg@10": 0.0011574489047592653,
+        "recall@50": 0.01273724869241225,
+        "ndcg@50": 0.0032856325798388784
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.009140767824497258,
+        "ndcg@10": 0.004153162100629201,
+        "recall@50": 0.04570383912248629,
+        "ndcg@50": 0.011789518009019609
+      }
+    },
+    "catalogue_items": 24070
+  },
+  "code_digest": "384f157bad2ca743",
+  "commit": "8ddf90e",
+  "dirty": false,
+  "started_at": "2026-12-06T18:10:08+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "hardware": {
+    "device": "cpu",
+    "machine": "arm64 Darwin 27.2.0"
+  }
+}
