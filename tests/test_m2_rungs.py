@@ -1,0 +1,155 @@
+"""Popularity, co-visitation and SASRec of milestone 2 (docs/design.md, 8.4)."""
+
+import math
+from collections import defaultdict
+
+import numpy as np
+import pytest
+import torch
+from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
+
+from gvcr.m2 import sasrec
+from gvcr.m2.baselines import (
+    MS_PER_DAY,
+    covisitation,
+    covisitation_scorer,
+    popularity,
+    popularity_scorer,
+)
+from gvcr.m2.data import convert
+from gvcr.m2.harness import Training, cases, load_dataset, training
+
+CAP = 3
+
+
+@pytest.fixture
+def data(tmp_path):
+    write_split_files(tmp_path / "data", official_lines(synthetic_sequences()))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=CAP)
+    convert(cfg)
+    ds = load_dataset(cfg)
+    return {"cfg": cfg, "ds": ds, "tr": training(ds, CAP)}
+
+
+def _training(sequences: list[list[int]], n_items: int, ts=None) -> Training:
+    """A Training from per-user item sequences (users 0..n-1, in order)."""
+    user = np.concatenate([np.full(len(s), u) for u, s in enumerate(sequences)]).astype(np.int32)
+    pos = np.concatenate([np.arange(len(s)) for s in sequences]).astype(np.int32)
+    item = np.concatenate(sequences).astype(np.int32)
+    ts = np.arange(len(item), dtype=np.int64) if ts is None else np.asarray(ts, dtype=np.int64)
+    return Training(n_items, user, item, ts, pos, examples=None)
+
+
+def test_popularity_counts_the_window_and_cannot_score_unseen_items():
+    day = MS_PER_DAY
+    tr = _training([[0, 1, 2], [1, 2]], n_items=4, ts=[0, 5 * day, 9 * day, 8 * day, 9 * day])
+    start = 10 * day
+    assert popularity(tr, 0, start).tolist() == [1, 2, 2, -math.inf]
+    assert popularity(tr, 3, start).tolist() == [0, 1, 2, -math.inf]  # rows from day 7 on
+    scores = popularity_scorer(popularity(tr, 0, start))(np.zeros((5, 2), np.int32), np.ones(5))
+    assert scores.shape == (5, 4)
+
+
+def _brute_pairs(sequences, window, decay):
+    w = defaultdict(float)
+    for s in sequences:
+        for a in range(len(s)):
+            for b in range(a + 1, min(len(s), a + window + 1)):
+                w[(s[a], s[b])] += decay ** (b - a - 1)
+    return w
+
+
+def test_covisitation_matches_brute_force_and_keeps_the_top_k():
+    rng = np.random.default_rng(3)
+    n_items = 12
+    sequences = [
+        list(rng.choice(n_items, size=rng.integers(1, 8), replace=False)) for _ in range(40)
+    ]
+    tr = _training(sequences, n_items)
+    for window, decay, top_k in [(1, 1.0, 100), (3, 0.5, 100), (4, 0.7, 3)]:
+        nb = covisitation(tr, window, decay, top_k)
+        brute = _brute_pairs(sequences, window, decay)
+        for i in range(n_items):
+            got = list(zip(nb.indices[nb.indptr[i] : nb.indptr[i + 1]].tolist(),
+                           nb.weights[nb.indptr[i] : nb.indptr[i + 1]].tolist(), strict=True))  # fmt: skip
+            want = sorted(
+                ((j, v) for (a, j), v in brute.items() if a == i), key=lambda t: (-t[1], t[0])
+            )
+            assert [j for j, _ in got] == [j for j, _ in want[:top_k]]
+            assert [v for _, v in got] == pytest.approx([v for _, v in want[:top_k]])
+
+
+def test_covisitation_scores_and_the_popularity_fill():
+    # Item 4 has no training row; item 3 has one but no neighbours of 0 or 1.
+    tr = _training([[0, 1, 2], [1, 2], [3]], n_items=5)
+    nb = covisitation(tr, 2, 0.5, 10)  # 0->1: 1, 0->2: .5, 1->2: 2
+    fill = popularity(tr, 0, 100)  # [1, 2, 2, 1, -inf]
+    score = covisitation_scorer(nb, 0.5, fill)
+    history = np.array([[0, 1, -1], [3, -1, -1]], np.int32)
+    s = score(history, np.array([2, 1], np.int32)).numpy()
+    # Case 0: item 1 (recency 1) and item 0 (recency .5): score(1) = .5 * 1, score(2) = 2 + .5 * .5
+    assert s[0, 2] == pytest.approx(1 + 2.25) and s[0, 1] == pytest.approx(1 + 0.5)
+    assert 0 <= s[0, 0] < 1 and 0 <= s[0, 3] < 1  # no co-visitation: popularity order below
+    assert s[0, 0] == s[0, 3]  # equal popularity: the harness breaks the tie by index
+    assert s[0, 4] == -math.inf
+    # Case 1: item 3 has no neighbours; the whole list is popularity.
+    assert (s[1, :4] < 1).all() and s[1, 1] > s[1, 0]
+
+
+def test_encode_skips_items_without_a_training_row_after_the_cut():
+    tr = _training([[0, 2, 3]], n_items=5)  # items 1 and 4 have no training row
+    vocab = sasrec.Vocab.from_training(tr)
+    assert vocab.item_of.tolist() == [0, 2, 3] and vocab.model_of.tolist() == [1, 0, 2, 3, 0]
+    history = np.array([[1, 2, 4], [0, 3, -1], [4, 1, -1]], np.int32)
+    seq, lengths = sasrec.encode(history, np.array([3, 2, 2]), vocab)
+    assert seq.tolist() == [[2, 0, 0], [1, 3, 0], [0, 0, 0]]
+    assert lengths.tolist() == [1, 2, 1]  # nothing left: one padding item
+
+
+SMALL = {
+    "hidden": 8,
+    "inner": 16,
+    "layers": 2,
+    "heads": 2,
+    "dropout_hidden": 0.3,
+    "dropout_attn": 0.3,
+    "layer_norm_eps": 1e-12,
+    "init_std": 0.02,
+    "lr": 0.01,
+    "weight_decay": 0.0,
+    "batch_size": 8,
+    "max_epochs": 2,
+    "patience": 5,
+}
+
+
+def test_sasrec_output_ignores_what_follows_the_last_item():
+    torch.manual_seed(0)
+    model = sasrec.SASRec(10, 4, SMALL).eval()
+    seq = torch.tensor([[3, 5, 0, 0], [3, 5, 7, 9]])
+    h = model(seq, torch.tensor([2, 2]))
+    assert torch.allclose(h[0], h[1], atol=1e-6)
+
+
+def test_sasrec_resumes_exactly(data, tmp_path):
+    ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
+    valid = cases(ds, "valid", CAP)
+    straight = tmp_path / "straight.pt"
+    sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", straight, log=lambda _: None)
+    resumed = tmp_path / "resumed.pt"
+    sasrec.train({**SMALL, "max_epochs": 1}, cfg["eval"], tr, ds, valid, 0, "cpu", resumed,
+                 log=lambda _: None)  # fmt: skip
+    out = sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", resumed, log=lambda _: None)
+    assert out["epochs"] == 2
+    a = torch.load(straight, weights_only=False)["model"]
+    b = torch.load(resumed, weights_only=False)["model"]
+    assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_sasrec_scores_unseen_items_minus_infinity(data):
+    ds, tr = data["ds"], data["tr"]
+    vocab = sasrec.Vocab.from_training(tr)
+    model = sasrec.SASRec(len(vocab), CAP, SMALL)
+    cs = cases(ds, "valid", CAP)
+    s = sasrec.scorer(model, vocab, ds.n_items, "cpu")(cs.history, cs.hist_len)
+    assert torch.isinf(s[:, ~ds.item_seen]).all() and torch.isfinite(s[:, ds.item_seen]).all()

@@ -1,0 +1,208 @@
+"""Run functions of milestone 2's first three rungs: what scripts/m2_*.py and notebooks/m2_*
+call. Each writes a result file with its configuration, seed and commit (CLAUDE.md, section 7):
+validation results to <results_dir>/valid/, test-period results only through gvcr.m2.heldout.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+from gvcr.config import config_hash
+from gvcr.m2 import sasrec
+from gvcr.m2.baselines import (
+    covisitation,
+    covisitation_scorer,
+    popularity,
+    popularity_scorer,
+)
+from gvcr.m2.harness import (
+    HeldoutAccessError,
+    cases,
+    error_slices,
+    evaluate,
+    load_dataset,
+    training,
+)
+from gvcr.m2.heldout import check_allowed, evaluate_test
+from gvcr.provenance import code_digest, provenance, write_result
+
+SASREC_SECTIONS = ("sasrec_reference", "sasrec")
+NOT_PART_OF_A_MODEL = {"seeds", "gpu"}  # which seeds run, and where, is not the configuration
+
+
+def _eval_key(cfg: dict) -> dict:
+    """The evaluation settings a result depends on (the chunk size does not change a number)."""
+    return {k: v for k, v in cfg["eval"].items() if k != "case_chunk"}
+
+
+def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
+    """A rung's configuration and its hash: the data, split and evaluation settings, and the
+    rung's own section(s). Co-visitation fills its lists by popularity, so it carries that too."""
+    base = {"data": cfg["data"], "split": cfg["split"], "eval": _eval_key(cfg)}
+    if rung == "popularity":
+        own = {"popularity": {"days": cfg["popularity"]["days"]}}
+    elif rung == "covisit":
+        own = {"popularity": {"days": cfg["popularity"]["days"]}, "covisit": cfg["covisit"]}
+    elif rung in SASREC_SECTIONS:
+        own = {"sasrec": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL}}
+    else:
+        raise ValueError(f"unknown rung {rung!r}")
+    config = copy.deepcopy({**base, **own})
+    return config_hash(rung.replace("_reference", ""), config), config
+
+
+def grid_overrides(cfg: dict, rung: str) -> list[dict]:
+    """One override per configuration of a rung's validation grid ([popularity] days_grid;
+    [covisit_grid] for co-visitation, every combination)."""
+    if rung == "popularity":
+        return [{"popularity": {"days": int(d)}} for d in cfg["popularity"]["days_grid"]]
+    if rung == "covisit":
+        g = cfg["covisit_grid"]
+        return [
+            {"covisit": {"window": w, "distance_decay": dd, "recency_decay": rd, "top_k": k}}
+            for w in g["window"]
+            for dd in g["distance_decay"]
+            for rd in g["recency_decay"]
+            for k in g["top_k"]
+        ]
+    raise ValueError(f"no grid for {rung!r}")
+
+
+def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -> Path:
+    key, config = rung_config(cfg, rung)
+    name = f"{rung.replace('_reference', '')}-{key}" + (f"-seed{seed}" if seed is not None else "")
+    record = {
+        "experiment": "m2_valid",
+        "rung": rung.replace("_reference", ""),
+        "period": "valid",
+        "category": cfg["data"]["category"],
+        "config_hash": key,
+        "config": config,
+        **payload,
+        "code_digest": code_digest("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs"),
+        **provenance(cfg, seed=seed),
+    }
+    return write_result(Path(cfg["paths"]["results_dir"]) / "valid" / f"{name}.json", record)
+
+
+def _scorer(cfg: dict, rung: str, tr):
+    valid_start = int(cfg["split"]["valid_start_ms"])
+    pop = popularity(tr, int(cfg["popularity"]["days"]), valid_start)
+    if rung == "popularity":
+        return popularity_scorer(pop)
+    c = cfg["covisit"]
+    nb = covisitation(tr, int(c["window"]), float(c["distance_decay"]), int(c["top_k"]))
+    return covisitation_scorer(nb, float(c["recency_decay"]), pop)
+
+
+def run_baseline_valid(cfg: dict, rung: str, slices: bool = False) -> Path:
+    """Popularity or co-visitation on the validation cases, as configured."""
+    ev = cfg["eval"]
+    cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
+    ds = load_dataset(cfg)
+    tr = training(ds, cap)
+    cs = cases(ds, "valid", cap)
+    out = evaluate(_scorer(cfg, rung, tr), ds, cs, ks, chunk, return_ranks=slices)
+    payload = {"metrics": {k: v for k, v in out.items() if k != "ranks"}}
+    if slices:
+        payload["slices"] = error_slices(out["ranks"], ds, cs, ks)
+    return _write_valid(cfg, rung, payload)
+
+
+def run_baseline_test(cfg: dict, rung: str, allow_heldout: bool = False) -> dict:
+    """The final configuration of popularity or co-visitation on the test period (8.3-i)."""
+    _, config = rung_config(cfg, rung)
+    tr = training(load_dataset(cfg), int(cfg["eval"]["history_cap"]))
+    return evaluate_test(
+        cfg, rung, "final", config, {"-": _scorer(cfg, rung, tr)}, allow_heldout=allow_heldout
+    )
+
+
+def checkpoint_name(cfg: dict, section: str, seed: int) -> str:
+    key, _ = rung_config(cfg, section)
+    return f"sasrec-{key}-seed{seed}.pt"
+
+
+def train_sasrec_valid(
+    cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
+) -> dict:
+    """Train one seed of a SASRec configuration ("sasrec_reference" or "sasrec") and return its
+    validation record (the caller writes it, with its own commit, through write_sasrec_valid)."""
+    ev = cfg["eval"]
+    cap = int(ev["history_cap"])
+    ds = load_dataset(cfg)
+    tr = training(ds, cap)
+    out = sasrec.train(
+        cfg[section],
+        ev,
+        tr,
+        ds,
+        cases(ds, "valid", cap),
+        seed,
+        device,
+        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        after_checkpoint,
+    )
+    return {"section": section, "checkpoint": checkpoint_name(cfg, section, seed), **out}
+
+
+def write_sasrec_valid(cfg: dict, section: str, seed: int, out: dict) -> Path:
+    return _write_valid(cfg, section, out, seed=seed)
+
+
+def sasrec_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
+    """Error analysis of one trained seed on the validation cases (8.3-e)."""
+    ev = cfg["eval"]
+    cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
+    ds = load_dataset(cfg)
+    tr = training(ds, cap)
+    cs = cases(ds, "valid", cap)
+    model, vocab = sasrec.load_best(
+        cfg[section], ev, tr, Path(checkpoint_dir) / checkpoint_name(cfg, section, seed), device
+    )
+    out = evaluate(sasrec.scorer(model, vocab, ds.n_items, device), ds, cs, ks, chunk, device, True)
+    return {
+        "metrics": {k: v for k, v in out.items() if k != "ranks"},
+        "slices": error_slices(out["ranks"], ds, cs, ks),
+    }
+
+
+ROLE = {"sasrec_reference": "reference", "sasrec": "final"}
+
+
+def run_sasrec_test(
+    cfg: dict, checkpoint_dir: Path, device: str = "cpu", allow_heldout: bool = False
+) -> list[dict]:
+    """SASRec's last step (8.3-i, step 4): the reference-size configuration and the one frozen on
+    validation, each with all its seeds, on the test period, once each and together. If the two
+    are one configuration, it is evaluated once, as the final one."""
+    if not allow_heldout:
+        raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    ev = cfg["eval"]
+    tr = training(load_dataset(cfg), int(ev["history_cap"]))
+    configs = {s: rung_config(cfg, s) for s in SASREC_SECTIONS}
+    sections = list(SASREC_SECTIONS)
+    if configs["sasrec_reference"][0] == configs["sasrec"][0]:
+        sections = ["sasrec"]
+    # Every check before any evaluation, so a refusal never leaves one of the two done.
+    for section in sections:
+        check_allowed(cfg, "sasrec", ROLE[section], configs[section][0])
+        seeds = [int(s) for s in cfg[section]["seeds"]]
+        missing = [
+            checkpoint_name(cfg, section, s)
+            for s in seeds
+            if not (Path(checkpoint_dir) / checkpoint_name(cfg, section, s)).exists()
+        ]
+        if missing:  # every seed together, or none (8.3-i)
+            raise FileNotFoundError(f"checkpoints missing: {missing}")
+    results = []
+    for section in sections:
+        fns = {}
+        for seed in [int(s) for s in cfg[section]["seeds"]]:
+            path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
+            model, vocab = sasrec.load_best(cfg[section], ev, tr, path, device)
+            fns[str(seed)] = sasrec.scorer(model, vocab, tr.n_items, device)
+        config = configs[section][1]
+        results.append(evaluate_test(cfg, "sasrec", ROLE[section], config, fns, True, device))
+    return results

@@ -1,0 +1,49 @@
+"""SASRec of milestone 2 (docs/design.md, 8.4): training with validation scoring, error analysis,
+and the test-period evaluation.
+
+    uv run python scripts/m2_sasrec.py valid [--section sasrec_reference|sasrec] [--set KEY=VALUE]
+                                             [--seeds 0 1 2] [--gpu L4] [--smoke]
+    uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR [--smoke]
+    uv run python scripts/m2_sasrec.py test --checkpoints DIR --allow-heldout   # last step, once
+
+valid: one Modal GPU container per seed (and per --set variant), all in parallel; result files
+are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --set KEY=VALUE
+overrides a key of the section, for example --set hidden=128; give it several times.
+slices: the error analysis of a trained seed on validation (8.3-e), from a local checkpoint
+(copy it from the volume with `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+test: the reference-size and the frozen configuration, every seed, on the test period, once each
+(8.3-i). Same as notebooks/m2_03_sasrec.ipynb. Logic: gvcr.m2.runs.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from gvcr.config import load_config, parse_overrides
+from gvcr.m2.launch import run_valid
+from gvcr.m2.runs import run_sasrec_test, sasrec_slices
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", choices=["valid", "slices", "test"])
+parser.add_argument("--config", default="configs/m2.toml")
+parser.add_argument("--section", default="sasrec", choices=["sasrec_reference", "sasrec"])
+parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
+parser.add_argument("--seeds", type=int, nargs="*", default=None)
+parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
+parser.add_argument("--gpu", default=None)
+parser.add_argument("--checkpoints", type=Path, default=None)
+parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
+parser.add_argument("--smoke", action="store_true")
+args = parser.parse_args()
+
+if args.mode == "valid":
+    variant = parse_overrides(args.set)
+    run_valid(args.config, args.section, [variant], args.seeds, smoke=args.smoke, gpu=args.gpu)
+elif args.mode == "slices":
+    cfg = load_config(args.config, smoke=args.smoke)
+    out = sasrec_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")
+    print(json.dumps(out, indent=1))
+else:
+    cfg = load_config(args.config, smoke=args.smoke)
+    for result in run_sasrec_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout):
+        print(result["role"], json.dumps(result["metrics"]["all"], indent=1))

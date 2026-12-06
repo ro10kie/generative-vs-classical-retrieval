@@ -18,3 +18,59 @@ history_cap = 20                  # the last 20 items before a case (8.3-b)
 ks = [10, 50]                     # Recall@K and NDCG@K (8.3-f)
 select = "ndcg@10"                # models are selected on this, over all validation cases
 case_chunk = 4096                 # cases scored at once (memory: chunk x items scores)
+
+[popularity]                      # gvcr.m2.baselines; docs/design.md, 8.4
+days = 0                          # training rows of the last N days before the first cut-off;
+                                  # 0: all. To be chosen on validation among days_grid
+days_grid = [30, 90, 365, 0]
+
+[covisit]                         # gvcr.m2.baselines; docs/design.md, 8.4 and 8.4-a
+window = 3                        # pairs (i, j) at most this many positions apart, j after i
+distance_decay = 0.5              # a pair d positions apart gains distance_decay ** (d - 1)
+recency_decay = 0.6               # the r-th most recent history item (r = 0, 1, ...) counts
+                                  # recency_decay ** r
+top_k = 200                       # neighbours kept per item
+# Placeholders until chosen on validation over [covisit_grid]. Lists continue with the
+# popularity rung's list as configured above (8.4-a, option b).
+
+[covisit_grid]                    # every combination is scored on validation
+window = [1, 3, 10, 20]
+distance_decay = [1.0, 0.5]
+recency_decay = [1.0, 0.6, 0.3, 0.1]
+top_k = [50, 200]
+
+[sasrec_reference]                # gvcr.m2.sasrec; fixed in advance (8.3-i): RecBole 1.2.1's
+                                  # SASRec.yaml and overall.yaml, read 2026-12-06
+hidden = 64                       # hidden_size
+inner = 256                       # inner_size
+layers = 2                        # n_layers
+heads = 2                         # n_heads
+dropout_hidden = 0.5              # hidden_dropout_prob
+dropout_attn = 0.5                # attn_dropout_prob
+layer_norm_eps = 1e-12
+init_std = 0.02                   # initializer_range
+lr = 0.001                        # learning_rate (Adam)
+weight_decay = 0.0
+batch_size = 2048                 # train_batch_size
+max_epochs = 300                  # epochs
+patience = 10                     # stopping_step, on validation NDCG@10 ([eval] select)
+seeds = [0, 1, 2]
+gpu = "L4"
+
+[sasrec]                          # gvcr.m2.sasrec; tuned on validation (8.4). Until it is
+                                  # frozen, the same as [sasrec_reference]
+hidden = 64
+inner = 256
+layers = 2
+heads = 2
+dropout_hidden = 0.5
+dropout_attn = 0.5
+layer_norm_eps = 1e-12
+init_std = 0.02
+lr = 0.001
+weight_decay = 0.0
+batch_size = 2048
+max_epochs = 300
+patience = 10
+seeds = [0, 1, 2]
+gpu = "L4"
