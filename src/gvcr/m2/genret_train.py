@@ -87,6 +87,8 @@ def train(
     n_hist = torch.from_numpy(train_cases.hist_len.astype(np.int64)).to(device)
     target = torch.from_numpy(train_cases.target.astype(np.int64)).to(device)
 
+    # "highest" keeps float32 matrix products; "high" lets them use TF32 on GPUs that have it.
+    torch.set_float32_matmul_precision(str(c.get("matmul_precision", "highest")))
     torch.manual_seed(seed)
     model = SemanticDecoder(s).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(c["lr"]),
