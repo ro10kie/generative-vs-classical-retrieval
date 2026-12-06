@@ -87,6 +87,18 @@ def history_check(paths: M2Paths, ds: Dataset, cap: int) -> dict:
     return out
 
 
+def require_histories_match(out: dict) -> None:
+    """Raise unless every case was matched to its row of the official files and every history
+    equals the official one (the inner joins of history_check drop what they cannot match)."""
+    bad = {
+        period: b
+        for period, b in out.items()
+        if b["mismatches"] or not b["cases"] == b["file_rows_with_history"] == b["matched"]
+    }
+    if bad:
+        raise ValueError(f"histories differ from the official files: {bad}")
+
+
 def item_order(items: pl.DataFrame) -> dict:
     """Spearman correlation of an item's first interaction with the order of its ASIN string
     and with its index (the hash order), and the share of items without a training row among
@@ -126,6 +138,7 @@ def prepare(cfg: dict, force: bool = False) -> dict:
     histories = None if cfg.get("smoke") else history_check(paths, ds, cap)
     if histories is not None:
         log_count_read(cfg, "check: every case's history against the official history column")
+        require_histories_match(histories)
     # The smoke stand-in has no metadata of its own; its items are items of the real category.
     meta_dir = Path(cfg["smoke_data"]["source_data_dir"]) if cfg.get("smoke") else paths.data
     meta_file = M2Paths(meta_dir, paths.results, paths.category).meta_file

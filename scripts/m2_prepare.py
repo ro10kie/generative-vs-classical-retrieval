@@ -21,5 +21,17 @@ args = parser.parse_args()
 
 record = prepare(load_config(args.config, smoke=args.smoke), force=args.force)
 print(
-    json.dumps({k: record[k] for k in ("case_counts", "specgr_comparison", "item_text")}, indent=1)
+    json.dumps(
+        {
+            k: record[k]
+            for k in (
+                "case_counts",
+                "specgr_comparison",
+                "history_check",
+                "item_order",
+                "item_text",
+            )
+        },
+        indent=1,
+    )
 )

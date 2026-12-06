@@ -48,3 +48,14 @@ def test_item_order_measures():
     out = item_order(items)
     assert out["spearman_first_ts_asin_order"] == pytest.approx(1.0)
     assert out["share_without_training_row_first_half_of_asin_order"] == 0.0
+
+
+def test_prepare_refuses_histories_that_differ():
+    from gvcr.m2.prepare import require_histories_match
+
+    good = {"valid": {"cases": 3, "file_rows_with_history": 3, "matched": 3, "mismatches": 0}}
+    require_histories_match(good)
+    with pytest.raises(ValueError, match="differ"):
+        require_histories_match({"valid": {**good["valid"], "mismatches": 1}})
+    with pytest.raises(ValueError, match="differ"):
+        require_histories_match({"valid": {**good["valid"], "matched": 2}})  # a dropped case

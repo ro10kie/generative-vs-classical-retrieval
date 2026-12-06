@@ -146,6 +146,11 @@ def evaluate_test(
             "the test period is evaluated only with allow_heldout=True, for a configuration "
             "fixed in advance or frozen on validation (8.3-i)"
         )
+    reserved = {"kind", "id", "category", "rung", "role", "config_hash", "config", "metrics"}
+    reserved |= {"seeds", "metrics_per_seed", "commit", "dirty", "smoke", "result_file"}
+    clash = sorted(set(extra or {}) & reserved)
+    if clash:
+        raise ValueError(f"extra may not set {clash}")
     git = current_git(cfg)
     if git["dirty"] and not cfg.get("smoke"):
         raise HeldoutAccessError("commit the code and configuration before a test evaluation")

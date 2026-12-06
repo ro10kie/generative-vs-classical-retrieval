@@ -39,9 +39,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from gvcr.m2.harness import Cases, Dataset, Training, evaluate
-from gvcr.provenance import code_digest
+from gvcr.provenance import code_digest, file_digest
 
-TRAINING_CODE = ("m2/sasrec", "m2/harness")  # the model, the loop, and the early-stopping metric
+# The model and loop, the early-stopping metric, and the popularity fallback inside that metric.
+TRAINING_CODE = ("m2/sasrec", "m2/harness", "m2/baselines")
 
 
 @dataclass(frozen=True)
@@ -211,8 +212,8 @@ def train(
             torch.cuda.set_rng_state(saved["rng_cuda"])
         log(f"resumed after epoch {state['epoch']}")
     resumed_after = state["epoch"]
-    segments = state.setdefault("segments", [])
     if state["epoch"] < int(c["max_epochs"]) and state["bad"] < int(c["patience"]):
+        segments = state.setdefault("segments", [])
         segments.append(
             {
                 "from_epoch": state["epoch"] + 1,
@@ -274,7 +275,10 @@ def train(
         "curve": state["curve"],
         "seconds_this_run": round(time.time() - t0, 1),
         "resumed_after_epoch": resumed_after,  # 0: trained in one go
-        "segments": state.get("segments"),  # epochs trained by each version of the training code
+        # epochs trained by each version of the training code; None for a checkpoint written
+        # before stretches were recorded
+        "segments": state.get("segments"),
+        "checkpoint_sha256_16": file_digest(checkpoint) if checkpoint.exists() else None,
         "vocab_items": len(vocab),
     }
 

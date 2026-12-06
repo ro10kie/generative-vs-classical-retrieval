@@ -123,3 +123,9 @@ def test_the_test_table_leaves_out_voided_and_other_categories(cfg):
     assert table["rung"].to_list() == ["popularity", "random unseen items"]
     home = {**cfg, "data": {"category": "Home_and_Kitchen"}}
     assert test_ladder(home).is_empty()
+
+
+def test_extra_cannot_overwrite_the_record(cfg):
+    with pytest.raises(ValueError, match="may not set"):
+        evaluate_test(cfg, "sasrec", "final", {"x": 1}, _flat_fns(cfg), True, extra={"role": "x"})
+    assert not log_path(cfg).exists()

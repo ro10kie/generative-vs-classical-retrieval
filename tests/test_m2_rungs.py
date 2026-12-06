@@ -262,3 +262,16 @@ def test_the_test_step_scores_finished_checkpoints_and_records_them(data, tmp_pa
     assert [r["role"] for r in results] == ["reference", "final"]
     entries = read_log(cfg)
     assert all(e["checkpoints"]["0"]["sha256_16"] for e in entries)
+
+
+def test_a_finished_checkpoint_from_before_stretches_reports_none(data, tmp_path):
+    ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
+    valid, pop = cases(ds, "valid", CAP), popularity(tr, 0, 1_000)
+    path = tmp_path / "old.pt"
+    sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", path, pop, log=lambda _: None)
+    saved = sasrec.load_checkpoint(path)
+    del saved["state"]["segments"]  # as written before stretches were recorded
+    torch.save(saved, path)
+    out = sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", path, pop, log=lambda _: None)
+    assert out["segments"] is None and out["resumed_after_epoch"] == out["epochs"]
+    assert out["checkpoint_sha256_16"]
