@@ -319,7 +319,8 @@ def flink_backlog(samples: list[dict], warmup_end_us: float, send_end_us: float)
     the source chain has sent that the keyed function has not read, i.e. waiting in the buffers
     between them; at the last sample at or before the producer's last event, and the largest.
     Busy and backpressured ratios: means over the subtasks, averaged over the samples between the
-    end of the warm-up and the producer's last event. `source_out_pool_max`: the fullest output
+    end of the warm-up and the producer's last event (Flink averages each over the preceding
+    60 s). `source_out_pool_max`: the fullest output
     buffer pool of a source subtask in any sample. Samples are up to 10 s old (Flink's metric
     refresh); the counters of one sample come from the same refresh."""
 
