@@ -205,21 +205,35 @@ def write_sasrec_valid(cfg: dict, section: str, seed: int, out: dict) -> Path:
 
 
 def sasrec_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
-    """Error analysis of one trained seed on the validation cases (8.3-e)."""
+    """Error analysis of one trained seed on the validation cases (8.3-e), from its checkpoint,
+    written to <results_dir>/slices/. Its metrics are those of the training run's best epoch,
+    computed again here (on another device, they may differ in the last digits)."""
     ev = cfg["eval"]
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     cs = cases(ds, "valid", cap)
-    model, vocab = sasrec.load_best(
-        cfg[section], ev, tr, Path(checkpoint_dir) / checkpoint_name(cfg, section, seed), device
-    )
+    name = checkpoint_name(cfg, section, seed)
+    model, vocab = sasrec.load_best(cfg[section], ev, tr, Path(checkpoint_dir) / name, device)
     fn = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
     out = evaluate(fn, ds, cs, ks, chunk, device, return_ranks=True)
-    return {
+    key, config = rung_config(cfg, section)
+    record = {
+        "experiment": "m2_valid_slices",
+        "rung": "sasrec",
+        "period": "valid",
+        "config_hash": key,
+        "config": config,
+        "checkpoint": name,
         "metrics": {k: v for k, v in out.items() if k != "ranks"},
         "slices": error_slices(out["ranks"], ds, cs, ks),
+        "hardware": hardware(device),
+        **provenance(cfg, seed=seed),
     }
+    write_result(
+        Path(cfg["paths"]["results_dir"]) / "slices" / f"sasrec-{key}-seed{seed}.json", record
+    )
+    return record
 
 
 ROLE = {"sasrec_reference": "reference", "sasrec": "final"}
