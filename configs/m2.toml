@@ -26,13 +26,13 @@ days = 90                         # training rows of the last N days before the 
 days_grid = [30, 90, 365, 0]
 
 [covisit]                         # gvcr.m2.baselines; docs/design.md, 8.4 and 8.4-a
-window = 3                        # pairs (i, j) at most this many positions apart, j after i
-distance_decay = 0.5              # a pair d positions apart gains distance_decay ** (d - 1)
-recency_decay = 0.6               # the r-th most recent history item (r = 0, 1, ...) counts
+window = 20                       # pairs (i, j) at most this many positions apart, j after i
+distance_decay = 1.0              # a pair d positions apart gains distance_decay ** (d - 1)
+recency_decay = 0.03              # the r-th most recent history item (r = 0, 1, ...) counts
                                   # recency_decay ** r
 top_k = 200                       # neighbours kept per item
-# Placeholders until chosen on validation over [covisit_grid]. Lists continue with the
-# popularity rung's list as configured above (8.4-a, option b).
+# Chosen on validation NDCG@10 over both stages of [covisit_grid] on 2026-12-06. Lists
+# continue with the popularity rung's list as configured above (8.4-a, option b).
 
 [covisit_grid.stage1]             # every combination is scored on validation
 window = [1, 3, 10, 20]
