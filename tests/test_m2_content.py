@@ -1,0 +1,70 @@
+"""The content two-tower (docs/design.md, 8.8-f)."""
+
+import numpy as np
+import pytest
+import torch
+from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
+
+from gvcr.m2 import content
+from gvcr.m2.data import convert
+from gvcr.m2.harness import cases, load_dataset, training
+from gvcr.two_tower import own_session_only
+
+C = {"dim": 8, "hidden": 16, "item_hidden": 16, "temperature": 0.05, "n_uniform": 1000,
+     "lr": 0.01, "batch_size": 8, "max_epochs": 2, "patience": 5}  # fmt: skip
+
+
+def test_own_user_rule_is_m1s_rule():
+    users = torch.tensor([7, 7, 3, 3, 9])
+    target = torch.tensor([0, 1, 1, 2, 3])  # candidate index of each example's target
+    ours = content.own_user_only(users, target, 4)
+    m1 = own_session_only(torch.tensor([0, 0, 1, 1, 2]), target, 4)
+    assert torch.equal(ours, m1)
+
+
+@pytest.fixture
+def setup(tmp_path):
+    write_split_files(tmp_path / "data", official_lines(synthetic_sequences()))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=3)
+    convert(cfg)
+    ds = load_dataset(cfg)
+    text = np.random.default_rng(0).standard_normal((ds.n_items, 6)).astype(np.float32)
+    return cfg, ds, text, tmp_path
+
+
+def test_items_without_a_training_row_get_finite_scores(setup):
+    _cfg, ds, text, _ = setup
+    torch.manual_seed(0)
+    model = content.ContentTwoTower(6, C)
+    cs = cases(ds, "valid", 3)
+    s = content.scorer(model, torch.from_numpy(text), "cpu")(cs.history, cs.hist_len)
+    assert torch.isfinite(s).all()  # the text reaches every item, new or not
+
+
+def test_the_full_softmax_branch_takes_every_trained_item_once(setup):
+    _cfg, ds, text, _ = setup
+    tr = training(ds, 3)
+    torch.manual_seed(0)
+    model = content.ContentTwoTower(6, C)
+    ex = tr.examples
+    trained = torch.from_numpy(np.flatnonzero(np.bincount(tr.item, minlength=tr.n_items) > 0))
+    args = (model, torch.from_numpy(text), torch.from_numpy(np.where(ex.history >= 0, ex.history, 0)),
+            torch.from_numpy(ex.hist_len.astype(np.int64)), torch.from_numpy(ex.target.astype(np.int64)),
+            torch.from_numpy(ex.user.astype(np.int64)), trained, torch.zeros(tr.n_items))  # fmt: skip
+    full = content.loss(*args, C)
+    sampled = content.loss(*args, dict(C, n_uniform=3), torch.Generator().manual_seed(0))
+    assert torch.isfinite(full) and torch.isfinite(sampled) and full != sampled
+
+
+def test_training_resumes_exactly(setup):
+    cfg, ds, text, tmp = setup
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    quiet = {"log": lambda _: None}
+    content.train(C, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "a.pt", **quiet)
+    content.train(dict(C, max_epochs=1), cfg["eval"], text, tr, ds, valid, 0, "cpu",
+                  tmp / "b.pt", **quiet)  # fmt: skip
+    out = content.train(C, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "b.pt", **quiet)
+    assert out["resumed_after_epoch"] == 1 and out["epochs"] == 2
+    a = torch.load(tmp / "a.pt", weights_only=False)["model"]
+    b = torch.load(tmp / "b.pt", weights_only=False)["model"]
+    assert all(torch.equal(a[k], b[k]) for k in a)
