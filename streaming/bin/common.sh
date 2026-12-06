@@ -10,6 +10,30 @@ rest() { curl -sf "http://127.0.0.1:8081$1"; }  # the web UI, published on this 
 jsonfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(d$(printf '["%s"]' "$@"))"; }
 lag() { dc tools python -m gvcr_stream.replay lag --topic "$1" --group "gvcr-$2" | jsonfield lag; }
 
+sample_pending() {  # job id, file: every 5 s until killed, the time (us) and the Kafka records the
+                    # job's source has not read yet, summed over its subtasks (KafkaSource's
+                    # pendingRecords; "null" until the source reports it). The web UI refreshes
+                    # metrics every 10 s (metrics.fetcher.update-interval), so that is the
+                    # resolution.
+  local jid=$1 file=$2
+  while true; do
+    rest "/jobs/$jid" | python3 -c "
+import json, sys, time, urllib.request
+base = 'http://127.0.0.1:8081/jobs/$jid/vertices/'
+v = next(v for v in json.load(sys.stdin)['vertices'] if v['name'].startswith('Source'))
+names = [m['id'] for m in json.load(urllib.request.urlopen(base + v['id'] + '/subtasks/metrics'))
+         if m['id'].endswith('pendingRecords')]
+total = None
+if names:
+    got = json.load(urllib.request.urlopen(
+        base + v['id'] + '/subtasks/metrics?agg=sum&get=' + ','.join(names)))
+    total = sum(m['sum'] for m in got)
+print(time.time_ns() // 1000, 'null' if total is None else int(total))" >>"$file" 2>/dev/null \
+      || true
+    sleep 5
+  done
+}
+
 cancel_jobs() { for j in $(running_job); do log dc jobmanager flink cancel "$j"; done; }
 
 submit() {  # topic, run, savepoint or "", job arguments...: start the job, print its id once its

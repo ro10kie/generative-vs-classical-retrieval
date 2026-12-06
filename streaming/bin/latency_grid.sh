@@ -10,9 +10,11 @@
 #   e.g. streaming/bin/latency_grid.sh /data/smoke/stream smoke-1 smoke-grid
 #
 # One JSON line per run goes to <data dir>/latency/<grid label>.jsonl;
-# scripts/stream_data.py latency summarises it. Settings: RATES ("100 1000 5000"), DURATION_S
-# (180, measured), WARMUP_S (20), ROUNDS (3), CONFIGS ("default low"), PARTITIONS (4),
-# EXEC_MODE (process), CHECKPOINT_MS (60000), GVCR_COMMIT (recorded with each run).
+# scripts/stream_data.py latency summarises it. Settings: RATES ("100 1000 5000"), RATES_<config>
+# (that configuration's rates, instead of RATES), DURATION_S (180, measured), WARMUP_S (20),
+# ROUNDS (3), CONFIGS ("default low"), PARTITIONS (4), EXEC_MODE (process), CHECKPOINT_MS
+# (60000), GVCR_COMMIT (recorded with each run). Each line also carries the source's unread
+# Kafka records, sampled every 5 s from the job's start to its last write (bin/common.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 data=$1
@@ -60,7 +62,7 @@ wait_written() {  # run, clicks: until the run's statistics count every click se
 }
 
 run_one() {  # configuration, rate, round
-  local config=$1 rate=$2 round=$3 run jid sent clicks stats
+  local config=$1 rate=$2 round=$3 run jid sent clicks stats sampler pending
   run="$label-$config-$rate-r$round"
   cancel_jobs
   restore_store "$snapshot"
@@ -69,6 +71,9 @@ run_one() {  # configuration, rate, round
   # shellcheck disable=SC2046  # config_args is meant to split into arguments
   jid=$(submit "$run" "$run" "$savepoint" $(config_args "$config")) || fail "$run did not start"
   [ "$(restored_from "$jid")" = "$savepoint" ] || fail "$run did not restore the cut's savepoint"
+  pending=$(mktemp)
+  sample_pending "$jid" "$pending" &
+  sampler=$!
   sleep 5
   sent=$(dc tools python -m gvcr_stream.replay send --file "$data/replay-from_cut.parquet" \
     --topic "$run" --topic-exists --rate "$rate" --warmup-s "$warmup_s" \
@@ -77,16 +82,21 @@ run_one() {  # configuration, rate, round
   clicks=$(echo "$sent" | jsonfield clicks)
   wait_written "$run" "$clicks"
   stats=$(dc tools python -m gvcr_stream.store stats --run "$run")
+  kill "$sampler"
+  wait "$sampler" 2>/dev/null || true
   log dc jobmanager flink cancel "$jid"
-  python3 - "$sent" "$stats" >>"$out" <<EOF
+  python3 - "$sent" "$stats" "$pending" >>"$out" <<EOF
 import json, sys
 sent, stats = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+pending = [[int(t), json.loads(n)] for t, n in (line.split() for line in open(sys.argv[3]))]
 print(json.dumps({"config": "$config", "rate": $rate, "round": $round, "run": "$run",
                   "duration_s": $duration_s, "warmup_s": $warmup_s, "partitions": $partitions,
                   "execution_mode": "$exec_mode", "savepoint": "$savepoint",
                   "store_snapshot": "$snapshot", "image": "$image",
-                  "commit": "${GVCR_COMMIT:-unknown}", "producer": sent, "job": stats}))
+                  "commit": "${GVCR_COMMIT:-unknown}", "producer": sent, "job": stats,
+                  "pending_records": pending}))
 EOF
+  rm -f "$pending"
   tail -n 1 "$out" | python3 -c "
 import json,sys; d=json.load(sys.stdin); l=d['job']['latency_ms']; p=d['producer']
 print(json.dumps({'run': d['run'], 'p50_ms': l['0.5'], 'p99_ms': l['0.99'], 'p999_ms': l['0.999'],
@@ -98,7 +108,9 @@ for round in $(seq 1 "$rounds"); do
   n=${#configs[@]}
   for i in $(seq 0 $((n - 1))); do
     config=${configs[$(((i + round - 1) % n))]}  # rotate the order each round
-    for rate in "${rates[@]}"; do
+    rates_var=RATES_$config
+    read -r -a config_rates <<<"${!rates_var:-${rates[*]}}"
+    for rate in "${config_rates[@]}"; do
       run_one "$config" "$rate" "$round"
     done
   done
