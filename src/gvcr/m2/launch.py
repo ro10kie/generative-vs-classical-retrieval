@@ -151,9 +151,10 @@ def embed_remote(config: str, subdir: str = "") -> dict:
 
 def codes_remote(config: str, section: str, seeds: list[int], variants: list[dict]) -> list[dict]:
     """Each (variant, seed)'s semantic IDs in a Modal CPU container of its own, all in parallel,
-    kept on the volume for training (gvcr.m2.modal_app.fit_codes); returns the code-space counts
-    with the variant and seed."""
+    kept on the volume for training (gvcr.m2.modal_app.fit_codes). How the validation catalogue's
+    codes fill the code space is written to <results_dir>/codes/ and returned."""
     from gvcr.m2.modal_app import app, fit_codes
+    from gvcr.provenance import provenance, write_result
 
     with app.run(detach=True):
         calls = [
@@ -162,4 +163,17 @@ def codes_remote(config: str, section: str, seeds: list[int], variants: list[dic
             for variant in variants
             for seed in seeds
         ]  # fmt: skip
-        return [{"variant": v, "seed": s, **wait_for(call)} for v, s, call in calls]
+        outs = [(v, s, wait_for(call)) for v, s, call in calls]
+    records = []
+    for variant, seed, stats in outs:
+        cfg = load_config(config, overrides={section: variant} if variant else None)
+        c = cfg[section]
+        settings = {k: c[k] for k in ("levels", "codebook", "kmeans_iter")}
+        name = (f"{cfg['data']['category']}-levels{c['levels']}-codebook{c['codebook']}"
+                f"-seed{seed}.json")  # fmt: skip
+        record = {"experiment": "m2_codes", "category": cfg["data"]["category"],
+                  "section": section, "settings": settings, "seed": seed, "codes": stats,
+                  **provenance({**cfg, "_git": git_state()}, seed=seed)}  # fmt: skip
+        write_result(Path(cfg["paths"]["results_dir"]) / "codes" / name, record)
+        records.append(record)
+    return records

@@ -226,6 +226,19 @@ def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarra
     return codes, stats
 
 
+def collision_groups(codes: np.ndarray, items: np.ndarray) -> dict:
+    """The share of `items` (a mask, the validation catalogue) by the size of their collision
+    group: the items that share their first codes, all but the collision code (8.8-b)."""
+    _, inverse, counts = np.unique(codes[items, :-1], axis=0, return_inverse=True,
+                                   return_counts=True)  # fmt: skip
+    size = counts[inverse.ravel()]
+    bins = {"1": (1, 2), "2-4": (2, 5), "5-19": (5, 20), "20-99": (20, 100), "100+": (100, None)}
+    return {
+        name: float(((size >= lo) & (size < (hi or size.max() + 1))).mean())
+        for name, (lo, hi) in bins.items()
+    }
+
+
 def train_genret_valid(
     cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
 ) -> dict:

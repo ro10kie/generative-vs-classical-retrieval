@@ -100,14 +100,16 @@ def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
     import os
 
     from gvcr.config import load_config
-    from gvcr.m2.runs import genret_codes
+    from gvcr.m2.harness import catalogue, load_dataset
+    from gvcr.m2.runs import collision_groups, genret_codes
 
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    stats = genret_codes(cfg, section, seed)[1]
+    ds = load_dataset(cfg)
+    codes, stats = genret_codes(cfg, section, seed, ds)
     volume.commit()
-    return stats
+    return {**stats, "collision_group_sizes": collision_groups(codes, catalogue(ds, "valid"))}
 
 
 @app.function(gpu="H100", cpu=2.0, memory=8192, timeout=TIMEOUT_S, volumes={REMOTE: volume})

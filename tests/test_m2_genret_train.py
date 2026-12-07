@@ -116,3 +116,13 @@ def test_semantic_ids_are_kept_and_read_back(tmp_path, monkeypatch):
     np.save(embeddings_path(M2Paths.from_config(cfg)), vectors + 1)
     runs.genret_codes(cfg, "genret_reference", 0)  # other vectors: fitted again
     assert len(calls) == 4
+
+
+def test_collision_groups_share_items_by_the_size_of_their_group():
+    from gvcr.m2.runs import collision_groups
+
+    # prefixes: (0,0) x3, (0,1) x1, (1,1) x2; the last item is outside the mask
+    codes = np.array([[0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 1, 0], [1, 1, 0], [1, 1, 1], [1, 1, 2]])
+    mask = np.array([True, True, True, True, True, True, False])
+    out = collision_groups(codes, mask)
+    assert out == {"1": 1 / 6, "2-4": 5 / 6, "5-19": 0.0, "20-99": 0.0, "100+": 0.0}
