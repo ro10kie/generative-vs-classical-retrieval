@@ -21,11 +21,11 @@ from gvcr.m2.runs import (
 )
 from gvcr.m2.text import embeddings_path
 
-GENRET = {"levels": 2, "codebook": 3, "kmeans_iter": 20, "width": 16, "layers": 1, "heads": 2,
+GENRET = {"collision_vocab": "first_pass", "levels": 2, "codebook": 3, "kmeans_iter": 20, "width": 16, "layers": 1, "heads": 2,
           "head_dim": 8, "ff": 32, "dropout": 0.1, "lr": 0.01, "warmup": 2, "weight_decay": 0.0,
           "batch_size": 8, "max_steps": 8, "eval_every": 4, "patience": 5, "beams": 3,
           "eval_chunk": 4, "seeds": [0]}  # fmt: skip
-CONTENT = {"dim": 8, "hidden": 16, "item_hidden": 16, "temperature": 0.05, "n_uniform": 1000,
+CONTENT = {"logq_items": "trained", "dim": 8, "hidden": 16, "item_hidden": 16, "temperature": 0.05, "n_uniform": 1000,
            "lr": 0.01, "batch_size": 8, "max_epochs": 2, "patience": 5, "seeds": [0]}  # fmt: skip
 
 
@@ -117,8 +117,14 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
     assert [e["rung"] for e in entries] == ["generative", "generative"]
     assert entries[1]["valid_config_hash"] == checkpoint_name(cfg, "genret", 0).split("-")[1]
     assert all(e["checkpoints"]["0"]["sha256_16"] for e in entries)
-    with pytest.raises(HeldoutAccessError):  # each configuration is evaluated once
-        run_genret_test(cfg, ck, allow_heldout=True)
+    from gvcr.m2.genret_train import load_best, readable_codes
+
+    model, codes = load_best(final, "cpu")
+    beyond = readable_codes(codes, model.s.sizes)[1]
+    assert entries[1]["checkpoints"]["0"]["items_beyond_the_model"] == int(beyond.sum())
+    # Each configuration is evaluated once: a second run skips both and logs nothing.
+    assert run_genret_test(cfg, ck, allow_heldout=True) == []
+    assert len(read_log(cfg)) == 2
 
 
 def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):

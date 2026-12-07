@@ -129,6 +129,9 @@ gpu = "H100"                      # where it trains, not part of the configurati
 
 [genret_reference]                # gvcr.m2.genret, genret_train, tokenizer, beam; fixed in advance
                                   # (8.3-i): SpecGR's TIGER sizes for Video_Games (8.8-g)
+collision_vocab = "first_pass"    # the collision codes the validation catalogue needs and one
+                                  # reserved for later items (8.8-i; runs before 2026-12-06's fix
+                                  # sized it over every item and have no such key)
 levels = 3                        # residual k-means levels, before the collision code
 codebook = 144                    # codes per level (SpecGR: code_book_size 144)
 kmeans_iter = 100                 # Lloyd's steps at most, per level
@@ -173,23 +176,25 @@ finalists = [  # stage b's two strongest, within .0008 of each other; run with -
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
 
-[genret]                          # frozen on 2026-12-06 (8.8-h): of the two finalists, within .0008
-                                  # in mean validation NDCG@10 over three seeds, the smaller
+[genret]                          # tuned on validation (8.8-d, 8.8-h); its freezing of 2026-12-06
+                                  # was undone by the tuning's redo (8.8-i): until frozen again,
+                                  # the reference size
+collision_vocab = "first_pass"
 levels = 3
 codebook = 144
 kmeans_iter = 100
-width = 128
+width = 64
 layers = 4
 heads = 4
 head_dim = 64
 ff = 1024
 dropout = 0.1
-lr = 0.002                        # with batches of 1,024: stage a's probe (8.8-h)
-warmup = 2500
+lr = 0.001
+warmup = 10000
 weight_decay = 0.05
-batch_size = 1024
-max_steps = 50000
-eval_every = 2500
+batch_size = 256
+max_steps = 200000
+eval_every = 10000
 patience = 5
 beams = 50
 eval_chunk = 1024
@@ -199,12 +204,13 @@ gpu = "H100"
 
 [content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes,
                                   # learning rate and batch size (6.1-d; 6.2: about 5,200 positions);
-                                  # frozen on 2026-12-06 at the best mean validation NDCG@10 of its
-                                  # tuning stages over three seeds (temperature 0.1; M1's: 0.05)
+                                  # its freezing of 2026-12-06 was undone by the tuning's redo
+                                  # (8.8-i): until frozen again, M1's configuration
+logq_items = "trained"            # logQ's shares over the items with a training row (8.8-i)
 dim = 128                         # tower output, cosine scores
 hidden = 256                      # the query tower's GRU
 item_hidden = 512                 # the item tower: 768 -> 512 -> dim, ReLU
-temperature = 0.1
+temperature = 0.05
 n_uniform = 32768                 # more than the items with a training row: every such item once
 in_batch = true                   # false: the full softmax alone, no in-batch candidates (8.8-f)
 lr = 0.001                        # Adam

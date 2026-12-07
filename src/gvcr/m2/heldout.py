@@ -137,10 +137,12 @@ def evaluate_test(
     allow_heldout: bool = False,
     device: str = "cpu",
     extra: dict | None = None,
+    chunk: int | None = None,
 ) -> dict:
     """Evaluate one configuration of a rung on the test period, every seed together (`score_fns`
     maps a seed, or "-" for a rung without seeds, to its scoring function). `extra` goes into the
-    result and the log entry as it is (for example the checkpoints a rung was scored from)."""
+    result and the log entry as it is (for example the checkpoints a rung was scored from).
+    `chunk`: cases scored at once, if not [eval] case_chunk (it changes memory, not numbers)."""
     if not allow_heldout:
         raise HeldoutAccessError(
             "the test period is evaluated only with allow_heldout=True, for a configuration "
@@ -157,7 +159,8 @@ def evaluate_test(
     key = config_hash(rung, config)
     check_allowed(cfg, rung, role, key)
     ev = cfg["eval"]
-    ks, cap, chunk = [int(k) for k in ev["ks"]], int(ev["history_cap"]), int(ev["case_chunk"])
+    ks, cap = [int(k) for k in ev["ks"]], int(ev["history_cap"])
+    chunk = int(chunk or ev["case_chunk"])
     ds = load_dataset(cfg, allow_heldout=True)
     cs = cases(ds, "test", cap)
     per_seed = {str(s): evaluate(fn, ds, cs, ks, chunk, device) for s, fn in score_fns.items()}

@@ -34,7 +34,7 @@ from gvcr.m2.harness import (
     load_dataset,
     training,
 )
-from gvcr.m2.heldout import check_allowed, evaluate_test
+from gvcr.m2.heldout import check_allowed, evaluate_test, standing_evaluations
 from gvcr.m2.text import load_embeddings
 from gvcr.m2.tokenizer import semantic_ids
 from gvcr.provenance import code_digest, file_digest, provenance, write_result
@@ -367,8 +367,9 @@ def content_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, dev
     cs = cases(ds, "valid", cap)
     name = checkpoint_name(cfg, section, seed)
     path = Path(checkpoint_dir) / name
-    model = content.load_best(cfg[section], path, device)
-    text = torch.from_numpy(load_embeddings(cfg).astype(np.float32)).to(device)
+    vectors = load_embeddings(cfg)
+    model = content.load_best(cfg[section], path, device, vectors)
+    text = torch.from_numpy(vectors.astype(np.float32)).to(device)
     out = evaluate(
         content.scorer(model, text, device), ds, cs, ks, chunk, device, return_ranks=True
     )
@@ -595,19 +596,28 @@ def run_genret_test(
 ) -> list[dict]:
     """The generative retriever's last step (8.3-i, 8.8-g): the reference-size and the frozen
     configuration, each with all its seeds, on the test period, once each and together. The beam
-    search is constrained to the test period's catalogue, every item (8.3-d, 8.8-e). If the two
-    are one configuration, it is evaluated once, as the final one. On the ladder the rung is
-    "generative"; each result also names the configuration's validation hash."""
+    search is constrained to the test period's catalogue (8.3-d, 8.8-e): every item the model can
+    name (an item whose collision code lies beyond the model's cannot be listed, 8.8-i). If the
+    two are one configuration, it is evaluated once, as the final one. A configuration that
+    already has a standing evaluation is skipped, so that a run stopped between the two can be
+    completed. Cases are decoded `eval_chunk` at a time. On the ladder the rung is "generative";
+    each result also names the configuration's validation hash."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
     configs = {s: rung_config(cfg, s) for s in GENRET_SECTIONS}
     sections = list(GENRET_SECTIONS)
     if configs["genret_reference"][0] == configs["genret"][0]:
         sections = ["genret"]
+    test_keys = {s: config_hash("generative", configs[s][1]) for s in sections}
+    category = cfg["data"]["category"]
+    done = {e["config_hash"] for e in standing_evaluations(cfg)
+            if (e["category"], e["rung"]) == (category, "generative")}  # fmt: skip
+    for section in [s for s in sections if test_keys[s] in done]:
+        print(f"{section}: configuration {test_keys[section]} already evaluated; skipped")
+    sections = [s for s in sections if test_keys[s] not in done]
     # Every check before any evaluation, so a refusal never leaves one of the two done.
     for section in sections:
-        test_key = config_hash("generative", configs[section][1])
-        check_allowed(cfg, "generative", GENRET_ROLE[section], test_key)
+        check_allowed(cfg, "generative", GENRET_ROLE[section], test_keys[section])
         _require_finished(cfg, section, checkpoint_dir, _decoder_finished)
     results = []
     for section in sections:
@@ -615,16 +625,20 @@ def run_genret_test(
         for seed in [int(s) for s in cfg[section]["seeds"]]:
             path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
             model, codes = genret_train.load_best(path, device)
-            every_item = np.arange(len(codes))
-            trie = Trie.build(codes, every_item, model.s.sizes).to(device)
-            codes_t = torch.from_numpy(codes).to(device)
+            readable, beyond = genret_train.readable_codes(codes, model.s.sizes)
+            trie = Trie.build(readable, np.flatnonzero(~beyond), model.s.sizes).to(device)
+            codes_t = torch.from_numpy(readable).to(device)
             beams = int(cfg[section]["beams"])
             fns[str(seed)] = genret_train.scorer(model, codes_t, trie, beams, len(codes))
-            used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
+            used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path),
+                               "items_beyond_the_model": int(beyond.sum())}  # fmt: skip
         valid_key, config = configs[section]
         extra = {"checkpoints": used, "valid_config_hash": valid_key}
+        chunk = int(cfg[section]["eval_chunk"])
         results.append(
-            evaluate_test(cfg, "generative", GENRET_ROLE[section], config, fns, True, device, extra)
+            evaluate_test(
+                cfg, "generative", GENRET_ROLE[section], config, fns, True, device, extra, chunk
+            )
         )
     return results
 
@@ -640,13 +654,13 @@ def run_content_test(
     valid_key, config = rung_config(cfg, "content")
     check_allowed(cfg, "two_tower", "final", config_hash("two_tower", config))
     _require_finished(cfg, "content", checkpoint_dir, _towers_finished)
-    text = torch.from_numpy(load_embeddings(cfg).astype(np.float32)).to(device)
+    vectors = load_embeddings(cfg)
+    text = torch.from_numpy(vectors.astype(np.float32)).to(device)
     fns, used = {}, {}
     for seed in [int(s) for s in cfg["content"]["seeds"]]:
         path = Path(checkpoint_dir) / checkpoint_name(cfg, "content", seed)
-        fns[str(seed)] = content.scorer(
-            content.load_best(cfg["content"], path, device), text, device
-        )
+        model = content.load_best(cfg["content"], path, device, vectors)
+        fns[str(seed)] = content.scorer(model, text, device)
         used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
     extra = {"checkpoints": used, "valid_config_hash": valid_key}
     return evaluate_test(cfg, "two_tower", "final", config, fns, True, device, extra)
