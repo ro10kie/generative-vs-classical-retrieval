@@ -2,6 +2,38 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning stage a)
+
+**Tried.**
+- Encoded every item's text (SpecGR's fields and cleaning, `docs/design.md` 8.8-a) with sentence-t5-base at Hugging Face commit `fc5d462`, in float32, on the laptop CPU.
+- Built the semantic tokenizer (residual k-means, 3 levels of 144 codes and a collision code numbered in two passes, 8.8-b), the encoder-decoder of pre-LayerNorm Transformer layers (8.8-d), the beam search constrained by a trie to the period's catalogue with a KV cache (8.8-e), the decoder's training loop, and the content two-tower on M1's two-tower (8.8-f). Tests: the encoder and decoder layers against PyTorch's Transformer layers given the same weights; decoding with and without the cache gives the same logits; enough beams give the exact ranking; lists stay inside the catalogue; training resumes exactly.
+- Timing runs of 4,000 steps (with two evaluations) on an L4, an H100, an H200, a B200 and a B300.
+- The reference-size configuration (SpecGR's TIGER sizes for Video_Games), 3 seeds on H100s.
+- An error analysis of a trained decoder on validation (`scripts/m2_genret.py slices`): how many of the target's leading codes the list reaches, recall by the size of the target's collision group, and the rank the model gives the target's first code before decoding.
+- Tuning stage a (8.8-h, seed 0): width 128 and 256, and a probe of batches of 1,024 at width 64 (learning rate 0.002, 2,500 warm-up steps, 50,000 steps, an evaluation every 2,500).
+- A variant of the content two-tower's objective, the full softmax alone (`in_batch = false`, 8.8-f); not yet run.
+
+**Found.**
+- Tokenizer, 3 levels of 144 codes (seed 0): 17,406 distinct prefixes for 25,612 items; 12,053 items (47%) share their first three codes with another; the largest group has 55. With 256 codes 34% and 37, with 64 codes 74% and 102. Only 353 items have a text vector identical to another item's: the sharing comes from the k-means levels, not from duplicate text.
+- Timing (4,000 steps): H100 with TF32 69.9 s, B200 66.0, H200 72.6, B300 81.9; H100 in float32 81.9; L4 in float32 314.3. Steps of this model cost about the same on GPUs whose arithmetic differs by about two: fixed costs per step dominate.
+- Reference size, 3 seeds (validation): NDCG@10 .0197 ± .0004 (SASRec .0194 ± .0002 at its reference size, .0214 frozen); on seen cases Recall@50 .1365 ± .0029 and NDCG@50 .0454; on unseen cases Recall@50 .0008 against a random line of .0457. 53 to 58 minutes a run on an H100.
+- The reference curves rise while the cosine schedule lowers the learning rate and are flat over the last 20,000 to 30,000 steps; after about 79 passes over the training examples validation has not turned down.
+- Error analysis of the reference size (seed 0, `results/m2/slices/genret-ed41d308a5-seed0.json`). Of the seen cases missed at K = 50, 49.7% have no listed item with the target's first code, 32.2% share only the first code, 13.4% the first two, and 4.6% the first three, a miss at the collision code. Where no listed item has the target's first code, the model ranks that code 11th to 30th in 41.7% of the cases and lower in 47.8%, while the 50 listed items span a median of 13 first codes: these misses come from the model's ranking, not from the beam's pruning. On seen cases Recall@50 rises with the size of the target's collision group: .119 for targets alone in their group, .142 for groups of 2 to 4, .170 for 5 to 19, .217 for 20 or more.
+- Stage a, seed 0 (NDCG@10; Recall@50 and NDCG@50 on seen cases): width 128 .0224, .1492, .0504; width 256 .0217, .1415, .0484, best at step 130,000 and stopped by patience at 180,000 while its training loss kept falling (1.81 to 1.64); the batch probe .0207, .1387, .0466; the reference size's seed 0 .0200, .1393, .0462. The probe ran in 33 minutes against 53 to 58: a step of 1,024 examples costs about twice a step of 256, and the 20 evaluations take the same time.
+- Width 128 misses in the same way as the reference size (48.5% of the seen misses at the first code, 4.5% at the collision code); its gains are largest on targets with 5 to 19 training rows (Recall@50 .032 to .051) and on histories of 10 or more items.
+
+**Failed.**
+- The first reading of the reference curves took the best step at the end of the schedule as a sign that more steps would help, and proposed 400,000 steps. The curves are flat over the last 20,000 to 30,000 steps; the proposal was dropped (8.8-h).
+- The sentence-t5-base files declare float16 (`torch_dtype`), and the installed transformers loads the model so: the first encoding run was stopped, and the encoder is now loaded in float32 explicitly, with the precision written into the vectors' record.
+- A timing run on an H100 was started with the seed of a running L4 run of the same configuration, so both would have used one checkpoint file; the H100 run was stopped and started again with another seed, and timing runs use distinct seeds since.
+- Validation records took their code digest from the files on disk when the record was written, which can be long after launch. It was found before any record was affected (the files stayed unchanged until stage a's records were written); a launched run now records the digest of the code it was launched with.
+
+**Technical decisions** (`docs/design.md`, 8.8-f and 8.8-h; `configs/m2.toml`).
+- Tuning order: width, depth, then dropout, learning rate and weight decay; the codebook stage only if the misses happen at the collision code. The batch probe met its rule (.0207 against at least .0192): later stages use batches of 1,024 with the probe's learning rate, warm-up, steps and evaluations.
+- The content two-tower: M1's sizes, learning rate and positions per batch (5,120 examples), an item tower with one hidden layer of 512, the best pass by validation NDCG@10 with a patience of 5; its full-softmax variant is run next to M1's objective, both with 3 seeds.
+
+**Next.** Stage b: width 128 at depths 2, 4 and 6 with the probe's batch settings; the content two-tower's two objectives with 3 seeds each.
+
 ## 2026-12-06 (milestone 2, checkpoint 1: Video_Games data, harness, popularity, co-visitation, SASRec)
 
 **Tried.**
