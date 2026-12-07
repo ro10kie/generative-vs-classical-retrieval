@@ -16,13 +16,18 @@ every such item is taken once instead (a full softmax over them, 8.8-f), and no 
 The in-batch candidates then count each of their items a second time; the variant `in_batch =
 false` drops them and is plain cross-entropy over the items with a training row (8.8-f).
 
+The logQ correction uses each item's add-one share of the training targets among the items with a
+training row only (8.8-i), so that it does not depend on which items appear in later periods.
+
 Training follows gvcr.m2.sasrec: Adam, an evaluation on the validation cases after every pass,
 the pass with the best validation NDCG@10 kept, a stop after `patience` passes without a better
-one, a checkpoint after every pass that records which training code trained which passes.
+one, a checkpoint after every pass that records which training code trained which passes and the
+digest of the text vectors it read.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from collections.abc import Callable
@@ -59,6 +64,17 @@ class ContentTwoTower(nn.Module):
         h, _ = self.gru(history_vectors)
         last = h[torch.arange(len(h), device=h.device), lengths - 1]
         return F.normalize(self.out(last), dim=-1)
+
+
+def log_shares(counts: np.ndarray) -> np.ndarray:
+    """Log of each item's add-one share of the training targets, the shares summing to one over
+    the items with a training row (counts > 0); other items get the same formula, unused."""
+    return np.log((counts + 1.0) / (counts[counts > 0] + 1.0).sum())
+
+
+def text_digest(text: np.ndarray) -> str:
+    """Digest of the item text vectors a model reads (float32 bytes)."""
+    return hashlib.sha256(np.ascontiguousarray(text, dtype=np.float32).tobytes()).hexdigest()[:16]
 
 
 def own_user_only(users: torch.Tensor, target: torch.Tensor, n_candidates: int) -> torch.Tensor:
@@ -153,10 +169,12 @@ def train(
     lengths = torch.from_numpy(ex.hist_len.astype(np.int64)).to(device)
     positives = torch.from_numpy(ex.target.astype(np.int64)).to(device)
     users = torch.from_numpy(ex.user.astype(np.int64)).to(device)
+    if c.get("logq_items") != "trained":
+        raise ValueError('logq_items must be "trained" (8.8-i)')
     counts = np.bincount(tr.item, minlength=tr.n_items)
     trained_items = torch.from_numpy(np.flatnonzero(counts > 0)).to(device)
-    share = (counts + 1.0) / (counts + 1.0).sum()  # add-one, as M1's sampling rates
-    log_p = torch.from_numpy(np.log(share)).float().to(device)
+    log_p = torch.from_numpy(log_shares(counts)).float().to(device)  # add-one, as M1's rates
+    vectors = text_digest(text_np)
 
     torch.manual_seed(seed)
     model = ContentTwoTower(text.shape[1], c).to(device)
@@ -169,6 +187,8 @@ def train(
         finished = state["epoch"] >= int(c["max_epochs"]) or state["bad"] >= int(c["patience"])
         if not finished and state["segments"][-1]["code_digest"] != digest:
             raise RuntimeError(f"{checkpoint} was trained by other training code")
+        if saved.get("text_digest") != vectors:
+            raise RuntimeError(f"{checkpoint} was trained on other text vectors")
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         torch.set_rng_state(saved["rng_cpu"])
@@ -219,6 +239,7 @@ def train(
                 "rng_cpu": torch.get_rng_state(),
                 "rng_cuda": torch.cuda.get_rng_state() if device == "cuda" else None,
                 "text_dim": text.shape[1],
+                "text_digest": vectors,
             },
             tmp,
         )
@@ -226,6 +247,7 @@ def train(
         if after_checkpoint:
             after_checkpoint()
     return {
+        "text_digest": vectors,
         "best_epoch": state["best_epoch"],
         "epochs": state["epoch"],
         "stopped": "patience" if state["bad"] >= int(c["patience"]) else "max_epochs",
@@ -239,8 +261,14 @@ def train(
     }
 
 
-def load_best(c: dict, checkpoint: Path, device: str) -> ContentTwoTower:
+def load_best(
+    c: dict, checkpoint: Path, device: str, text: np.ndarray | None = None
+) -> ContentTwoTower:
+    """The best pass's model; with `text`, the vectors it will score with, which must be the ones
+    it was trained on (checkpoints written before the digest was kept are not checked)."""
     saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if text is not None and saved.get("text_digest") not in (None, text_digest(text)):
+        raise RuntimeError(f"{checkpoint} was trained on other text vectors")
     model = ContentTwoTower(int(saved["text_dim"]), c).to(device)
     model.load_state_dict(saved["state"]["best_state"])
     return model.eval()

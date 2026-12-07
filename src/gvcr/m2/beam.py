@@ -109,8 +109,9 @@ def beam_search(
         parent, code = flat // size, flat % size
         node = torch.where(torch.isfinite(score), child.reshape(b, -1)[rows, flat], -1)
         token = code + offsets[l]
-        index = (rows * beams + parent).reshape(-1)
-        caches = [(k[index], v[index]) for k, v in caches]
+        if l + 1 < len(s.sizes):  # after the last position the caches are not needed
+            index = (rows * beams + parent).reshape(-1)
+            caches = [(k[index], v[index]) for k, v in caches]
     item = torch.where(node >= 0, trie.item_of_leaf[node.clamp_min(0)], -1)
     return item, score
 

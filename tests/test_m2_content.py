@@ -10,7 +10,7 @@ from gvcr.m2.data import convert
 from gvcr.m2.harness import cases, load_dataset, training
 from gvcr.two_tower import own_session_only
 
-C = {"dim": 8, "hidden": 16, "item_hidden": 16, "temperature": 0.05, "n_uniform": 1000,
+C = {"logq_items": "trained", "dim": 8, "hidden": 16, "item_hidden": 16, "temperature": 0.05, "n_uniform": 1000,
      "lr": 0.01, "batch_size": 8, "max_epochs": 2, "patience": 5}  # fmt: skip
 
 
@@ -92,3 +92,24 @@ def test_training_resumes_exactly(setup):
     a = torch.load(tmp / "a.pt", weights_only=False)["model"]
     b = torch.load(tmp / "b.pt", weights_only=False)["model"]
     assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_logq_shares_ignore_items_without_a_training_row():
+    counts = np.array([3, 0, 1, 5])
+    more = np.concatenate([counts, np.zeros(4, dtype=counts.dtype)])  # items seen only later
+    assert np.allclose(content.log_shares(more)[:4], content.log_shares(counts))
+    assert np.isclose(np.exp(content.log_shares(counts))[counts > 0].sum(), 1.0)
+
+
+def test_a_checkpoint_refuses_other_text_vectors(setup):
+    cfg, ds, text, tmp = setup
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    quiet = {"log": lambda _: None}
+    content.train(C, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "a.pt", **quiet)
+    content.load_best(C, tmp / "a.pt", "cpu", text)  # the vectors it was trained on load
+    with pytest.raises(RuntimeError, match="other text vectors"):
+        content.load_best(C, tmp / "a.pt", "cpu", text + 1)
+    content.train(dict(C, max_epochs=1), cfg["eval"], text, tr, ds, valid, 0, "cpu",
+                  tmp / "b.pt", **quiet)  # fmt: skip
+    with pytest.raises(RuntimeError, match="other text vectors"):  # nor resume on them
+        content.train(C, cfg["eval"], text + 1, tr, ds, valid, 0, "cpu", tmp / "b.pt", **quiet)

@@ -4,7 +4,7 @@ with a cache against decoding without one."""
 import torch
 from torch import nn
 
-from gvcr.m2.genret import DecoderLayer, EncoderLayer, SemanticDecoder, Shape
+from gvcr.m2.genret import EOS, DecoderLayer, EncoderLayer, SemanticDecoder, Shape
 
 SMALL = Shape(sizes=(5, 5, 5, 3), width=16, layers=2, heads=4, head_dim=4, ff=32, dropout=0.1,
               max_items=3)  # fmt: skip
@@ -105,3 +105,12 @@ def test_the_loss_trains():
         model.loss(codes, n_items, target).backward()
         opt.step()
     assert model.loss(codes, n_items, target).item() < first / 2
+
+
+def test_the_end_token_has_its_own_level_whatever_the_history_length():
+    model, codes, n_items, _ = _model_and_inputs()  # histories of 3, 1, 2 and 3 items
+    ids, lev, _ = model.encoder_input(codes, n_items)
+    at = 1 + n_items * model.s.length
+    rows = torch.arange(len(codes))
+    assert (ids[rows, at] == EOS).all()
+    assert (lev[rows, at] == model.s.length).all()  # the special level, as the start token's

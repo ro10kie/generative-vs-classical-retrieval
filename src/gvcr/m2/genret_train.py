@@ -7,6 +7,13 @@ batches drawn from a shuffle of the examples that depends on (seed, pass) only. 
 the validation catalogue, and the harness scores them; the step with the best validation NDCG@10
 is kept, and training stops after `patience` evaluations without a better one, or at `max_steps`.
 
+The vocabulary (8.8-b, 8.8-i). Each of the first `levels` code positions has `codebook` codes. The
+collision position has the codes the validation catalogue needs (the first pass of the collision
+numbering) and one more, reserved: an item numbered later, first seen in the test period, whose
+collision code lies beyond them reads as the reserved code in a history and cannot be generated.
+So the model's shape, and with it its initialisation, does not depend on which items appear in the
+test period.
+
 A seed fixes the tokenizer's k-means and the decoder's initialisation and batches (8.8-c). The
 checkpoint, written after every evaluation, holds the semantic IDs, the model, the optimiser, the
 schedule, the random-number states and the best weights, and lists which training code trained
@@ -31,11 +38,27 @@ from gvcr.provenance import code_digest, file_digest
 TRAINING_CODE = ("m2/genret_train", "m2/genret", "m2/beam", "m2/harness", "m2/tokenizer")
 
 
-def shape(c: dict, codes: np.ndarray, max_items: int) -> Shape:
-    sizes = tuple(int(codes[:, l].max()) + 1 for l in range(codes.shape[1]))
-    sizes = tuple(int(c["codebook"]) if l < int(c["levels"]) else s for l, s in enumerate(sizes))
+def shape(c: dict, codes: np.ndarray, max_items: int, first_pass: np.ndarray) -> Shape:
+    """The model's shape: `codebook` codes at each of the first `levels` positions; at the
+    collision position the codes of the items of the first pass (the validation catalogue,
+    indices `first_pass`) and one reserved code."""
+    if c.get("collision_vocab") != "first_pass":
+        raise ValueError('collision_vocab must be "first_pass" (8.8-i)')
+    levels = int(c["levels"])
+    collision = int(codes[first_pass, levels].max()) + 1 + 1  # + the reserved code
+    sizes = (int(c["codebook"]),) * levels + (collision,)
     return Shape(sizes, int(c["width"]), int(c["layers"]), int(c["heads"]), int(c["head_dim"]),
                  int(c["ff"]), float(c["dropout"]), max_items)  # fmt: skip
+
+
+def readable_codes(codes: np.ndarray, sizes: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """The codes the model reads: a collision code beyond the model's becomes the reserved code
+    (the last one). Returns them and the items whose code was replaced, which no list may hold."""
+    reserved = sizes[-1] - 1
+    beyond = codes[:, -1] >= reserved
+    out = codes.copy()
+    out[beyond, -1] = reserved
+    return out, beyond
 
 
 def history_codes(codes: torch.Tensor, history: np.ndarray) -> torch.Tensor:
@@ -80,8 +103,8 @@ def train(
     """Train one seed on the training examples and select on the validation cases."""
     cap, ks = int(ev["history_cap"]), [int(k) for k in ev["ks"]]
     chunk = int(c["eval_chunk"])
-    s = shape(c, codes_np, cap)
-    codes = torch.from_numpy(codes_np).to(device)
+    s = shape(c, codes_np, cap, valid_items)
+    codes = torch.from_numpy(readable_codes(codes_np, s.sizes)[0]).to(device)
     trie = Trie.build(codes_np, valid_items, s.sizes).to(device)
     hist = torch.from_numpy(np.where(train_cases.history >= 0, train_cases.history, 0)).to(device)
     n_hist = torch.from_numpy(train_cases.hist_len.astype(np.int64)).to(device)

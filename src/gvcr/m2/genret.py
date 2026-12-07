@@ -155,6 +155,7 @@ class SemanticDecoder(nn.Module):
         ids[torch.arange(b), 1 + n_items * L] = EOS  # end token right after the last code
         lev = torch.cat([torch.full((b, 1), L, device=codes.device), level,
                          torch.full((b, 1), L, device=codes.device)], 1)  # fmt: skip
+        lev[torch.arange(b), 1 + n_items * L] = L  # the end token, not code position 0
         return ids, lev, ids != PAD
 
     def encode(self, ids, lev, keep):
