@@ -1,0 +1,81 @@
+{
+  "experiment": "m2_history_lengths",
+  "category": "Video_Games",
+  "periods": {
+    "train": {
+      "cases": 645265,
+      "mean": 8.275502313003186,
+      "median": 4.0,
+      "p90": 17.0,
+      "p99": 71.0,
+      "max": 472,
+      "cut": {
+        "20": {
+          "cases": 48682,
+          "share_of_cases": 0.07544497222071551,
+          "share_of_history_items_left_out": 0.24845970667571554
+        },
+        "50": {
+          "cases": 12158,
+          "share_of_cases": 0.01884187116920955,
+          "share_of_history_items_left_out": 0.10829713409934133
+        }
+      }
+    },
+    "valid": {
+      "cases": 33094,
+      "mean": 9.571946576418686,
+      "median": 5.0,
+      "p90": 18.0,
+      "p99": 74.0,
+      "max": 398,
+      "cut": {
+        "20": {
+          "cases": 2802,
+          "share_of_cases": 0.08466791563425394,
+          "share_of_history_items_left_out": 0.25160208855524757
+        },
+        "50": {
+          "cases": 613,
+          "share_of_cases": 0.018522995104852842,
+          "share_of_history_items_left_out": 0.1220396876006238
+        }
+      }
+    },
+    "test": {
+      "cases": 41465,
+      "mean": 9.474448329916797,
+      "median": 5.0,
+      "p90": 18.0,
+      "p99": 74.0,
+      "max": 427,
+      "cut": {
+        "20": {
+          "cases": 3372,
+          "share_of_cases": 0.0813215965271916,
+          "share_of_history_items_left_out": 0.2367929379063173
+        },
+        "50": {
+          "cases": 784,
+          "share_of_cases": 0.018907512359821535,
+          "share_of_history_items_left_out": 0.10652958575363108
+        }
+      }
+    }
+  },
+  "commit": "966cb5b",
+  "dirty": false,
+  "written_at": "2026-12-07T15:43:20+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

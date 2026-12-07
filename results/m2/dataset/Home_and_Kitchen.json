@@ -1,0 +1,226 @@
+{
+  "experiment": "m2_data",
+  "category": "Home_and_Kitchen",
+  "history_cap": 20,
+  "conversion": {
+    "category": "Home_and_Kitchen",
+    "files": {
+      "train": "/data/m2/hf/benchmark/5core/timestamp_w_his/Home_and_Kitchen.train.csv",
+      "valid": "/data/m2/hf/benchmark/5core/timestamp_w_his/Home_and_Kitchen.valid.csv",
+      "test": "/data/m2/hf/benchmark/5core/timestamp_w_his/Home_and_Kitchen.test.csv"
+    },
+    "checks_failed_rows": {
+      "ids_missing": 0,
+      "ts_missing_or_negative": 0,
+      "ts_outside_file_period": 0,
+      "positions_not_0_to_n": 0,
+      "history_not_earlier_rows": 0,
+      "ts_decreasing_along_user": 0,
+      "repeated_user_item_pairs": 0,
+      "users_below_5_rows": 0,
+      "items_below_5_rows": 0
+    },
+    "site_comparison": {
+      "users": {
+        "count": 2920001,
+        "site_k": 2900.0,
+        "matches": true
+      },
+      "items": {
+        "count": 763636,
+        "site_k": 763.6,
+        "matches": true
+      },
+      "interactions": {
+        "count": 28202600,
+        "site_k": 28200.0,
+        "matches": true
+      },
+      "train": {
+        "count": 21389082,
+        "site_k": 21400.0,
+        "matches": true
+      },
+      "valid": {
+        "count": 3261194,
+        "site_k": 3300.0,
+        "matches": true
+      },
+      "test": {
+        "count": 3552324,
+        "site_k": 3600.0,
+        "matches": true
+      }
+    }
+  },
+  "case_counts": {
+    "items": {
+      "all": 763636,
+      "with_training_row": 638377,
+      "without_training_row": 125259,
+      "valid_catalogue": 706100,
+      "valid_catalogue_without_training_row": 67723
+    },
+    "periods": {
+      "train": {
+        "rows": 21389082,
+        "cases": 18589998,
+        "dropped_empty_history": 2799084,
+        "cut_by_cap": 1276106,
+        "same_timestamp_in_history": 269,
+        "history_some_items_without_training_row": 0,
+        "history_only_items_without_training_row": 0,
+        "history_length_mean": 8.38676760481631,
+        "history_length_median": 4.0
+      },
+      "valid": {
+        "rows": 3261194,
+        "cases": 3187540,
+        "dropped_empty_history": 73654,
+        "cut_by_cap": 393988,
+        "same_timestamp_in_history": 0,
+        "history_some_items_without_training_row": 516550,
+        "history_only_items_without_training_row": 17460,
+        "history_length_mean": 14.49251585862452,
+        "history_length_median": 6.0,
+        "unseen_cases": 475024,
+        "unseen_share": 0.14902526713390263
+      },
+      "test": {
+        "rows": 3552324,
+        "cases": 3505061,
+        "dropped_empty_history": 47263,
+        "cut_by_cap": 825519,
+        "same_timestamp_in_history": 0,
+        "history_some_items_without_training_row": 1756219,
+        "history_only_items_without_training_row": 222346,
+        "history_length_mean": 22.358612018449893,
+        "history_length_median": 8.0,
+        "unseen_cases": 1563597,
+        "unseen_share": 0.44609694381923737
+      }
+    }
+  },
+  "specgr_comparison": {
+    "items_k": {
+      "ours": 763.6,
+      "specgr": null,
+      "matches": false
+    },
+    "unseen_items_share": {
+      "ours": 0.164,
+      "specgr": null,
+      "matches": false
+    },
+    "train_examples_k": {
+      "ours": 18590.0,
+      "specgr": null,
+      "matches": false
+    },
+    "valid_cases_k": {
+      "ours": 3187.5,
+      "specgr": null,
+      "matches": false
+    },
+    "valid_unseen_share": {
+      "ours": 0.149,
+      "specgr": null,
+      "matches": false
+    },
+    "test_cases_k": {
+      "ours": 3505.1,
+      "specgr": null,
+      "matches": false
+    },
+    "test_unseen_share": {
+      "ours": 0.446,
+      "specgr": null,
+      "matches": false
+    },
+    "train_items": {
+      "ours": 638377,
+      "specgr": null,
+      "matches": false
+    },
+    "valid_catalogue": {
+      "ours": 706100,
+      "specgr": null,
+      "matches": false
+    }
+  },
+  "history_check": {
+    "train": {
+      "cases": 18589998,
+      "file_rows_with_history": 18589998,
+      "matched": 18589998,
+      "mismatches": 0
+    },
+    "valid": {
+      "cases": 3187540,
+      "file_rows_with_history": 3187540,
+      "matched": 3187540,
+      "mismatches": 0
+    },
+    "test": {
+      "cases": 3505061,
+      "file_rows_with_history": 3505061,
+      "matched": 3505061,
+      "mismatches": 0
+    }
+  },
+  "item_order": {
+    "spearman_first_ts_asin_order": 0.8400882921169921,
+    "spearman_first_ts_item_index": -0.0004435536880258709,
+    "share_without_training_row_last_tenth_of_asin_order": 0.6063669578198866,
+    "share_without_training_row_first_half_of_asin_order": 0.0012702387001136666
+  },
+  "item_text": {
+    "meta_records": 3735584,
+    "meta_repeated_parent_asin": 0,
+    "all_items": {
+      "items": 763636,
+      "has_record": 763636,
+      "has_title": 763606,
+      "has_description": 393315,
+      "has_title_and_description": 393295,
+      "has_features": 652501,
+      "has_categories": 715761
+    },
+    "items_with_training_row": {
+      "items": 638377,
+      "has_record": 638377,
+      "has_title": 638351,
+      "has_description": 363158,
+      "has_title_and_description": 363140,
+      "has_features": 535108,
+      "has_categories": 593895
+    },
+    "items_without_training_row": {
+      "items": 125259,
+      "has_record": 125259,
+      "has_title": 125255,
+      "has_description": 30157,
+      "has_title_and_description": 30155,
+      "has_features": 117393,
+      "has_categories": 121866
+    }
+  },
+  "code_digest": "355e25a73811ee1a",
+  "commit": "3c80941",
+  "dirty": false,
+  "written_at": "2026-12-07T15:49:00+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
