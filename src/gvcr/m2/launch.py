@@ -172,3 +172,17 @@ def codes_remote(config: str, section: str, seeds: list[int], variants: list[dic
         path = write_codes_record({**cfg, "_git": git_state()}, section, seed, stats)
         records.append(json.loads(path.read_text()))
     return records
+
+
+def baseline_remote(config: str, rung: str, slices: bool = False) -> Path:
+    """Popularity or co-visitation on the validation cases on a Modal GPU
+    (gvcr.m2.modal_app.baseline_valid); the record is written here, with this checkout's commit
+    and code digest."""
+    from gvcr.m2.modal_app import app, baseline_valid
+    from gvcr.m2.runs import _write_valid
+
+    cfg = load_config(config)
+    state, digest = git_state(), code_digest(*RECORD_CODE)
+    with app.run(detach=True):
+        payload = baseline_valid.remote(config, {"_git": state}, rung, slices)
+    return _write_valid({**cfg, "_git": state, "_code_digest": digest}, rung, payload)

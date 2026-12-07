@@ -294,3 +294,16 @@ def test_sasrec_selecting_on_the_tenth_reports_all_validation_cases(data, tmp_pa
     valid = cases(load_dataset(cfg), "valid", int(cfg["eval"]["history_cap"]))
     assert out["metrics"]["all"]["cases"] == len(valid)
     assert out["selection"]["metrics"]["all"]["cases"] == len(half(valid)) < len(valid)
+
+
+def test_the_covisitation_scorer_leaves_the_deterministic_setting_as_it_was():
+    import torch
+
+    from gvcr.m2.baselines import Neighbours
+
+    nb = Neighbours(np.array([0, 1, 1]), np.array([1], np.int32), np.array([2.0]))
+    score = covisitation_scorer(nb, 0.5, np.array([1.0, 0.0]))
+    before = torch.are_deterministic_algorithms_enabled()
+    out = score(np.array([[0]], np.int32), np.array([1], np.int32))
+    assert torch.are_deterministic_algorithms_enabled() == before
+    assert out.tolist() == [[-0.5, 2.0]]  # item 1 from item 0's neighbours; item 0 by the fill

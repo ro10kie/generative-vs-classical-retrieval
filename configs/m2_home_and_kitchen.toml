@@ -11,6 +11,7 @@ category = "Home_and_Kitchen"
 [eval]
 select_on_tenth = true            # runs select on the fixed tenth of the validation cases and are
                                   # scored on all of them once (8.3-j, 8.9-d)
+case_chunk = 1024                 # cases scored at once: 1,024 x 763.6K scores fit a GPU's memory
 
 [genret]                          # Video_Games' frozen configuration, with the tokenizer sizes the
                                   # scale forces (8.9-e, decided 2026-12-07): 144 codes a level leave

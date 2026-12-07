@@ -30,9 +30,10 @@ def popularity(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
     return counts
 
 
-def popularity_scorer(scores: np.ndarray):
-    """The same list for every case."""
-    row = torch.from_numpy(scores)
+def popularity_scorer(scores: np.ndarray, device: str = "cpu"):
+    """The same list for every case; on `device` (Home_and_Kitchen's 763.6K items are ranked on
+    a GPU, 8.9-a)."""
+    row = torch.from_numpy(scores).to(device)
 
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         return row.expand(len(history), -1)
@@ -74,16 +75,19 @@ def covisitation(tr: Training, window: int, distance_decay: float, top_k: int) -
     return Neighbours(indptr, then.astype(np.int32), weight)
 
 
-def covisitation_scorer(nb: Neighbours, recency_decay: float, fill: np.ndarray):
+def covisitation_scorer(
+    nb: Neighbours, recency_decay: float, fill: np.ndarray, device: str = "cpu"
+):
     """A case's score for item j is the sum over its history items h of
     recency_decay ** r * weight(h, j), where r = 0 for the most recent item. Items with a
     positive score come first, by score; the rest follow in the order of `fill` (popularity
     counts, -inf for items without training rows), so a list is never left to the item index.
     The fill is mapped into [-1, 0) rather than the scores shifted up: a score from an old history
-    item can be below float64's resolution at 1.0 (0.03 ** 11 is about 2e-17)."""
+    item can be below float64's resolution at 1.0 (0.03 ** 11 is about 2e-17). On a GPU the
+    scores are summed with deterministic accumulation, in the same order as on the CPU."""
     finite = np.isfinite(fill)
     below = np.where(finite, fill / (fill[finite].max() + 1.0) - 1.0, -np.inf)  # in [-1, 0)
-    fill_t = torch.from_numpy(below)
+    fill_t = torch.from_numpy(below).to(device)
 
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         b, cap = history.shape
@@ -96,15 +100,20 @@ def covisitation_scorer(nb: Neighbours, recency_decay: float, fill: np.ndarray):
         total = int(count.sum())
         offset = np.arange(total) - np.repeat(np.cumsum(count) - count, count)
         at = np.repeat(start, count) + offset
-        cov = torch.zeros((b, len(fill)), dtype=torch.float64)
-        cov.index_put_(
-            (
-                torch.from_numpy(np.repeat(case, count)),
-                torch.from_numpy(nb.indices[at].astype(np.int64)),
-            ),
-            torch.from_numpy(np.repeat(recency, count) * nb.weights[at]),
-            accumulate=True,
-        )
+        cov = torch.zeros((b, len(fill)), dtype=torch.float64, device=device)
+        deterministic = torch.are_deterministic_algorithms_enabled()
+        torch.use_deterministic_algorithms(True)  # a GPU's atomic adds would vary the order
+        try:
+            cov.index_put_(
+                (
+                    torch.from_numpy(np.repeat(case, count)).to(device),
+                    torch.from_numpy(nb.indices[at].astype(np.int64)).to(device),
+                ),
+                torch.from_numpy(np.repeat(recency, count) * nb.weights[at]).to(device),
+                accumulate=True,
+            )
+        finally:
+            torch.use_deterministic_algorithms(deterministic)
         return torch.where(cov > 0, cov, fill_t.expand(b, -1))
 
     return score

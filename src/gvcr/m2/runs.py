@@ -150,27 +150,35 @@ def _popularity(cfg: dict, tr) -> np.ndarray:
     return popularity(tr, int(cfg["popularity"]["days"]), int(cfg["split"]["valid_start_ms"]))
 
 
-def _scorer(cfg: dict, rung: str, tr):
+def _scorer(cfg: dict, rung: str, tr, device: str = "cpu"):
     pop = _popularity(cfg, tr)
     if rung == "popularity":
-        return popularity_scorer(pop)
+        return popularity_scorer(pop, device)
     c = cfg["covisit"]
     nb = covisitation(tr, int(c["window"]), float(c["distance_decay"]), int(c["top_k"]))
-    return covisitation_scorer(nb, float(c["recency_decay"]), pop)
+    return covisitation_scorer(nb, float(c["recency_decay"]), pop, device)
 
 
-def run_baseline_valid(cfg: dict, rung: str, slices: bool = False) -> Path:
-    """Popularity or co-visitation on the validation cases, as configured."""
+def baseline_valid_payload(cfg: dict, rung: str, slices: bool = False, device: str = "cpu") -> dict:
+    """Popularity or co-visitation on the validation cases, as configured: the metrics (and with
+    `slices` the error analysis) of the record `run_baseline_valid` writes."""
     ev = cfg["eval"]
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     cs = cases(ds, "valid", cap)
-    out = evaluate(_scorer(cfg, rung, tr), ds, cs, ks, chunk, return_ranks=slices)
+    out = evaluate(_scorer(cfg, rung, tr, device), ds, cs, ks, chunk, device, return_ranks=slices)
     payload = {"metrics": {k: v for k, v in out.items() if k != "ranks"}}
     if slices:
         payload["slices"] = error_slices(out["ranks"], ds, cs, ks)
-    return _write_valid(cfg, rung, payload)
+    if device != "cpu":
+        payload["hardware"] = hardware(device)
+    return payload
+
+
+def run_baseline_valid(cfg: dict, rung: str, slices: bool = False) -> Path:
+    """Popularity or co-visitation on the validation cases, as configured, on this machine."""
+    return _write_valid(cfg, rung, baseline_valid_payload(cfg, rung, slices))
 
 
 def run_baseline_test(cfg: dict, rung: str, allow_heldout: bool = False) -> dict:

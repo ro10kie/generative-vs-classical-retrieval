@@ -112,6 +112,22 @@ def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
     return {**stats, "collision_group_sizes": collision_groups(codes, catalogue(ds, "valid"))}
 
 
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def baseline_valid(config: str, overrides: dict, rung: str, slices: bool = False) -> dict:
+    """Popularity or co-visitation on the validation cases, ranked on a GPU: a category whose
+    catalogue the laptop cannot rank in reasonable time (8.9-a). Returns the record's payload
+    (gvcr.m2.runs.baseline_valid_payload); the caller writes it."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import baseline_valid_payload
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    return baseline_valid_payload(cfg, rung, slices, "cuda")
+
+
 @app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every
