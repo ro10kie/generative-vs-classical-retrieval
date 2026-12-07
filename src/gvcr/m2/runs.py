@@ -564,3 +564,89 @@ def run_sasrec_test(
             )
         )
     return results
+
+
+GENRET_ROLE = {"genret_reference": "reference", "genret": "final"}
+
+
+def _require_finished(cfg: dict, section: str, checkpoint_dir: Path, finished) -> None:
+    """Every seed of a section has a checkpoint whose training finished (8.3-i: every seed
+    together, or none); `finished(state, c)` says when a run of section c has."""
+    names = [checkpoint_name(cfg, section, int(s)) for s in cfg[section]["seeds"]]
+    missing = [n for n in names if not (Path(checkpoint_dir) / n).exists()]
+    if missing:
+        raise FileNotFoundError(f"checkpoints missing: {missing}")
+    for n in names:
+        state = torch.load(Path(checkpoint_dir) / n, map_location="cpu", weights_only=False)
+        if not finished(state["state"], cfg[section]):
+            raise RuntimeError(f"{n}: training did not finish")
+
+
+def _decoder_finished(state: dict, c: dict) -> bool:
+    return state["step"] >= int(c["max_steps"]) or state["bad"] >= int(c["patience"])
+
+
+def _towers_finished(state: dict, c: dict) -> bool:
+    return state["epoch"] >= int(c["max_epochs"]) or state["bad"] >= int(c["patience"])
+
+
+def run_genret_test(
+    cfg: dict, checkpoint_dir: Path, device: str = "cpu", allow_heldout: bool = False
+) -> list[dict]:
+    """The generative retriever's last step (8.3-i, 8.8-g): the reference-size and the frozen
+    configuration, each with all its seeds, on the test period, once each and together. The beam
+    search is constrained to the test period's catalogue, every item (8.3-d, 8.8-e). If the two
+    are one configuration, it is evaluated once, as the final one. On the ladder the rung is
+    "generative"; each result also names the configuration's validation hash."""
+    if not allow_heldout:
+        raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    configs = {s: rung_config(cfg, s) for s in GENRET_SECTIONS}
+    sections = list(GENRET_SECTIONS)
+    if configs["genret_reference"][0] == configs["genret"][0]:
+        sections = ["genret"]
+    # Every check before any evaluation, so a refusal never leaves one of the two done.
+    for section in sections:
+        test_key = config_hash("generative", configs[section][1])
+        check_allowed(cfg, "generative", GENRET_ROLE[section], test_key)
+        _require_finished(cfg, section, checkpoint_dir, _decoder_finished)
+    results = []
+    for section in sections:
+        fns, used = {}, {}
+        for seed in [int(s) for s in cfg[section]["seeds"]]:
+            path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
+            model, codes = genret_train.load_best(path, device)
+            every_item = np.arange(len(codes))
+            trie = Trie.build(codes, every_item, model.s.sizes).to(device)
+            codes_t = torch.from_numpy(codes).to(device)
+            beams = int(cfg[section]["beams"])
+            fns[str(seed)] = genret_train.scorer(model, codes_t, trie, beams, len(codes))
+            used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
+        valid_key, config = configs[section]
+        extra = {"checkpoints": used, "valid_config_hash": valid_key}
+        results.append(
+            evaluate_test(cfg, "generative", GENRET_ROLE[section], config, fns, True, device, extra)
+        )
+    return results
+
+
+def run_content_test(
+    cfg: dict, checkpoint_dir: Path, device: str = "cpu", allow_heldout: bool = False
+) -> dict:
+    """The content two-tower's last step (8.3-i, 8.8-g): the frozen configuration, all its seeds,
+    on the test period, once. On the ladder the rung is "two_tower" (8.4); the result also names
+    the configuration's validation hash."""
+    if not allow_heldout:
+        raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    valid_key, config = rung_config(cfg, "content")
+    check_allowed(cfg, "two_tower", "final", config_hash("two_tower", config))
+    _require_finished(cfg, "content", checkpoint_dir, _towers_finished)
+    text = torch.from_numpy(load_embeddings(cfg).astype(np.float32)).to(device)
+    fns, used = {}, {}
+    for seed in [int(s) for s in cfg["content"]["seeds"]]:
+        path = Path(checkpoint_dir) / checkpoint_name(cfg, "content", seed)
+        fns[str(seed)] = content.scorer(
+            content.load_best(cfg["content"], path, device), text, device
+        )
+        used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
+    extra = {"checkpoints": used, "valid_config_hash": valid_key}
+    return evaluate_test(cfg, "two_tower", "final", config, fns, True, device, extra)

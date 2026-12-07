@@ -88,3 +88,48 @@ def test_a_launched_run_records_the_code_digest_it_was_launched_with(cfg, tmp_pa
     assert json.loads(launched.read_text())["code_digest"] == "launched"
     local = write_sasrec_valid(cfg, "content", 0, out)
     assert json.loads(local.read_text())["code_digest"] not in ("launched", None)
+
+
+def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_path):
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.runs import run_genret_test
+
+    cfg = {**cfg, "genret": {**GENRET, "weight_decay": 0.01}}  # the final is not the reference
+    ck = tmp_path / "ck"
+    train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
+    with pytest.raises(FileNotFoundError, match="missing"):
+        run_genret_test(cfg, ck, allow_heldout=True)
+    short = {**cfg, "genret": {**cfg["genret"], "max_steps": 4}}
+    train_genret_valid(short, "genret", 0, "cpu", ck)
+    final = ck / checkpoint_name(cfg, "genret", 0)
+    (ck / checkpoint_name(short, "genret", 0)).rename(final)
+    with pytest.raises(RuntimeError, match="did not finish"):
+        run_genret_test(cfg, ck, allow_heldout=True)
+    assert read_log(cfg) == []  # refused before any evaluation
+    final.unlink()
+    train_genret_valid(cfg, "genret", 0, "cpu", ck)
+    with pytest.raises(HeldoutAccessError):
+        run_genret_test(cfg, ck)
+    results = run_genret_test(cfg, ck, allow_heldout=True)
+    assert [r["role"] for r in results] == ["reference", "final"]
+    entries = read_log(cfg)
+    assert [e["rung"] for e in entries] == ["generative", "generative"]
+    assert entries[1]["valid_config_hash"] == checkpoint_name(cfg, "genret", 0).split("-")[1]
+    assert all(e["checkpoints"]["0"]["sha256_16"] for e in entries)
+    with pytest.raises(HeldoutAccessError):  # each configuration is evaluated once
+        run_genret_test(cfg, ck, allow_heldout=True)
+
+
+def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.runs import run_content_test
+
+    ck = tmp_path / "ck"
+    with pytest.raises(FileNotFoundError, match="missing"):
+        run_content_test(cfg, ck, allow_heldout=True)
+    train_content_valid(cfg, "content", 0, "cpu", ck)
+    result = run_content_test(cfg, ck, allow_heldout=True)
+    assert (result["rung"], result["role"]) == ("two_tower", "final")
+    entry = read_log(cfg)[-1]
+    assert entry["valid_config_hash"] == checkpoint_name(cfg, "content", 0).split("-")[1]

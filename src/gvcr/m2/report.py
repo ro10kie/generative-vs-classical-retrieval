@@ -142,24 +142,33 @@ def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share:
 
 
 def valid_ladder(cfg: dict) -> pl.DataFrame:
-    """The configurations frozen in the configuration file, on validation: popularity,
-    co-visitation, SASRec at the reference size and as tuned (mean ± std over seeds)."""
-    from gvcr.m2.runs import rung_config
+    """The configurations frozen in the configuration file, on validation, in the ladder's order
+    (8.4): popularity, co-visitation, SASRec at the reference size and as tuned, the content
+    two-tower as tuned, the generative retriever at the reference size and as tuned (mean ± std
+    over seeds). A tuned section still equal to its reference size gets no row of its own."""
+    from gvcr.m2.runs import family, rung_config
 
     results = Path(cfg["paths"]["results_dir"]) / "valid"
-    rows, line = [], None
+    rows, line, reference = [], None, {}
     for rung, section, label in (
         ("popularity", "popularity", "frozen"),
         ("covisit", "covisit", "frozen"),
         ("sasrec", "sasrec_reference", "reference size"),
         ("sasrec", "sasrec", "tuned"),
+        ("two_tower", "content", "tuned"),
+        ("generative", "genret_reference", "reference size"),
+        ("generative", "genret", "tuned"),
     ):
         key, _ = rung_config(cfg, section)
-        if section.startswith("sasrec"):
-            seeds = [int(s) for s in cfg[section]["seeds"]]
-            files = [results / f"sasrec-{key}-seed{s}.json" for s in seeds]
-        else:
+        if label == "reference size":
+            reference[rung] = key
+        elif reference.get(rung) == key:
+            continue
+        if section in ("popularity", "covisit"):
             files = [results / f"{rung}-{key}.json"]
+        else:
+            seeds = [int(s) for s in cfg[section]["seeds"]]
+            files = [results / f"{family(section)}-{key}-seed{s}.json" for s in seeds]
         found = [json.loads(f.read_text()) for f in files if f.exists()]
         found = [r for r in found if not (r.get("dirty") or r.get("smoke"))]
         if len(found) != len(files):
@@ -196,7 +205,7 @@ def test_ladder(cfg: dict) -> pl.DataFrame:
             _row(r["rung"], label, r["config_hash"], per_seed, r["metrics"]["unseen_share"])
         )
         line = r["metrics"]["random_line"], r["metrics"]["unseen_share"]
-    order = {"popularity": 0, "covisit": 1, "sasrec": 2}
+    order = {"popularity": 0, "covisit": 1, "sasrec": 2, "two_tower": 3, "generative": 4}
     rows.sort(key=lambda row: (order.get(row["rung"], 9), row["configuration"] != "reference size"))
     if line:
         rows.append(_random_row(*line))

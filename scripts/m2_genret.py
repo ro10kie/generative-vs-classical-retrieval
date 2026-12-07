@@ -7,6 +7,7 @@ training and validation scoring.
     uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
+    uv run python scripts/m2_genret.py test --checkpoints DIR --allow-heldout   # last step, once
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each fits its seed's
 tokenizer, trains the decoder and keeps the step with the best validation NDCG@10. Result files
@@ -16,6 +17,8 @@ otherwise. codes: the seed's semantic IDs and how they fill the code space, on t
 slices: the error analysis of a trained seed on validation (8.3-e, 8.8-h), on the local CPU,
 from a local checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+test: the reference-size and the frozen configuration, every seed, on the test period, once each
+(8.3-i), on the local CPU. Same as notebooks/m2_04_generative_retriever.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.genret_train.
 """
 
@@ -25,10 +28,10 @@ from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.launch import run_valid
-from gvcr.m2.runs import genret_codes, genret_slices
+from gvcr.m2.runs import genret_codes, genret_slices, run_genret_test
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid", "codes", "slices"])
+parser.add_argument("mode", choices=["valid", "codes", "slices", "test"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--section", default="genret", choices=["genret_reference", "genret"])
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
@@ -37,12 +40,17 @@ parser.add_argument("--variants", default=None, help="valid: a JSON list of over
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="codes, slices: which seed")
 parser.add_argument("--gpu", default=None)
-parser.add_argument("--checkpoints", type=Path, default=None, help="slices: a local folder")
+parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
+parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
-if args.mode in ("codes", "slices"):
+if args.mode == "test":
+    cfg = load_config(args.config, smoke=args.smoke)
+    for result in run_genret_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout):
+        print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
     )

@@ -5,6 +5,7 @@ and error analysis.
                                               [--seeds 0 1 2] [--gpu H100] [--smoke]
     uv run python scripts/m2_content.py slices --seed 0 --checkpoints DIR [--set KEY=VALUE]
                                                [--smoke]
+    uv run python scripts/m2_content.py test --checkpoints DIR --allow-heldout   # last step, once
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each trains the
 towers over the item text vectors and keeps the pass with the best validation NDCG@10. Result
@@ -15,6 +16,8 @@ otherwise; --variants '[{"dim": 64}, ...]' runs a list given here. Each variant 
 slices: the error analysis of a trained seed on validation (8.3-e), on the local CPU, from a local
 checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU.
+Same as notebooks/m2_05_content_two_tower.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.content.
 """
 
@@ -24,23 +27,28 @@ from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.launch import run_valid
-from gvcr.m2.runs import content_slices
+from gvcr.m2.runs import content_slices, run_content_test
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid", "slices"])
+parser.add_argument("mode", choices=["valid", "slices", "test"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of [content]")
 parser.add_argument("--stage", default=None, help="a stage of [content_tuning]")
 parser.add_argument("--variants", default=None, help="a JSON list of overrides")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
-parser.add_argument("--checkpoints", type=Path, default=None, help="slices: a local folder")
+parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
+parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
-if args.mode == "slices":
+if args.mode == "test":
+    cfg = load_config(args.config, smoke=args.smoke)
+    result = run_content_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout)
+    print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode == "slices":
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None
     )
