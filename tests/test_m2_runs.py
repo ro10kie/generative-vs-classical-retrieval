@@ -100,33 +100,42 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
 
     cfg = {**cfg, "genret": {**GENRET, "weight_decay": 0.01}}  # the final is not the reference
     ck = tmp_path / "ck"
+    keys = {"reference": checkpoint_name(cfg, "genret_reference", 0).split("-")[1],
+            "final": checkpoint_name(cfg, "genret", 0).split("-")[1]}  # fmt: skip
     write_sasrec_valid(
         cfg, "genret_reference", 0, train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
     )
     with pytest.raises(FileNotFoundError, match="missing"):
-        run_genret_test(cfg, ck, allow_heldout=True)
+        run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
     short = {**cfg, "genret": {**cfg["genret"], "max_steps": 4}}
     train_genret_valid(short, "genret", 0, "cpu", ck)
     final = ck / checkpoint_name(cfg, "genret", 0)
     (ck / checkpoint_name(short, "genret", 0)).rename(final)
     with pytest.raises(RuntimeError, match="did not finish"):
-        run_genret_test(cfg, ck, allow_heldout=True)
+        run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
     final.unlink()
     out = train_genret_valid(cfg, "genret", 0, "cpu", ck)
     with pytest.raises(FileNotFoundError, match="no validation record"):
-        run_genret_test(cfg, ck, allow_heldout=True)
+        run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
     record = write_sasrec_valid(cfg, "genret", 0, out)
     saved = record.read_text()
     record.write_text(saved.replace(out["checkpoint_sha256_16"], "0" * 16))
     with pytest.raises(RuntimeError, match="validation record describes"):
-        run_genret_test(cfg, ck, allow_heldout=True)
+        run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
     record.write_text(saved)
+    # Every seed with a validation record is evaluated, or none (8.3-i).
+    other_seed = record.with_name(record.name.replace("seed0", "seed1"))
+    other_seed.write_text(saved)
+    with pytest.raises(RuntimeError, match="validated but are not listed"):
+        run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
+    other_seed.unlink()
     with pytest.raises(HeldoutAccessError):
-        run_genret_test(cfg, ck)
-    keys = {"reference": checkpoint_name(cfg, "genret_reference", 0).split("-")[1],
-            "final": checkpoint_name(cfg, "genret", 0).split("-")[1]}  # fmt: skip
-    # Before the final configuration is frozen, [genret] still holds the reference size: the
-    # named expectation refuses it, as it refuses a missing role.
+        run_genret_test(cfg, ck, expect=keys)
+    # The configurations to be evaluated must be named. Before the final configuration is
+    # frozen, [genret] still holds the reference size: the expectation refuses it, as it
+    # refuses a missing role.
+    with pytest.raises(ValueError, match="name the configurations"):
+        run_genret_test(cfg, ck, allow_heldout=True)
     unfrozen = {**cfg, "genret": cfg["genret_reference"]}
     with pytest.raises(ValueError, match="expected"):
         run_genret_test(unfrozen, ck, allow_heldout=True, expect=keys)
@@ -150,7 +159,7 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
     assert len(read_log(cfg)) == 2
     later = {**cfg, "_git": {"commit": "fed4321", "dirty": False}}
     with pytest.raises(HeldoutAccessError, match="was evaluated"):
-        run_genret_test(later, ck, allow_heldout=True)
+        run_genret_test(later, ck, allow_heldout=True, expect=keys)
 
 
 def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
@@ -158,13 +167,15 @@ def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
     from gvcr.m2.runs import run_content_test
 
     ck = tmp_path / "ck"
+    key = checkpoint_name(cfg, "content", 0).split("-")[1]
     with pytest.raises(FileNotFoundError, match="missing"):
-        run_content_test(cfg, ck, allow_heldout=True)
+        run_content_test(cfg, ck, allow_heldout=True, expect={"final": key})
     out = train_content_valid(cfg, "content", 0, "cpu", ck)
     with pytest.raises(FileNotFoundError, match="no validation record"):
-        run_content_test(cfg, ck, allow_heldout=True)
+        run_content_test(cfg, ck, allow_heldout=True, expect={"final": key})
     write_sasrec_valid(cfg, "content", 0, out)
-    key = checkpoint_name(cfg, "content", 0).split("-")[1]
+    with pytest.raises(ValueError, match="name the configurations"):
+        run_content_test(cfg, ck, allow_heldout=True)
     with pytest.raises(ValueError, match="expected"):
         run_content_test(cfg, ck, allow_heldout=True, expect={"final": "0" * len(key)})
     assert read_log(cfg) == []
@@ -217,8 +228,41 @@ def test_the_decoder_test_step_decodes_eval_chunk_cases_at_a_time(cfg, tmp_path,
         return counted, beyond
 
     monkeypatch.setattr(runs, "genret_test_scorer", spy)
-    runs.run_genret_test(cfg, ck, allow_heldout=True)
+    runs.run_genret_test(cfg, ck, allow_heldout=True, expect=runs.genret_test_plan(cfg))
     assert max(sizes) == 2 < cfg["eval"]["case_chunk"]
+
+
+def test_the_decoder_test_step_builds_every_model_and_reads_git_once_first(
+    cfg, tmp_path, monkeypatch
+):
+    """A failure while building the final configuration's models leaves nothing logged, and
+    both roles log the commit the step started at, so the two are never split (8.3-i)."""
+    from gvcr import provenance
+    from gvcr.m2 import runs
+    from gvcr.m2.heldout import read_log
+
+    cfg = {**cfg, "genret": {**GENRET, "weight_decay": 0.01}}
+    ck = tmp_path / "ck"
+    for section in ("genret_reference", "genret"):
+        write_sasrec_valid(cfg, section, 0, train_genret_valid(cfg, section, 0, "cpu", ck))
+    plan, make = runs.genret_test_plan(cfg), runs.genret_test_scorer
+    final = checkpoint_name(cfg, "genret", 0)
+
+    def failing(path, beams, device):
+        if path.name == final:
+            raise MemoryError("the final configuration's model does not fit")
+        return make(path, beams, device)
+
+    monkeypatch.setattr(runs, "genret_test_scorer", failing)
+    with pytest.raises(MemoryError):
+        runs.run_genret_test(cfg, ck, allow_heldout=True, expect=plan)
+    assert read_log(cfg) == []
+    monkeypatch.setattr(runs, "genret_test_scorer", make)
+    commits = iter(["1111111", "2222222", "3333333", "4444444", "5555555", "6666666"])
+    monkeypatch.setattr(provenance, "git_state", lambda: {"commit": next(commits), "dirty": False})
+    unpinned = {k: v for k, v in cfg.items() if k != "_git"}
+    runs.run_genret_test(unpinned, ck, allow_heldout=True, expect=plan)
+    assert [e["commit"] for e in read_log(cfg)] == ["1111111", "1111111"]
 
 
 def _text_vector(asin: str) -> np.ndarray:

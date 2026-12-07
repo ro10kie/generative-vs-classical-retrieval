@@ -2,7 +2,8 @@
 experiment: on an H100 with TF32, as in training, are the validation catalogue's scores the same
 with and without the items first seen in the test period in the item table? Training scored every
 item and masked the others; here each checkpoint is scored both ways, and the item vectors, the
-scores of the first chunk of cases and the validation metrics are compared bitwise. It writes no
+scores of the first chunk of cases (4,096) and the validation metrics over all cases are compared
+bitwise, and the metrics over the whole item table with the training record's. It writes no
 result file; it reads the checkpoints on the volume.
 
     uv run modal run scripts/m2_check_content_scoring.py
@@ -91,8 +92,14 @@ def check(names: list[str]) -> list[dict]:
 
 @app.local_entrypoint()
 def main():
+    """Prints each checkpoint's comparison, and whether its metrics over the whole item table
+    equal its training record's (results/m2/valid/), that is, whether the scoring here is the
+    training's."""
     import json
+    from pathlib import Path
 
     names = [f"content-{h}-seed{s}.pt" for h in ("ff8ebcd2df", "db916bcf8c") for s in (0, 1, 2)]
     for row in check.remote(names):
-        print(json.dumps(row))
+        record = json.loads(Path(f"results/m2/valid/{row['checkpoint'][:-3]}.json").read_text())
+        recorded = {k: record["metrics"]["all"][k] for k in row["full"]}
+        print(json.dumps({**row, "full_equals_training_record": row["full"] == recorded}))

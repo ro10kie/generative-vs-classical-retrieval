@@ -7,8 +7,9 @@ executes each notebooks/m1_*.ipynb with SMOKE=True and the held-out switches on 
 they point at stand-in files and send nothing).
 m2: builds data/m2/smoke/ from the real processed tables (gvcr.m2.smoke), empties the smoke
 results and checkpoints of earlier smoke runs, then executes each notebooks/m2_*.ipynb with
-SMOKE=True and ALLOW_HELDOUT=True: the stand-in's "test period" lies inside the real training
-period, so the real validation and test periods are never read.
+SMOKE=True and ALLOW_HELDOUT=True, and EXPECT set to what the smoke configuration's test steps
+evaluate: the stand-in's "test period" lies inside the real training period, so the real
+validation and test periods are never read.
 Executed copies go to a temporary folder; the committed notebooks are not modified. Run before
 every checkpoint report.
 """
@@ -33,6 +34,7 @@ if args.milestone == "m1":
 
     print("smoke data:", make_smoke_data(load_config("configs/m1.toml", smoke=True)))
     params = {"SMOKE": True, "SUBMIT_TO_KAGGLE": True}
+    expect = {}
 else:
     from gvcr.m2.smoke import make_smoke_data
 
@@ -44,6 +46,12 @@ else:
         shutil.rmtree(leftover, ignore_errors=True)  # smoke outputs only (git-ignored)
     print("smoke data:", make_smoke_data(cfg))
     params = {"SMOKE": True, "ALLOW_HELDOUT": True}
+    from gvcr.m2.runs import content_test_plan, genret_test_plan
+
+    expect = {
+        "m2_04_generative_retriever.ipynb": genret_test_plan(cfg),
+        "m2_05_content_two_tower.ipynb": content_test_plan(cfg),
+    }
 
 failed = []
 with tempfile.TemporaryDirectory() as out:
@@ -53,7 +61,7 @@ with tempfile.TemporaryDirectory() as out:
             pm.execute_notebook(
                 nb,
                 Path(out) / nb.name,
-                parameters=params,
+                parameters={**params, **({"EXPECT": expect[nb.name]} if nb.name in expect else {})},
                 cwd=".",
                 kernel_name="python3",
                 progress_bar=False,
