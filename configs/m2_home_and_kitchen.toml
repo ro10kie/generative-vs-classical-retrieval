@@ -32,7 +32,7 @@ days = 365                        # chosen again on the tenth among days_grid (8
 window = 20                       # by NDCG@10 (8.9-e, 2026-12-07); continues with the popularity
 distance_decay = 1.0              # list of 365 days
 recency_decay = 0.6
-top_k = 500
+top_k = 200
 
 [covisit_grid.home]               # 8.9-e, decided 2026-12-07, on the tenth: around Video_Games'
 window = [20, 50]                 # configuration, and fewer neighbours kept, in case weak ones push
