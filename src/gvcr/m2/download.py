@@ -64,6 +64,29 @@ PINNED: dict[str, dict[str, PinnedFile]] = {
             "3ad94dfaa8dfed23c5f420aa9ddec415d00f2b8ec9f2d796f487b4b2c4d256de",
         ),
     },
+    # Read the same way on 2026-12-07 (checkpoint 3, 8.9).
+    "Home_and_Kitchen": {
+        "train": PinnedFile(
+            f"{_SPLIT}/Home_and_Kitchen.train.csv",
+            2_958_400_243,
+            "595ac4c250bc7a2835e2c8b025bc71eb07cb86b964b33e92d6613509ce7d93eb",
+        ),
+        "valid": PinnedFile(
+            f"{_SPLIT}/Home_and_Kitchen.valid.csv",
+            697_380_329,
+            "5b0b1a97713e0f95567e61866ee66b1df6871614c0bf110686878a7719515a79",
+        ),
+        "test": PinnedFile(
+            f"{_SPLIT}/Home_and_Kitchen.test.csv",
+            1_068_140_349,
+            "79486f677a769c8ad4fbf18b54d498cd8434cf3eb2423d8f70dd26078ec3c328",
+        ),
+        "meta": PinnedFile(
+            "raw/meta_categories/meta_Home_and_Kitchen.jsonl",
+            11_788_767_944,
+            "691353084748d985180deb13dc8de59afe4969933ad3692ea06b80460510aa56",
+        ),
+    },
 }
 
 
