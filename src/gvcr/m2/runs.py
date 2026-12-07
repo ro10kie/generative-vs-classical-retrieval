@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,7 @@ from gvcr.m2.harness import (
     error_slices,
     evaluate,
     load_dataset,
+    load_tenth_users,
     training,
 )
 from gvcr.m2.heldout import check_allowed, evaluate_test, standing_evaluations
@@ -95,6 +97,8 @@ def grid_overrides(cfg: dict, rung: str, stage: str | None = None) -> list[dict]
         return [{"popularity": {"days": int(d)}} for d in cfg["popularity"]["days_grid"]]
     if rung == "covisit":
         stages = cfg["covisit_grid"]
+        if stage is None and len(stages) > 1:  # one config can hold several categories' stages
+            raise ValueError(f"name the stage of [covisit_grid]: one of {list(stages)}")
         g = stages[stage or next(iter(stages))]
         return [
             {"covisit": {"window": w, "distance_decay": dd, "recency_decay": rd, "top_k": k}}
@@ -176,7 +180,7 @@ def baseline_valid_payload(
     tr = training(ds, cap)
     cs = cases(ds, "valid", cap)
     if on_tenth:
-        cs = development_tenth(cs)
+        cs = development_tenth(cs, load_tenth_users(cfg))
     out = evaluate(_scorer(cfg, rung, tr, device), ds, cs, ks, chunk, device, return_ranks=slices)
     payload = {"metrics": {k: v for k, v in out.items() if k != "ranks"}}
     if slices:
@@ -242,7 +246,7 @@ def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarra
             return z["codes"], json.loads(str(z["stats"]))
     codes, stats = semantic_ids(vectors, fitted_on, first_pass, *settings)
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.stem + ".part.npz")  # written whole, then moved in place
+    part = path.with_name(f"{path.stem}.{uuid.uuid4().hex}.part.npz")  # whole, then moved
     np.savez(part, codes=codes, stats=json.dumps(stats))
     part.rename(path)
     return codes, stats
@@ -274,10 +278,12 @@ def write_codes_record(cfg: dict, section: str, seed: int, stats: dict) -> Path:
     return write_result(Path(cfg["paths"]["results_dir"]) / "codes" / name, record)
 
 
-def selection_cases(ev: dict, valid: Cases) -> Cases:
+def selection_cases(cfg: dict, valid: Cases) -> Cases:
     """The validation cases a run selects its best epoch or step on: all of them, or with
     [eval] select_on_tenth the fixed tenth of 8.3-j (8.9-d)."""
-    return development_tenth(valid) if ev.get("select_on_tenth") else valid
+    if not cfg["eval"].get("select_on_tenth"):
+        return valid
+    return development_tenth(valid, load_tenth_users(cfg))
 
 
 def _scored_on_all(out: dict, selected_on: int, metrics: dict) -> dict:
@@ -316,7 +322,7 @@ def train_genret_valid(
     ds = load_dataset(cfg)
     codes, tokenizer_stats = genret_codes(cfg, section, seed, ds)
     valid = cases(ds, "valid", cap)
-    select = selection_cases(ev, valid)
+    select = selection_cases(cfg, valid)
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = genret_train.train(
         cfg[section],
@@ -356,7 +362,7 @@ def train_content_valid(
     ds = load_dataset(cfg)
     vectors = load_embeddings(cfg)
     valid = cases(ds, "valid", cap)
-    select = selection_cases(ev, valid)
+    select = selection_cases(cfg, valid)
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = content.train(
         cfg[section],
@@ -395,7 +401,7 @@ def train_sasrec_valid(
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     valid = cases(ds, "valid", cap)
-    select = selection_cases(ev, valid)
+    select = selection_cases(cfg, valid)
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = sasrec.train(
         cfg[section],

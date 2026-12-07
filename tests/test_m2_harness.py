@@ -344,17 +344,18 @@ def test_history_without_training_rows_none_some_all():
 def test_the_development_tenth_keeps_a_tenth_of_the_users_whole():
     import numpy as np
 
-    from gvcr.m2.harness import Cases, development_tenth
+    from gvcr.m2.harness import Cases, development_tenth, tenth_users
 
+    ids = [f"A{i:07d}XYZ" for i in range(20_000)]
+    in_tenth = tenth_users(ids)
+    assert abs(in_tenth.mean() - 0.1) < 0.01
+    # a user's place depends on its own id alone: other users, in any period, change nothing
+    assert np.array_equal(tenth_users(ids[5_000:]), in_tenth[5_000:])
     rng = np.random.default_rng(0)
     user = np.sort(rng.integers(0, 20_000, 100_000)).astype(np.int32)
     n = len(user)
     cs = Cases("valid", np.arange(n), user, np.zeros(n, np.int64), np.zeros(n, np.int32),
                np.zeros((n, 3), np.int32), np.ones(n, np.int32), np.ones(n, np.int32))  # fmt: skip
-    tenth = development_tenth(cs)
+    tenth = development_tenth(cs, in_tenth)
     kept = np.unique(tenth.user)
-    assert abs(len(kept) / len(np.unique(user)) - 0.1) < 0.01
-    # a user's cases are all kept or all left out
-    assert np.isin(user, kept).sum() == len(tenth)
-    assert np.array_equal(development_tenth(cs).row, tenth.row)  # fixed
-    assert not np.array_equal(kept, np.unique(user)[: len(kept)])  # not the first users
+    assert in_tenth[kept].all() and np.isin(user, kept).sum() == len(tenth)  # users whole

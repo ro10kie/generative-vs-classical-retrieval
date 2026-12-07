@@ -282,7 +282,7 @@ def test_sasrec_selecting_on_the_tenth_reports_all_validation_cases(data, tmp_pa
     from gvcr.m2.harness import Cases, cases, load_dataset
     from gvcr.m2.runs import train_sasrec_valid
 
-    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+    def half(cs, *_):  # the fixture has too few users for a tenth: every other user
         keep = cs.user % 2 == 0
         return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
                      cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
@@ -313,7 +313,7 @@ def test_a_baseline_scored_on_the_tenth_is_recorded_apart(data, monkeypatch):
     from gvcr.m2 import runs
     from gvcr.m2.harness import Cases, cases, load_dataset
 
-    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+    def half(cs, *_):  # the fixture has too few users for a tenth: every other user
         keep = cs.user % 2 == 0
         return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
                      cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
@@ -327,3 +327,24 @@ def test_a_baseline_scored_on_the_tenth_is_recorded_apart(data, monkeypatch):
     full = runs.run_baseline_valid(cfg, "popularity")
     tenth = runs._write_valid(cfg, "popularity", payload, tag="tenth")
     assert tenth.name == full.name.replace(".json", "-tenth.json") and full.exists()
+
+
+def test_a_grid_with_several_stages_needs_its_stage_named():
+    from gvcr.config import load_config
+    from gvcr.m2.runs import grid_overrides
+
+    cfg = load_config("configs/m2.toml")
+    with pytest.raises(ValueError, match="name the stage"):
+        grid_overrides(cfg, "covisit")
+    assert len(grid_overrides(cfg, "covisit", "stage2")) == 24
+    assert len(grid_overrides(cfg, "popularity")) == 4
+
+
+def test_runs_are_not_launched_from_a_dirty_tree(monkeypatch):
+    from gvcr.m2 import launch
+
+    monkeypatch.setattr(launch, "git_state", lambda: {"commit": "abc1234", "dirty": True})
+    with pytest.raises(RuntimeError, match="commit the code"):
+        launch.clean_state()
+    monkeypatch.setattr(launch, "git_state", lambda: {"commit": "abc1234", "dirty": False})
+    assert launch.clean_state() == {"commit": "abc1234", "dirty": False}

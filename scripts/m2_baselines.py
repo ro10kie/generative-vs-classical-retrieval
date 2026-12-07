@@ -5,7 +5,7 @@
     uv run python scripts/m2_baselines.py test popularity --allow-heldout   # once, frozen config
 
 --grid scores every configuration of the rung's grid in configs/m2.toml ([popularity] days_grid;
-one stage of [covisit_grid], by default the first) on validation, one result file each, and
+one stage of [covisit_grid], named when there are several) on validation, one result file each, and
 prints them by validation NDCG@10. Without --grid, the configuration as written is scored.
 The test period is evaluated only for the configuration frozen in configs/m2.toml, once
 (docs/design.md, 8.3-i). --modal: validation ranked on a Modal GPU, for a category whose

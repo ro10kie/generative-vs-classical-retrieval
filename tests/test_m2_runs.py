@@ -320,7 +320,7 @@ def test_a_run_selecting_on_the_tenth_reports_all_validation_cases(
     from gvcr.m2 import runs
     from gvcr.m2.harness import Cases, cases
 
-    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+    def half(cs, *_):  # the fixture has too few users for a tenth: every other user
         keep = cs.user % 2 == 0
         return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
                      cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip

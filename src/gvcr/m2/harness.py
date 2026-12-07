@@ -20,8 +20,9 @@ test-period row, so no case, history or count can come from that period.
 
 from __future__ import annotations
 
+import hashlib
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -151,12 +152,30 @@ def cases(ds: Dataset, period: str, cap: int) -> Cases:
     return _build_cases(ds, period, cap)
 
 
-def development_tenth(cs: Cases) -> Cases:
+def tenth_users(user_ids: Sequence[str]) -> np.ndarray:
+    """Per user index (user_ids in the users table's order): whether the user is in the fixed
+    tenth of 8.3-j, the users whose user_id's SHA-256 is 0 modulo 10. It depends on the user's
+    own id alone, not on which other users exist, in any period."""
+    return np.fromiter(
+        (int(hashlib.sha256(u.encode()).hexdigest(), 16) % 10 == 0 for u in user_ids),
+        dtype=bool,
+        count=len(user_ids),
+    )
+
+
+def load_tenth_users(cfg: dict) -> np.ndarray:
+    """`tenth_users` of the configured category, by user index."""
+    users = pl.read_parquet(M2Paths.from_config(cfg).users).sort("user")
+    if not np.array_equal(users["user"].to_numpy(), np.arange(users.height)):
+        raise ValueError("users are not numbered 0..n-1")
+    return tenth_users(users["user_id"].to_list())
+
+
+def development_tenth(cs: Cases, in_tenth: np.ndarray) -> Cases:
     """The fixed tenth of a period's cases that runs on a large category select on (8.3-j,
-    8.9-d): the cases of the users whose index falls in one tenth under a multiplicative hash, so
-    not the first users by user_id. A user's cases are kept or left out together."""
-    h = (cs.user.astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
-    keep = (h % np.uint64(10)) == 0
+    8.9-d): the cases of the users `in_tenth` marks (`load_tenth_users`). A user's cases are kept
+    or left out together."""
+    keep = in_tenth[cs.user]
     if not keep.any():
         raise ValueError("the tenth holds no case")
     return Cases(

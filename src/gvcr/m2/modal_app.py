@@ -130,7 +130,7 @@ def baseline_valid(
     return baseline_valid_payload(cfg, rung, slices, "cuda", on_tenth)
 
 
-@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=6 * 3600, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every
     epoch (gvcr.m2.runs.train_sasrec_valid). The GPU type is set by the caller with
@@ -165,7 +165,7 @@ def train_genret(config: str, overrides: dict, section: str, seed: int) -> dict:
     )
 
 
-@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=6 * 3600, volumes={REMOTE: volume})
 def train_content(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of the content two-tower and select it on validation
     (gvcr.m2.runs.train_content_valid); the GPU type is set by the caller."""

@@ -38,6 +38,16 @@ def wait_for(call):
             time.sleep(30)
 
 
+def clean_state() -> dict:
+    """This checkout's commit, refusing uncommitted code or configuration: a run launched from a
+    dirty tree would record a commit that does not hold what ran, and its record would be left
+    out of every table (gvcr.m2.report)."""
+    state = git_state()
+    if state["dirty"]:
+        raise RuntimeError("commit the code and configuration before launching runs on Modal")
+    return state
+
+
 def run_valid(
     config: str,
     section: str,
@@ -47,7 +57,11 @@ def run_valid(
     gpu: str | None = None,
 ) -> list[Path]:
     """Train and score every variant and seed on the validation cases: on Modal GPUs, or for the
-    smoke stand-in on the local CPU (numbers never reported)."""
+    smoke stand-in on the local CPU (numbers never reported). The runs are detached: if this
+    process ends they finish on Modal, and launching them again, once `uv run modal app list`
+    shows the app stopped, writes their records from the finished checkpoints (scoring all
+    validation cases again; such a record's seconds_this_run is about 0). Launching again while
+    they still run would train the same checkpoints twice at once."""
     jobs = []
     for variant in variants:
         cfg = load_config(config, smoke=smoke, overrides={section: variant} if variant else None)
@@ -69,9 +83,7 @@ def run_valid(
 
     # What the containers run is this checkout as it is now: its commit and the digest of its
     # code go into every record, however long the runs take and whatever changes meanwhile.
-    state, digest = git_state(), code_digest(*RECORD_CODE)
-    # Detached: if this process ends, the runs finish and keep their checkpoints on the volume;
-    # launching the same runs again then writes their records from the finished checkpoints.
+    state, digest = clean_state(), code_digest(*RECORD_CODE)
     with app.run(detach=True):
         calls = []
         for variant, seed, cfg in jobs:
@@ -115,7 +127,7 @@ def prepare_remote(config: str, subdir: str = "") -> dict:
     from gvcr.provenance import write_result
 
     cfg = load_config(config)
-    cfg["_git"] = git_state()  # the commit it ran at, whatever changes while it runs
+    cfg["_git"] = clean_state()  # the commit it ran at, whatever changes while it runs
     where = f" (Modal, /m2/{subdir})" if subdir else " (Modal)"
     try:
         # Detached: if this process ends, the container finishes, and its record stays on the
@@ -141,10 +153,11 @@ def embed_remote(config: str, subdir: str = "") -> dict:
     from gvcr.provenance import write_result
 
     cfg = load_config(config)
+    state = clean_state()
     # Detached: if this process ends, the encoding finishes, and its record stays on the volume
     # (<volume>/m2/results/embeddings/), to be copied here.
     with app.run(detach=True):
-        record = embed_data.remote(config, {"_git": git_state()}, subdir)
+        record = embed_data.remote(config, {"_git": state}, subdir)
     if not subdir:
         name = f"{cfg['data']['category']}.json"
         write_result(Path(cfg["paths"]["results_dir"]) / "embeddings" / name, record)
@@ -158,18 +171,20 @@ def codes_remote(config: str, section: str, seeds: list[int], variants: list[dic
     from gvcr.m2.modal_app import app, fit_codes
     from gvcr.m2.runs import write_codes_record
 
+    state = clean_state()
+    jobs = [  # read before the fits run, so a record describes what ran
+        (load_config(config, overrides={section: variant} if variant else None), variant, seed)
+        for variant in variants
+        for seed in seeds
+    ]
     with app.run(detach=True):
-        calls = [
-            (variant, seed, fit_codes.spawn(config, {section: variant} if variant else {},
-                                            section, seed))
-            for variant in variants
-            for seed in seeds
-        ]  # fmt: skip
-        outs = [(v, s, wait_for(call)) for v, s, call in calls]
+        calls = [(cfg, seed, fit_codes.spawn(config, {section: variant} if variant else {},
+                                             section, seed))
+                 for cfg, variant, seed in jobs]  # fmt: skip
+        outs = [(cfg, seed, wait_for(call)) for cfg, seed, call in calls]
     records = []
-    for variant, seed, stats in outs:
-        cfg = load_config(config, overrides={section: variant} if variant else None)
-        path = write_codes_record({**cfg, "_git": git_state()}, section, seed, stats)
+    for cfg, seed, stats in outs:
+        path = write_codes_record({**cfg, "_git": state}, section, seed, stats)
         records.append(json.loads(path.read_text()))
     return records
 
@@ -182,7 +197,7 @@ def baseline_remote(config: str, rung: str, slices: bool = False) -> Path:
     from gvcr.m2.runs import _write_valid
 
     cfg = load_config(config)
-    state, digest = git_state(), code_digest(*RECORD_CODE)
+    state, digest = clean_state(), code_digest(*RECORD_CODE)
     with app.run(detach=True):
         payload = baseline_valid.remote(config, {"_git": state}, rung, slices)
     return _write_valid({**cfg, "_git": state, "_code_digest": digest}, rung, payload)
@@ -198,15 +213,16 @@ def baseline_grid_remote(config: str, rung: str, stage: str | None = None):
     from gvcr.m2.runs import _write_valid, grid_overrides
 
     base = load_config(config)
-    state, digest = git_state(), code_digest(*RECORD_CODE)
+    state, digest = clean_state(), code_digest(*RECORD_CODE)
     variants = grid_overrides(base, rung, stage)
+    cfgs = [{**load_config(config, overrides=ov), "_git": state, "_code_digest": digest}
+            for ov in variants]  # fmt: skip
     with app.run(detach=True):
         calls = [baseline_valid.spawn(config, {"_git": state, **ov}, rung, False, True)
                  for ov in variants]  # fmt: skip
         payloads = [wait_for(call) for call in calls]
     rows = []
-    for overrides, payload in zip(variants, payloads, strict=True):
-        cfg = {**load_config(config, overrides=overrides), "_git": state, "_code_digest": digest}
+    for cfg, payload in zip(cfgs, payloads, strict=True):
         record = json.loads(_write_valid(cfg, rung, payload, tag="tenth").read_text())
         m = record["metrics"]["all"]
         own = record["config"]["covisit" if rung == "covisit" else "popularity"]
