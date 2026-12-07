@@ -1,0 +1,104 @@
+{
+  "experiment": "m2_valid",
+  "rung": "popularity",
+  "period": "valid",
+  "category": "Home_and_Kitchen",
+  "config_hash": "7c0e30cba0",
+  "config": {
+    "data": {
+      "category": "Home_and_Kitchen"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10",
+      "select_on_tenth": true
+    },
+    "popularity": {
+      "days": 0
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "metrics": {
+    "all": {
+      "cases": 318981,
+      "recall@10": 0.0030503384214106795,
+      "ndcg@10": 0.0017222700851595432,
+      "recall@50": 0.012101034230878955,
+      "ndcg@50": 0.00376282481393772
+    },
+    "seen": {
+      "cases": 271869,
+      "recall@10": 0.0035789295579856475,
+      "ndcg@10": 0.002020721134201679,
+      "recall@50": 0.014198014484917369,
+      "ndcg@50": 0.00441488224834265
+    },
+    "unseen": {
+      "cases": 47112,
+      "recall@10": 0.0,
+      "ndcg@10": 0.0,
+      "recall@50": 0.0,
+      "ndcg@50": 0.0
+    },
+    "unseen_share": 0.14769531727595062,
+    "random_line": {
+      "unseen_items": 67723,
+      "all": {
+        "recall@10": 2.180873813563348e-05,
+        "ndcg@10": 9.908929580808093e-06,
+        "recall@50": 0.0001090436906781674,
+        "ndcg@50": 2.8128327503842373e-05
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.00014766032219482302,
+        "ndcg@10": 6.70903435773422e-05,
+        "recall@50": 0.0007383016109741152,
+        "ndcg@50": 0.00019044833663404534
+      }
+    },
+    "catalogue_items": 706100
+  },
+  "hardware": {
+    "device": "cuda",
+    "machine": "x86_64 Linux",
+    "torch": "2.15.0+cu132",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "cuda": "13.2"
+  },
+  "cases_scored": "tenth",
+  "code_digest": "9fc04a4077e7d290",
+  "commit": "50d8a2c",
+  "dirty": false,
+  "written_at": "2026-12-07T18:24:56+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

@@ -25,8 +25,23 @@ eval_every = 10000                # H100 with 15 evaluations on the tenth (8.9-e
 max_epochs = 30
 patience = 3
 
+[popularity]
+days = 365                        # chosen again on the tenth among days_grid (8.9-e, 2026-12-07)
+
+[covisit]                         # chosen again on the tenth over [covisit_grid] home and home2
+window = 20                       # by NDCG@10 (8.9-e, 2026-12-07); continues with the popularity
+distance_decay = 1.0              # list of 365 days
+recency_decay = 0.6
+top_k = 500
+
 [covisit_grid.home]               # 8.9-e, decided 2026-12-07, on the tenth: around Video_Games'
 window = [20, 50]                 # configuration, and fewer neighbours kept, in case weak ones push
 distance_decay = [1.0]            # popular items out of the list (Recall@50 below popularity's)
 recency_decay = [0.03, 0.3]
 top_k = [20, 200]
+
+[covisit_grid.home2]              # around home's best (window 20, recency 0.3, 200 neighbours), which
+window = [20]                     # lay on the grid's edge, as Video_Games' stage 2 did
+distance_decay = [1.0]
+recency_decay = [0.6, 1.0]
+top_k = [200, 500]
