@@ -15,10 +15,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 from gvcr.m2.data import PERIODS, M2Paths, convert, item_text_counts, read_split_files
-from gvcr.m2.harness import Dataset, case_counts, cases, load_dataset
+from gvcr.m2.harness import PERIOD_CODE, Dataset, case_counts, cases, load_dataset
 from gvcr.m2.heldout import log_count_read
 from gvcr.m2.published import SPECGR_ITEM_ORDER, SPECGR_TABLE_A2
 from gvcr.m2.smoke import make_smoke_data
@@ -84,6 +85,32 @@ def history_check(paths: M2Paths, ds: Dataset, cap: int) -> dict:
             "file_rows_with_history": official.height,
             "matched": joined.height,
             "mismatches": int((joined["built"] != joined["official"]).sum()),
+        }
+    return out
+
+
+def history_lengths(ds: Dataset, caps: tuple[int, ...]) -> dict:
+    """Per period: how long the cases' whole histories are, and what each cap cuts: the cases
+    and the share of their history items left out (8.3-b). A case's whole history is its user's
+    earlier rows, so its length is the row's position; no prediction is involved."""
+    out = {}
+    for period in PERIODS if ds.heldout else PERIODS[:2]:
+        n = ds.pos[(ds.period == PERIOD_CODE[period]) & (ds.pos > 0)].astype(np.int64)
+        out[period] = {
+            "cases": len(n),
+            "mean": float(n.mean()),
+            "median": float(np.median(n)),
+            "p90": float(np.quantile(n, 0.9)),
+            "p99": float(np.quantile(n, 0.99)),
+            "max": int(n.max()),
+            "cut": {
+                str(c): {
+                    "cases": int((n > c).sum()),
+                    "share_of_cases": float((n > c).mean()),
+                    "share_of_history_items_left_out": float(np.maximum(n - c, 0).sum() / n.sum()),
+                }
+                for c in caps
+            },
         }
     return out
 

@@ -77,3 +77,22 @@ def test_prepare_hands_its_reads_of_the_test_period_to_the_given_log(paths):
     assert record["history_check"] is not None
     prepare(cfg)  # by default each read goes to the held-out log
     assert [e["what"] for e in read_log(cfg)] == reads
+
+
+def test_history_lengths_count_what_each_cap_cuts():
+    import numpy as np
+
+    from gvcr.m2.harness import Dataset
+    from gvcr.m2.prepare import history_lengths
+
+    # one user: rows at positions 0..5, the last two in validation; another: 0..2 in training
+    pos = np.array([0, 1, 2, 3, 4, 5, 0, 1, 2], dtype=np.int32)
+    period = np.array([0, 0, 0, 0, 1, 1, 0, 0, 0], dtype=np.int8)
+    ds = Dataset(np.zeros(9, np.int32), np.zeros(9, np.int32), np.zeros(9, np.int64), pos, period,
+                 np.ones(1, np.int32), np.zeros(1, np.int8))  # fmt: skip
+    out = history_lengths(ds, (2, 4))
+    assert out["train"]["cases"] == 5 and out["train"]["max"] == 3  # positions 1, 2, 3, 1, 2
+    assert out["train"]["cut"]["2"] == {
+        "cases": 1, "share_of_cases": 0.2, "share_of_history_items_left_out": 1 / 9,
+    }  # fmt: skip
+    assert out["valid"]["cut"]["4"]["cases"] == 1 and "test" not in out  # positions 4 and 5
