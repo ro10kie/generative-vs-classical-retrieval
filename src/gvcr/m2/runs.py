@@ -22,6 +22,7 @@ from gvcr.m2.baselines import (
     covisitation_scorer,
     popularity,
     popularity_scorer,
+    text_neighbours_scorer,
 )
 from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.data import M2Paths
@@ -48,6 +49,7 @@ from gvcr.provenance import code_digest, current_git, file_digest, provenance, w
 SASREC_SECTIONS = ("sasrec_reference", "sasrec")
 GENRET_SECTIONS = ("genret_reference", "genret")
 CONTENT_SECTIONS = ("content",)
+TEXT_NEIGHBOURS = "text_neighbours"  # the untrained reference of 8.10: validation only
 # The modules whose source a validation record's code digest covers.
 RECORD_CODE = ("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs", "m2/tokenizer", "m2/genret",
                "m2/beam", "m2/genret_train", "m2/text", "m2/content")  # fmt: skip
@@ -84,6 +86,8 @@ def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
             "encoder": ENCODER,
             "content": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
         }
+    elif rung == TEXT_NEIGHBOURS:  # a reference with nothing fitted, not a rung (8.10)
+        own = {"encoder": ENCODER}
     else:
         raise ValueError(f"unknown rung {rung!r}")
     config = copy.deepcopy({**base, **own})
@@ -160,6 +164,8 @@ def _popularity(cfg: dict, tr) -> np.ndarray:
 
 
 def _scorer(cfg: dict, rung: str, tr, device: str = "cpu"):
+    if rung == TEXT_NEIGHBOURS:
+        return text_neighbours_scorer(load_embeddings(cfg), device)
     pop = _popularity(cfg, tr)
     if rung == "popularity":
         return popularity_scorer(pop, device)

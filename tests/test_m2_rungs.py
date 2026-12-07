@@ -1,5 +1,6 @@
 """Popularity, co-visitation and SASRec of milestone 2 (docs/design.md, 8.4)."""
 
+import json
 import math
 from collections import defaultdict
 
@@ -348,3 +349,33 @@ def test_runs_are_not_launched_from_a_dirty_tree(monkeypatch):
         launch.clean_state()
     monkeypatch.setattr(launch, "git_state", lambda: {"commit": "abc1234", "dirty": False})
     assert launch.clean_state() == {"commit": "abc1234", "dirty": False}
+
+
+def test_text_neighbours_rank_by_cosine_with_the_last_history_item():
+    from gvcr.m2.baselines import text_neighbours_scorer
+
+    text = np.array([[1.0, 0.0], [0.0, 2.0], [3.0, 3.0], [0.9, 0.1]], dtype=np.float32)
+    score = text_neighbours_scorer(text)
+    history = np.array([[1, 0, -1], [2, -1, -1]], dtype=np.int32)  # last items: 0 and 2
+    out = score(history, np.array([2, 1], dtype=np.int32)).numpy()
+    assert out[0].argsort()[::-1].tolist() == [0, 3, 2, 1]  # item 0 itself, then its neighbours
+    assert out[0, 0] == pytest.approx(1.0) and out[1, 2] == pytest.approx(1.0)
+    assert out[1, 0] == pytest.approx(out[1, 1])  # the diagonal vector is as near to both axes
+
+
+def test_the_text_neighbour_reference_is_scored_on_validation_and_never_on_the_test_period(data):
+    from gvcr.m2 import runs
+    from gvcr.m2.data import M2Paths
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.text import embeddings_path
+
+    cfg = data["cfg"]
+    n_items = load_dataset(cfg).n_items
+    vectors = np.random.default_rng(0).standard_normal((n_items, 4)).astype(np.float32)
+    np.save(embeddings_path(M2Paths.from_config(cfg)), vectors)
+    record = json.loads(runs.run_baseline_valid(cfg, "text_neighbours", slices=True).read_text())
+    assert record["rung"] == "text_neighbours" and "slices" in record
+    assert record["config"]["encoder"] and "popularity" not in record["config"]
+    with pytest.raises(ValueError, match="rung must be one of"):
+        runs.run_baseline_test(cfg, "text_neighbours", allow_heldout=True)
+    assert read_log(cfg) == []

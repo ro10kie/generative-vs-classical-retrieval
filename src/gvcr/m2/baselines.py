@@ -3,6 +3,9 @@
 Both are computed once from every training row, rows with an empty history included (8.3-h).
 Neither can recommend an item without a training row: such an item scores -inf, below every
 item the rung can score (8.3-d).
+
+Also a reference that is no rung of the ladder (8.10): the items nearest in frozen text vectors
+to a case's most recent history item, with nothing fitted.
 """
 
 from __future__ import annotations
@@ -115,5 +118,20 @@ def covisitation_scorer(
         finally:
             torch.use_deterministic_algorithms(deterministic)
         return torch.where(cov > 0, cov, fill_t.expand(b, -1))
+
+    return score
+
+
+def text_neighbours_scorer(text: np.ndarray, device: str = "cpu"):
+    """A reference with nothing fitted (8.10): a case's score for an item is the cosine of the
+    item's frozen text vector with that of the case's most recent history item. It reads no
+    training row, so an item with or without one is scored alike; the history item itself comes
+    first (history items are not removed, 8.3-f)."""
+    vectors = torch.from_numpy(np.ascontiguousarray(text, dtype=np.float32)).to(device)
+    vectors = vectors / vectors.norm(dim=1, keepdim=True)
+
+    def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+        last = history[np.arange(len(history)), hist_len - 1].astype(np.int64)
+        return vectors[torch.from_numpy(last).to(device)] @ vectors.T
 
     return score
