@@ -833,3 +833,53 @@ Review before the test period (2026-12-07). A fresh review of the code to be run
 - 8.8-b is corrected above: items first seen in the test period take the last collision codes of their groups.
 
 Frozen (2026-12-07): the generative retriever at width 128 and depth 4 with batches of 1,024 (`[genret]`, configuration `13a9051f7f`) and the content two-tower at batches of 1,024 and temperature 0.05 (`[content]`, configuration `ff8ebcd2df`), as chosen above. The redo's content stages ran on top of M1's configuration: with `--set batch_size=5120` they name the configurations they ran.
+
+### 8.9 Checkpoint 3: Home_and_Kitchen (laid out 2026-12-07, before any of its data is read)
+
+What carries over unchanged: the protocol of 8.3, the ladder of 8.4 with Video_Games' frozen configurations as the starting point, and 3 seeds for every neural rung. Home_and_Kitchen has no published number, so it has no floor and no reference-size runs: each rung's final configuration is evaluated on the test period once (8.3-i).
+
+Its scale against Video_Games (8.2): 30 times the items (763.6K), 29 times the training rows (21.4M), and about 90 times the validation and test rows (3.3M and 3.6M). What that costs, scaled from Video_Games' runs. Every figure here is a guess until a timing run on Home_and_Kitchen replaces it:
+
+- Text encoding: 25,612 items took 708 s on the laptop CPU, so 763.6K items would take about 6 hours there, and minutes on a GPU.
+- Training the decoder: at width 128 with batches of 1,024, an H100 runs about 30 steps a second outside evaluations. One pass over about 18.7M training examples (Video_Games has 0.88 examples per training row) is about 18,300 steps, about 10 minutes. Video_Games' final configuration made about 79 passes; on Home_and_Kitchen that would be about 13 hours a run.
+- Decoding: about 1,000 cases a second on an H100 (inferred from the run times of Video_Games' reference size and batch probe, which differ in their steps and share their 20 evaluations) and 350 to 430 on the laptop CPU (measured on the test period on 2026-12-07). All validation cases, about 3.2M, would then take about 55 minutes per model on an H100, and the test cases about an hour per seed; on the laptop CPU, two to three hours per seed.
+- SASRec's full softmax: about 90% of Video_Games' items have a training row. At that share, the logits of a batch of 2,048 are about 5.6 GB in float32, and their gradient as much again.
+- An H100 costs about $4.5 an hour on Modal, CPU and memory included.
+
+If the timing run shows that the recommendations below do not fit the checkpoint's limit, the fallback category of 8.2, Electronics (368.2K items), is the alternative.
+
+**8.9-a Where the data and the runs live.** The laptop has 26 GiB of free disk. Home_and_Kitchen's files take 16.5 GB (4.7 GB of split files, 11.8 GB of metadata). Its converted tables, its item text and 763.6K text vectors (2.3 GB in float32) come on top.
+
+- **(a) On Modal (recommended).** A CPU container downloads the pinned files into the volume, converts them, runs the checks of 8.3-a and writes the item text. A GPU container encodes the text. Training and every evaluation run on GPUs, the test period's included. Result files and the held-out log are written here, as for M1's test-week evaluation (4.5). The laptop holds results only. Cost: CPU containers for the conversion and a short GPU job for the encoding.
+- (b) On the laptop, deleting the raw files after conversion. The peak is about 20 GB, which leaves about 6 GB of free disk. The encoding takes about 6 hours, and test-period decoding two to three hours per seed and configuration.
+
+**8.9-b The history cap (8.3-b, left open).**
+
+- **20 items, as on Video_Games and in SpecGR (recommended).** The rungs see the same input as on Video_Games. The decoder's encoder reads at most 80 codes per case.
+- 50 items, as in the dataset authors' code. The decoder's encoder would read up to 200 codes. That costs about 2.5 times as much in its linear layers and about 6 times as much in attention, and decoding grows with it.
+
+By the size of the files, a Home_and_Kitchen test row holds about 22 history items on average (8.3-b), so the cap cuts many more cases than on Video_Games. The count is made after the conversion, with no prediction involved (8.3-i, step 1). The cap is confirmed with that count in hand.
+
+**8.9-c SASRec's loss at 763.6K items.**
+
+- **(a) Full softmax over the items with a training row, as on Video_Games (recommended).** It is the same objective as the Video_Games rung, and the one that puts SASRec ahead in the comparisons of 8.5 (arXiv 2611.40864, and 2508.14910 Table 2). The logits and their gradient fit on an 80 GB H100. If memory or time requires, the loss is computed over chunks of the catalogue, with the same result.
+- (b) Sampled softmax with a logQ correction, as in M1's two-tower. Cheaper per step, but a different objective from the Video_Games rung. arXiv 2508.14910 trains SASRec++ with a sampled loss on its large datasets.
+- (c) Binary cross-entropy with one negative, RecBole's other loss. Rejected: it is the weakest in the comparisons above (5.48% against 8.70% on Amazon 2014 Beauty, arXiv 2508.14910 Table 2).
+
+**8.9-d Evaluating 3.3M validation and 3.6M test rows.**
+
+- **(a) Select on the fixed tenth, report on all cases (recommended).** During training, every rung is evaluated on the fixed tenth of the validation cases of 8.3-j, and its best pass or step is chosen there. The kept model is then scored once on all validation cases. Those are the reported validation numbers, the numbers the final configuration is chosen on, and the cases of the error analysis. The test period is scored on all its cases, on a GPU, once per final configuration, every seed together.
+- (b) The same, but with validation reported on the tenth. This saves one full scoring per run, about 55 minutes for the decoder. But 8.3-j says numbers from the tenth are never reported.
+- (c) Scoring the test period on a sample. Rejected: it changes the cases of 8.3-b.
+
+**8.9-e What is tuned again.**
+
+- **(a) Video_Games' frozen configurations, choosing again only what the scale forces (recommended).** These are chosen on the tenth, with seed 0, before the final runs with 3 seeds:
+  - the decoder's training length, from one run's validation curve, with a cap of about 2 hours a run, against the 13 hours of 79 passes;
+  - the tokenizer: 144 codes a level and a collision position of 144 codes are kept if the validation catalogue's largest collision group fits (8.8-i). Otherwise the codebook becomes 256, SpecGR's size for its larger categories, and the collision position grows to fit. This is counted before any training;
+  - the content two-tower's 32,768 uniform negatives, which covered every item with a training row on Video_Games, are kept. On Home_and_Kitchen they are a sample of about 5% of those items;
+  - SASRec keeps its frozen configuration.
+- (b) As (a), and in addition one stage per rung, with seed 0 on the tenth, over the settings that moved validation most on Video_Games: SASRec's weight decay, the content two-tower's batch size and temperature, and the decoder's width. That is about 6 to 9 more runs.
+- (c) The whole tuning of Video_Games again. Several times the checkpoint's limit.
+
+The order: the data on Modal, with its counts; the history cap and the tokenizer's sizes confirmed; a timing run of each neural rung on the tenth; the checkpoint's limit confirmed again with the owner, together with Modal's current ceiling (CLAUDE.md); then the runs.
