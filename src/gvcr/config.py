@@ -21,7 +21,12 @@ SMOKE_OVERLAY = {  # merged in this order on top of the configuration
     ],
 }
 # Override paths that may be absent from the configuration file.
-OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower"), ("two_tower", "reject_session_targets")}
+OPTIONAL_KEYS = {
+    ("eval", "setting"),
+    ("gbdt", "n_tower"),
+    ("two_tower", "reject_session_targets"),
+    ("content", "logq"),  # absent: the correction per sampler (gvcr.m2.content)
+}
 # Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
 # capitalised True or False would arrive as a string). False is removed once the configuration is
 # merged, so a switched-off configuration has one hash whether the switch is written or not.

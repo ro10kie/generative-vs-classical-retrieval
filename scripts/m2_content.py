@@ -5,6 +5,7 @@ and error analysis.
                                               [--seeds 0 1 2] [--gpu H100] [--smoke]
     uv run python scripts/m2_content.py slices --seed 0 --checkpoints DIR [--set KEY=VALUE]
                                                [--smoke]
+    uv run python scripts/m2_content.py slices --seed 0 --modal [--set KEY=VALUE]
     uv run python scripts/m2_content.py test --checkpoints DIR --allow-heldout   # last step, once
                                              --expect final=HASH
 
@@ -16,7 +17,8 @@ otherwise; --variants '[{"dim": 64}, ...]' runs a list given here. Each variant 
 --set overrides; all run in parallel.
 slices: the error analysis of a trained seed on validation (8.3-e), on the local CPU, from a local
 checkpoint (copy it from the volume with
-`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`); with --modal, on a Modal GPU
+from the checkpoint on the volume.
 test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU;
 --expect names its validation hash, and anything else is refused before any evaluation.
 Same as notebooks/m2_05_content_two_tower.ipynb.
@@ -57,8 +59,8 @@ if args.mode == "test":
         cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
     )
     print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
-elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
-    print(slices_remote(args.config, "content", args.seed))
+elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
+    print(slices_remote(args.config, "content", args.seed, variant=fixed))
 elif args.mode == "slices":
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None

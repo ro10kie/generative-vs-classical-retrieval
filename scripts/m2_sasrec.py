@@ -56,8 +56,8 @@ if args.mode == "valid":
     variants = [fixed | v for v in listed] if listed else [fixed]
     seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
     run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
-elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
-    print(slices_remote(args.config, args.section, args.seed))
+elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
+    print(slices_remote(args.config, args.section, args.seed, variant=parse_overrides(args.set)))
 elif args.mode == "slices":
     fixed = parse_overrides(args.set)
     cfg = load_config(

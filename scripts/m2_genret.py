@@ -73,8 +73,8 @@ if args.mode == "test":
 elif args.mode == "codes" and args.modal:
     for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
         print(json.dumps(out, indent=1))
-elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
-    print(slices_remote(args.config, args.section, args.seed))
+elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
+    print(slices_remote(args.config, args.section, args.seed, variant=fixed))
 elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None

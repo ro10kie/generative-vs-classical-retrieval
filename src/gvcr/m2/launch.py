@@ -270,16 +270,19 @@ def baseline_grid_remote(config: str, rung: str, stage: str | None = None, smoke
     return pl.DataFrame(rows).sort(base["eval"]["select"], descending=True)
 
 
-def slices_remote(config: str, section: str, seed: int, smoke: bool = False) -> Path:
+def slices_remote(
+    config: str, section: str, seed: int, smoke: bool = False, variant: dict | None = None
+) -> Path:
     """The error analysis of one trained seed on all validation cases on a Modal GPU
     (gvcr.m2.modal_app.slices_valid), for a category whose data and checkpoints are on the
-    volume; the record is written here, to <results_dir>/slices/. `smoke`: on the stand-in, on
-    this machine."""
+    volume; the record is written here, to <results_dir>/slices/. `variant`: overrides of the
+    section, for a seed trained with them. `smoke`: on the stand-in, on this machine."""
     from gvcr.m2.runs import content_slices, family, genret_slices, sasrec_slices
     from gvcr.provenance import write_result
 
+    changed = {section: variant} if variant else {}
     if smoke:
-        cfg = load_config(config, smoke=True)
+        cfg = load_config(config, smoke=True, overrides=changed or None)
         fn = {"sasrec": sasrec_slices, "genret": genret_slices, "content": content_slices}
         ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
         record = fn[family(section)](cfg, section, seed, ck, "cpu")
@@ -287,10 +290,10 @@ def slices_remote(config: str, section: str, seed: int, smoke: bool = False) -> 
         return Path(cfg["paths"]["results_dir"]) / "slices" / name
     from gvcr.m2.modal_app import app, slices_valid
 
-    cfg = load_config(config)
+    cfg = load_config(config, overrides=changed or None)
     state = clean_state()
     with app.run(detach=True):
-        record = slices_valid.remote(config, {"_git": state}, section, seed)
+        record = slices_valid.remote(config, {"_git": state, **changed}, section, seed)
     name = f"{family(section)}-{record['config_hash']}-seed{seed}.json"
     return write_result(Path(cfg["paths"]["results_dir"]) / "slices" / name, record)
 
