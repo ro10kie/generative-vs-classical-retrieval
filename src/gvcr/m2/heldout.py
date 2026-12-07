@@ -128,21 +128,17 @@ def _mean_and_spread(per_seed: dict[str, dict]) -> dict:
     return out
 
 
-def evaluate_test(
+def begin_test(
     cfg: dict,
     rung: str,
     role: str,
     config: dict,
-    score_fns: dict[str, ScoreFn],
     allow_heldout: bool = False,
-    device: str = "cpu",
     extra: dict | None = None,
-    chunk: int | None = None,
-) -> dict:
-    """Evaluate one configuration of a rung on the test period, every seed together (`score_fns`
-    maps a seed, or "-" for a rung without seeds, to its scoring function). `extra` goes into the
-    result and the log entry as it is (for example the checkpoints a rung was scored from).
-    `chunk`: cases scored at once, if not [eval] case_chunk (it changes memory, not numbers)."""
+) -> str:
+    """The guards of one test evaluation, before any test-period row is read: the flag, `extra`
+    keys that would overwrite the record, a clean commit, and the protocol and the log
+    (`check_allowed`). Returns the configuration's key in the log."""
     if not allow_heldout:
         raise HeldoutAccessError(
             "the test period is evaluated only with allow_heldout=True, for a configuration "
@@ -158,12 +154,21 @@ def evaluate_test(
         raise HeldoutAccessError("commit the code and configuration before a test evaluation")
     key = config_hash(rung, config)
     check_allowed(cfg, rung, role, key)
-    ev = cfg["eval"]
-    ks, cap = [int(k) for k in ev["ks"]], int(ev["history_cap"])
-    chunk = int(chunk or ev["case_chunk"])
-    ds = load_dataset(cfg, allow_heldout=True)
-    cs = cases(ds, "test", cap)
-    per_seed = {str(s): evaluate(fn, ds, cs, ks, chunk, device) for s, fn in score_fns.items()}
+    return key
+
+
+def record_test(
+    cfg: dict,
+    rung: str,
+    role: str,
+    config: dict,
+    key: str,
+    per_seed: dict[str, dict],
+    hardware: dict,
+    extra: dict | None = None,
+) -> dict:
+    """Write one test evaluation's result file and append it to the log, from its metrics per
+    seed (after `begin_test` and the scoring)."""
     when = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S")
     category = cfg["data"]["category"]
     evaluation_id = f"{category}-{rung}-{role}-{key}-{when}"
@@ -176,7 +181,7 @@ def evaluate_test(
         "config_hash": key,
         "config": config,
         "dataset": {"repo": REPO, "revision": REVISION},
-        "hardware": {"device": device, "machine": platform.machine() + " " + platform.system()},
+        "hardware": hardware,
         "seeds": list(per_seed),
         "metrics": _mean_and_spread(per_seed),
         "metrics_per_seed": per_seed,
@@ -202,6 +207,39 @@ def evaluate_test(
     _append(cfg, entry)
     print(f"logged to {log_path(cfg)}; add to WORKLOG.md: {json.dumps(entry, default=str)}")
     return result
+
+
+def evaluate_test(
+    cfg: dict,
+    rung: str,
+    role: str,
+    config: dict,
+    score_fns: dict[str, ScoreFn],
+    allow_heldout: bool = False,
+    device: str = "cpu",
+    extra: dict | None = None,
+    chunk: int | None = None,
+) -> dict:
+    """Evaluate one configuration of a rung on the test period, every seed together (`score_fns`
+    maps a seed, or "-" for a rung without seeds, to its scoring function). `extra` goes into the
+    result and the log entry as it is (for example the checkpoints a rung was scored from).
+    `chunk`: cases scored at once, if not [eval] case_chunk (it changes memory, not numbers)."""
+    key = begin_test(cfg, rung, role, config, allow_heldout, extra)
+    ev = cfg["eval"]
+    ks, cap = [int(k) for k in ev["ks"]], int(ev["history_cap"])
+    chunk = int(chunk or ev["case_chunk"])
+    ds = load_dataset(cfg, allow_heldout=True)
+    cs = cases(ds, "test", cap)
+    per_seed = {str(s): evaluate(fn, ds, cs, ks, chunk, device) for s, fn in score_fns.items()}
+    hardware = {"device": device, "machine": platform.machine() + " " + platform.system()}
+    return record_test(cfg, rung, role, config, key, per_seed, hardware, extra)
+
+
+def log_test_launch(cfg: dict, plan: dict) -> None:
+    """Record that a test step scored elsewhere (on Modal) is about to read the test period, before
+    it does: if its scores never come back to be recorded, the log still shows the read."""
+    entry = {"kind": "test_launch", "category": cfg["data"]["category"], "plan": plan}
+    _append(cfg, {**entry, **provenance(cfg, seed=None)})
 
 
 def log_count_read(cfg: dict, what: str) -> None:

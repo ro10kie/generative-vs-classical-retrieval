@@ -151,6 +151,33 @@ def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
     return fn[family(section)](cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda")
 
 
+@app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
+def test_scores(config: str, overrides: dict, sections: list[str], digests: dict) -> dict:
+    """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a
+    caller that has run every guard and records and logs the results (gvcr.m2.launch.test_remote).
+    The scores are also kept on the volume (<volume>/m2/results/test_scores/), so that they are
+    not lost if the caller has stopped."""
+    import datetime as dt
+    import json
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import score_final_tests
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    out = score_final_tests(cfg, sections, digests, Path(REMOTE_M2) / "checkpoints", "cuda")
+    when = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S")
+    keep = (
+        Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{cfg['data']['category']}-{when}.json"
+    )
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    keep.write_text(json.dumps(out, default=str))
+    volume.commit()
+    return out
+
+
 @app.function(gpu="H100", cpu=4.0, memory=32768, timeout=6 * 3600, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every

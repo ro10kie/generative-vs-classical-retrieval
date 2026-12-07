@@ -246,3 +246,53 @@ def slices_remote(config: str, section: str, seed: int) -> Path:
         record = slices_valid.remote(config, {"_git": state}, section, seed)
     name = f"{family(section)}-{record['config_hash']}-seed{seed}.json"
     return write_result(Path(cfg["paths"]["results_dir"]) / "slices" / name, record)
+
+
+def test_remote(config: str, expect: dict | None, allow_heldout: bool = False) -> list[dict]:
+    """The final test step of a category whose data and checkpoints are on the volume
+    (Home_and_Kitchen, docs/design.md 8.3-i and 8.9-a): every rung's frozen configuration, all
+    its seeds, on the test period, once. Every guard runs here first, before the test period is
+    read: the flag; a clean commit; `expect`, each section's validation hash
+    (gvcr.m2.runs.final_test_plan); the protocol and the log for each rung; each listed seed's
+    validation record. The launch is logged, the scores are computed on a Modal GPU
+    (gvcr.m2.modal_app.test_scores, which also checks each checkpoint against its record), and
+    each rung's result is written and logged here."""
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import begin_test, log_test_launch, record_test
+    from gvcr.m2.modal_app import app, test_scores
+    from gvcr.m2.runs import (
+        TEST_RUNG,
+        UNTRAINED,
+        _require_expected,
+        final_test_plan,
+        rung_config,
+        validated_digests,
+    )
+
+    if not allow_heldout:
+        raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    cfg = load_config(config)
+    state = clean_state()
+    cfg["_git"] = state  # the commit it ran at, whatever changes while it runs
+    plan = final_test_plan(cfg)
+    _require_expected(plan, expect)
+    configs = {s: rung_config(cfg, s)[1] for s in plan}
+    extra = {"valid_config_hash": "", "checkpoints": {}}  # the keys each record will carry
+    keys = {s: begin_test(cfg, TEST_RUNG[s], "final", configs[s], True, extra) for s in plan}
+    digests: dict[str, str] = {}
+    for section in plan:
+        if section not in UNTRAINED:
+            digests |= validated_digests(cfg, section)
+    log_test_launch(cfg, plan)
+    with app.run(detach=True):
+        out = test_scores.remote(config, {"_git": state}, list(plan), digests)
+    results = []
+    for section in plan:
+        scored = out["sections"][section]
+        extra = {"valid_config_hash": plan[section], "checkpoints": scored["checkpoints"]}
+        rung, config, key = TEST_RUNG[section], configs[section], keys[section]
+        per_seed = scored["per_seed"]
+        results.append(
+            record_test(cfg, rung, "final", config, key, per_seed, out["hardware"], extra)
+        )
+    return results

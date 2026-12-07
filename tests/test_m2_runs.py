@@ -337,3 +337,91 @@ def test_a_run_selecting_on_the_tenth_reports_all_validation_cases(
     # without the setting, a run selects and reports on all cases, as before
     plain = train(cfg, section, 0, "cpu", tmp_path / "plain")
     assert "selection" not in plain and plain["metrics"]["all"]["cases"] == len(valid)
+
+
+SASREC = {"hidden": 8, "inner": 16, "layers": 2, "heads": 2, "dropout_hidden": 0.3, "dropout_attn": 0.3,
+          "layer_norm_eps": 1e-12, "init_std": 0.02, "lr": 0.01, "weight_decay": 0.0,
+          "batch_size": 8, "max_epochs": 2, "patience": 5, "seeds": [0]}  # fmt: skip
+
+
+def _every_rung(cfg, ck):
+    """The fixture's configuration with all five rungs, the three trained ones trained and their
+    validation records written."""
+    from gvcr.m2.runs import train_sasrec_valid
+
+    covisit = {"window": 2, "distance_decay": 1.0, "recency_decay": 0.5, "top_k": 5}
+    cfg = {**cfg, "popularity": {"days": 0}, "covisit": covisit, "sasrec": SASREC,
+           "genret": GENRET}  # fmt: skip
+    for section, train in (("sasrec", train_sasrec_valid), ("content", train_content_valid),
+                           ("genret", train_genret_valid)):  # fmt: skip
+        write_sasrec_valid(cfg, section, 0, train(cfg, section, 0, "cpu", ck))
+    return cfg
+
+
+def test_the_final_test_step_checks_here_scores_there_and_logs_each_rung(
+    cfg, tmp_path, monkeypatch
+):
+    import contextlib
+    import shutil
+
+    from gvcr.m2 import launch, modal_app, runs
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    calls = []
+
+    class Scores:  # the Modal function, run here on the CPU
+        def remote(self, config, overrides, sections, digests):
+            calls.append(sections)
+            return runs.score_final_tests(every, sections, digests, ck, "cpu")
+
+    class App:
+        def run(self, **_):
+            return contextlib.nullcontext()
+
+    monkeypatch.setattr(modal_app, "test_scores", Scores())
+    monkeypatch.setattr(modal_app, "app", App())
+    monkeypatch.setattr(launch, "load_config", lambda config, **_: every)
+    monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "abc1234", "dirty": False})
+    with pytest.raises(ValueError, match="name the configurations"):
+        launch.test_remote("x", None, allow_heldout=True)
+    with pytest.raises(ValueError, match="expected"):
+        launch.test_remote("x", {**plan, "genret": "0" * 10}, allow_heldout=True)
+    assert read_log(every) == [] and calls == []  # refused before any launch
+    results = launch.test_remote("x", plan, allow_heldout=True)
+    assert [e["kind"] for e in read_log(every)] == ["test_launch"] + ["test_evaluation"] * 5
+    rungs = ["popularity", "covisit", "sasrec", "two_tower", "generative"]
+    assert [r["rung"] for r in results] == rungs
+    assert all(r["valid_config_hash"] == plan[s] for r, s in zip(results, plan, strict=True))
+    with pytest.raises(HeldoutAccessError):  # each configuration once: refused before a launch
+        launch.test_remote("x", plan, allow_heldout=True)
+    assert len(calls) == 1 and len(read_log(every)) == 6
+    # the scores are those of the local test step on the same checkpoint
+    other = {**every, "paths": {**every["paths"], "results_dir": str(tmp_path / "other")}}
+    shutil.copytree(tmp_path / "results" / "valid", tmp_path / "other" / "valid")
+    key = runs.rung_config(other, "content")[0]
+    local = runs.run_content_test(other, ck, allow_heldout=True, expect={"final": key})
+    assert local["metrics_per_seed"] == results[3]["metrics_per_seed"]
+
+
+def test_the_final_scoring_refuses_another_checkpoint_before_reading_the_test_period(
+    cfg, tmp_path, monkeypatch
+):
+    from gvcr.m2 import runs
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    digests = {
+        **runs.validated_digests(every, "content"),
+        **runs.validated_digests(every, "genret"),
+    }
+    reads = []
+    real = runs.load_dataset
+    monkeypatch.setattr(runs, "load_dataset", lambda c, **kw: reads.append(kw) or real(c, **kw))
+    wrong = {k: "0" * 16 for k in digests}
+    with pytest.raises(RuntimeError, match="not the checkpoint"):
+        runs.score_final_tests(every, ["content", "genret"], wrong, ck, "cpu")
+    assert not any(kw.get("allow_heldout") for kw in reads)

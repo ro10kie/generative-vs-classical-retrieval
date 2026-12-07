@@ -865,3 +865,95 @@ def run_content_test(
         used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
     extra = {"checkpoints": used, "valid_config_hash": valid_key}
     return evaluate_test(cfg, "two_tower", "final", config, fns, True, device, extra)
+
+
+# The final test step of a category with no published number (Home_and_Kitchen, 8.3-i kind 2,
+# 8.9-a): every rung's frozen configuration, its key on the ladder, scored on a Modal GPU.
+FINAL_SECTIONS = ("popularity", "covisit", "sasrec", "content", "genret")
+TEST_RUNG = {"popularity": "popularity", "covisit": "covisit", "sasrec": "sasrec",
+             "content": "two_tower", "genret": "generative"}  # fmt: skip
+UNTRAINED = ("popularity", "covisit")
+
+
+def final_test_plan(cfg: dict) -> dict[str, str]:
+    """What the final test step evaluates: each rung's frozen configuration, by section, with
+    its validation hash. There is no reference-size evaluation on a category without a
+    published number (8.3-i)."""
+    return {s: rung_config(cfg, s)[0] for s in FINAL_SECTIONS}
+
+
+def validated_digests(cfg: dict, section: str) -> dict[str, str]:
+    """Each listed seed's checkpoint name and the digest its validation record gives it; refused
+    when a seed was validated and is not listed, or a listed seed has no record (8.3-i: every
+    seed together)."""
+    key, folder = rung_config(cfg, section)[0], Path(cfg["paths"]["results_dir"]) / "valid"
+    stem = f"{family(section)}-{key}-seed"
+    validated = {int(p.stem[len(stem) :]) for p in folder.glob(f"{stem}*.json")}
+    listed = [int(s) for s in cfg[section]["seeds"]]
+    unlisted = sorted(validated - set(listed))
+    if unlisted:
+        raise RuntimeError(f"seeds {unlisted} of {key} were validated but are not listed")
+    out = {}
+    for seed in listed:
+        record = folder / f"{stem}{seed}.json"
+        if not record.exists():
+            raise FileNotFoundError(f"no validation record {record}")
+        out[checkpoint_name(cfg, section, seed)] = json.loads(record.read_text())[
+            "checkpoint_sha256_16"
+        ]
+    return out
+
+
+def score_final_tests(
+    cfg: dict, sections: list[str], digests: dict[str, str], checkpoint_dir: Path, device: str
+) -> dict:
+    """The scoring part of the final test step, with no guard and no log: the caller
+    (gvcr.m2.launch.test_remote) checks before and records after. Every checkpoint is checked
+    first, before any test-period row is read: its training finished, and it is the file its
+    validation record describes (`digests`). Each section is then scored on every test case,
+    every seed, with the matrix-product precision it trained with."""
+    for section in sections:
+        if section in UNTRAINED:
+            continue
+        done = _decoder_finished if family(section) == "genret" else _towers_finished
+        for seed in [int(s) for s in cfg[section]["seeds"]]:
+            name = checkpoint_name(cfg, section, seed)
+            path = Path(checkpoint_dir) / name
+            if not path.exists():
+                raise FileNotFoundError(f"checkpoint missing: {name}")
+            state = torch.load(path, map_location="cpu", weights_only=False)["state"]
+            if not done(state, cfg[section]):
+                raise RuntimeError(f"{name}: training did not finish")
+            if file_digest(path) != digests.get(name):
+                raise RuntimeError(f"{name} is not the checkpoint its validation record describes")
+    ev = cfg["eval"]
+    cap, ks = int(ev["history_cap"]), [int(k) for k in ev["ks"]]
+    tr = training(load_dataset(cfg), cap)
+    ds = load_dataset(cfg, allow_heldout=True)
+    cs = cases(ds, "test", cap)
+    out = {}
+    for section in sections:
+        c = cfg[section]
+        torch.set_float32_matmul_precision(str(c.get("matmul_precision", "highest")))
+        fns, used, chunk = {}, {}, int(ev["case_chunk"])
+        if section in UNTRAINED:
+            fns["-"] = _scorer(cfg, section, tr, device)
+        if section == "content":
+            vectors = load_embeddings(cfg)
+            text = torch.from_numpy(vectors.astype(np.float32)).to(device)
+        for seed in [] if section in UNTRAINED else [int(s) for s in c["seeds"]]:
+            path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
+            used[str(seed)] = {"file": path.name, "sha256_16": file_digest(path)}
+            if section == "sasrec":
+                model, vocab = sasrec.load_best(c, ev, tr, path, device)
+                fns[str(seed)] = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
+            elif section == "content":
+                fns[str(seed)] = content.scorer(content.load_best(c, path, device, vectors), text,
+                                                device)  # fmt: skip
+            else:
+                fns[str(seed)], beyond = genret_test_scorer(path, int(c["beams"]), device)
+                used[str(seed)]["items_beyond_the_model"] = beyond
+                chunk = int(c["eval_chunk"])
+        per_seed = {s: evaluate(fn, ds, cs, ks, chunk, device) for s, fn in fns.items()}
+        out[section] = {"per_seed": per_seed, "checkpoints": used}
+    return {"sections": out, "hardware": hardware(device)}
