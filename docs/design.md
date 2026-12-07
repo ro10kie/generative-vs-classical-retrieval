@@ -836,6 +836,8 @@ Frozen (2026-12-07): the generative retriever at width 128 and depth 4 with batc
 
 ### 8.9 Checkpoint 3: Home_and_Kitchen (laid out 2026-12-07, before any of its data is read)
 
+*Status: decided 2026-12-07, every recommendation, with 8.9-a decided as revised there. The history cap (8.9-b) is confirmed once its count is made.*
+
 What carries over unchanged: the protocol of 8.3, the ladder of 8.4 with Video_Games' frozen configurations as the starting point, and 3 seeds for every neural rung. Home_and_Kitchen has no published number, so it has no floor and no reference-size runs: each rung's final configuration is evaluated on the test period once (8.3-i).
 
 Its scale against Video_Games (8.2): 30 times the items (763.6K), 29 times the training rows (21.4M), and about 90 times the validation and test rows (3.3M and 3.6M). What that costs, scaled from Video_Games' runs. Every figure here is a guess until a timing run on Home_and_Kitchen replaces it:
@@ -848,10 +850,12 @@ Its scale against Video_Games (8.2): 30 times the items (763.6K), 29 times the t
 
 If the timing run shows that the recommendations below do not fit the checkpoint's limit, the fallback category of 8.2, Electronics (368.2K items), is the alternative.
 
-**8.9-a Where the data and the runs live.** The laptop has 26 GiB of free disk. Home_and_Kitchen's files take 16.5 GB (4.7 GB of split files, 11.8 GB of metadata). Its converted tables, its item text and 763.6K text vectors (2.3 GB in float32) come on top.
+**8.9-a Where the data and the runs live.** When this was laid out, the laptop had 26 GiB of free disk; after a cleanup it has 61 GiB. Home_and_Kitchen's files take 16.5 GB (4.7 GB of split files, 11.8 GB of metadata). Its converted tables, its item text and 763.6K text vectors (2.3 GB in float32) come on top.
 
 - **(a) On Modal (recommended).** A CPU container downloads the pinned files into the volume, converts them, runs the checks of 8.3-a and writes the item text. A GPU container encodes the text. Training and every evaluation run on GPUs, the test period's included. Result files and the held-out log are written here, as for M1's test-week evaluation (4.5). The laptop holds results only. Cost: CPU containers for the conversion and a short GPU job for the encoding.
 - (b) On the laptop, deleting the raw files after conversion. The peak is about 20 GB, which leaves about 6 GB of free disk. The encoding takes about 6 hours, and test-period decoding two to three hours per seed and configuration.
+
+Decided (2026-12-07): as Video_Games and M1 were run. The files are downloaded, converted, checked and counted on the laptop, which now has room for them. The text is encoded on the laptop CPU, the same path as Video_Games' vectors, in about 6 hours in the background. The tables and vectors are then uploaded to the volume. Training, and the evaluations during training, run on Modal GPUs. The test period is evaluated on a Modal GPU, as M1's test week was (4.5), since the laptop CPU would take two to three hours per seed and configuration. Result files and the held-out log are written here. A step that does not fit the laptop's 16 GB of memory runs in a Modal CPU container, as M1's click sequences and GBDT features did. Option (a) as written above, everything on Modal, is not taken: Video_Games' data path stays the one used.
 
 **8.9-b The history cap (8.3-b, left open).**
 
