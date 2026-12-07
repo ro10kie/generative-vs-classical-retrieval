@@ -19,6 +19,14 @@ false` drops them and is plain cross-entropy over the items with a training row 
 The logQ correction uses each item's add-one share of the training targets among the items with a
 training row only (8.8-i), so that it does not depend on which items appear in later periods.
 
+Variants of the correction (`logq`, 8.10; absent: the objective above, "per_sampler", where the
+in-batch candidates are corrected by the in-batch sampler alone and the uniform ones by the
+uniform sampler alone). "mixture": every candidate is corrected by its expected count in the
+whole candidate list, its chance of being one of the batch's distinct targets plus its expected
+count among the uniform draws, and the positive itself is not corrected (mixed negative sampling,
+Yang et al. 2020, equation 5). "none": no correction. `n_uniform = 0` leaves the in-batch
+candidates alone.
+
 Training follows gvcr.m2.sasrec: Adam, an evaluation on the validation cases after every pass,
 the pass with the best validation NDCG@10 kept, a stop after `patience` passes without a better
 one, a checkpoint after every pass that records which training code trained which passes and the
@@ -42,6 +50,7 @@ from gvcr.m2.harness import Cases, Dataset, Training, evaluate
 from gvcr.provenance import code_digest, file_digest
 
 TRAINING_CODE = ("m2/content", "m2/harness")
+LOGQ_MODES = ("per_sampler", "mixture", "none")
 
 
 class ContentTwoTower(nn.Module):
@@ -107,7 +116,9 @@ def loss(
     item indices (padding: 0, masked by `lengths`); positives, users [P]; trained_items: the items
     with a training row, ascending; log_p [n_items]: log of each item's share of the training
     targets. With c["in_batch"] false, the full softmax alone: every item with a training row
-    once, the target among them, no in-batch candidates, no logQ and no own-user rule."""
+    once, the target among them, no in-batch candidates, no logQ and no own-user rule. c["logq"]
+    (absent: "per_sampler") chooses how the candidates are corrected, and c["n_uniform"] = 0
+    leaves the in-batch candidates alone (the module's docstring)."""
     temp = float(c["temperature"])
     hist_vec = model.item_vectors(text[history])  # [P, cap, dim]
     q = model.queries(hist_vec, lengths)
@@ -118,19 +129,45 @@ def loss(
                              f"the {len(trained_items)} items with a training row")  # fmt: skip
         logits = q @ model.item_vectors(text[trained_items]).T / temp
         return F.cross_entropy(logits, torch.searchsorted(trained_items, positives))
+    mode = c.get("logq", "per_sampler")
+    if mode not in LOGQ_MODES:
+        raise ValueError(f"logq must be one of {LOGQ_MODES}")
+    n_pos, n_trained = len(positives), len(trained_items)
     candidates, target = torch.unique(positives, return_inverse=True)
-    logits = q @ model.item_vectors(text[candidates]).T / temp
-    logits = logits - (math.log(len(positives)) + log_p[candidates])[None, :]
-    logits = logits.masked_fill(own_user_only(users, target, len(candidates)), float("-inf"))
-    if n_uniform >= len(trained_items):
-        uniform, correction = trained_items, 0.0  # every item with a training row, once
+    raw = q @ model.item_vectors(text[candidates]).T / temp
+    # The uniform candidates, and how often one item is expected among them.
+    if n_uniform >= n_trained:
+        uniform, u_count = trained_items, 1.0  # every item with a training row, once
+    elif n_uniform > 0:
+        pick = torch.randint(n_trained, (n_uniform,), generator=generator, device="cpu")
+        uniform, u_count = trained_items[pick.to(trained_items.device)], n_uniform / n_trained
     else:
-        pick = torch.randint(len(trained_items), (n_uniform,), generator=generator, device="cpu")
-        uniform = trained_items[pick.to(trained_items.device)]
-        correction = math.log(n_uniform / len(trained_items))
-    u_logits = q @ model.item_vectors(text[uniform]).T / temp - correction
-    u_logits = u_logits.masked_fill(uniform[None, :] == positives[:, None], float("-inf"))
-    return F.cross_entropy(torch.cat([logits, u_logits], dim=1), target)
+        uniform, u_count = None, 0.0  # the in-batch candidates alone
+    if mode == "mixture":
+        # An item's expected count in the whole candidate list: its chance of being one of the
+        # batch's distinct targets, 1 - (1 - p)^P, plus its expected count among the uniform draws.
+        in_batch = -torch.expm1(n_pos * torch.log1p(-log_p.double().exp()))
+        log_count = torch.log(in_batch + u_count).to(raw.dtype)
+    if mode == "per_sampler":
+        logits = raw - (math.log(n_pos) + log_p[candidates])[None, :]
+    elif mode == "mixture":
+        logits = raw - log_count[candidates][None, :]
+        rows = torch.arange(n_pos, device=raw.device)
+        logits[rows, target] = raw[rows, target]  # the positive itself is not corrected
+    else:
+        logits = raw
+    logits = logits.masked_fill(own_user_only(users, target, len(candidates)), float("-inf"))
+    parts = [logits]
+    if uniform is not None:
+        u_raw = q @ model.item_vectors(text[uniform]).T / temp
+        if mode == "per_sampler":
+            u_logits = u_raw - math.log(u_count)
+        elif mode == "mixture":
+            u_logits = u_raw - log_count[uniform][None, :]
+        else:
+            u_logits = u_raw
+        parts.append(u_logits.masked_fill(uniform[None, :] == positives[:, None], float("-inf")))
+    return F.cross_entropy(torch.cat(parts, dim=1), target)
 
 
 def scorer(model: ContentTwoTower, text: torch.Tensor, device: str) -> Callable:

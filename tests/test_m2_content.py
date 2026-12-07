@@ -1,5 +1,7 @@
 """The content two-tower (docs/design.md, 8.8-f)."""
 
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -78,6 +80,109 @@ def test_without_in_batch_candidates_the_loss_is_cross_entropy_over_trained_item
     with pytest.raises(ValueError, match="full softmax"):  # a sampled softmax has no such variant
         content.loss(model, t, hist, n, pos, users, trained, torch.zeros(tr.n_items),
                      dict(C, in_batch=False, n_uniform=3))  # fmt: skip
+
+
+@pytest.fixture
+def batch():
+    """A random batch on a tiny model in double precision: 12 examples of 6 users over 40 items, 5
+    of them without a training row, two examples with the same target."""
+    torch.manual_seed(0)
+    rng = np.random.default_rng(0)
+    n_items, n_examples, cap = 40, 12, 3
+    model = content.ContentTwoTower(6, dict(C, temperature=0.5)).double()
+    text = torch.from_numpy(rng.standard_normal((n_items, 6)))
+    counts = rng.integers(1, 30, n_items).astype(np.float64)
+    counts[:5] = 0
+    trained = torch.from_numpy(np.flatnonzero(counts > 0))
+    positives = trained[torch.from_numpy(rng.integers(0, len(trained), n_examples))]
+    positives[1] = positives[0]
+    users = torch.from_numpy(rng.integers(0, 6, n_examples))
+    history = torch.from_numpy(rng.integers(0, n_items, (n_examples, cap)))
+    lengths = torch.from_numpy(rng.integers(1, cap + 1, n_examples))
+    log_p = torch.from_numpy(content.log_shares(counts))
+    return model, text, history, lengths, positives, users, trained, log_p
+
+
+def by_hand(args, temperature, mode, n_uniform, seed):
+    """The sampled softmax one candidate at a time: each example's own target, the batch's other
+    distinct targets unless they came from the example's own user alone, and the uniform draws
+    other than the target, each with the correction of `mode`."""
+    model, text, history, lengths, positives, users, trained, log_p = args
+    with torch.no_grad():
+        queries = model.queries(model.item_vectors(text[history]), lengths)
+        items = model.item_vectors(text)
+    share, n_examples, n_trained = log_p.exp(), len(positives), len(trained)
+    if n_uniform >= n_trained:
+        draws, u_count = trained.tolist(), 1.0
+    elif n_uniform > 0:
+        pick = torch.randint(n_trained, (n_uniform,), generator=torch.Generator().manual_seed(seed))
+        draws, u_count = trained[pick].tolist(), n_uniform / n_trained
+    else:
+        draws, u_count = [], 0.0
+
+    def expected_count(j):  # in the whole candidate list
+        return 1 - (1 - float(share[j])) ** n_examples + u_count
+
+    total = 0.0
+    for i in range(n_examples):
+        t = int(positives[i])
+
+        def score(j, i=i):
+            return float(queries[i] @ items[j]) / temperature
+
+        own = score(t)
+        if mode == "per_sampler":
+            own -= math.log(n_examples * float(share[t]))
+        terms = [own]
+        for j in sorted(set(positives.tolist()) - {t}):
+            owners = {int(users[k]) for k in range(n_examples) if int(positives[k]) == j}
+            if owners == {int(users[i])}:
+                continue
+            correction = {"per_sampler": math.log(n_examples * float(share[j])),
+                          "mixture": math.log(expected_count(j)), "none": 0.0}[mode]  # fmt: skip
+            terms.append(score(j) - correction)
+        for j in draws:
+            if j == t:
+                continue
+            correction = {"per_sampler": math.log(u_count) if u_count else 0.0,
+                          "mixture": math.log(expected_count(j)), "none": 0.0}[mode]  # fmt: skip
+            terms.append(score(j) - correction)
+        total += math.log(sum(math.exp(v) for v in terms)) - own
+    return total / n_examples
+
+
+@pytest.mark.parametrize("mode", content.LOGQ_MODES)
+@pytest.mark.parametrize("n_uniform", [0, 9, 1000])
+def test_each_correction_matches_a_candidate_by_candidate_computation(batch, mode, n_uniform):
+    c = dict(C, temperature=0.5, n_uniform=n_uniform, logq=mode)
+    got = content.loss(*batch, c, torch.Generator().manual_seed(5))
+    assert got.item() == pytest.approx(by_hand(batch, 0.5, mode, n_uniform, 5), abs=1e-9)
+
+
+def test_the_correction_per_sampler_is_the_default(batch):
+    for n_uniform in (9, 1000):
+        c = dict(C, temperature=0.5, n_uniform=n_uniform)
+        default = content.loss(*batch, c, torch.Generator().manual_seed(5))
+        named = content.loss(*batch, dict(c, logq="per_sampler"), torch.Generator().manual_seed(5))
+        assert torch.equal(default, named)
+        assert default.item() == pytest.approx(by_hand(batch, 0.5, "per_sampler", n_uniform, 5), abs=1e-9)  # fmt: skip
+
+
+def test_the_corrections_differ_and_an_unknown_one_is_refused(batch):
+    c = dict(C, temperature=0.5, n_uniform=9)
+    losses = [content.loss(*batch, dict(c, logq=mode), torch.Generator().manual_seed(5)).item()
+              for mode in content.LOGQ_MODES]  # fmt: skip
+    assert len(set(losses)) == len(content.LOGQ_MODES)
+    with pytest.raises(ValueError, match="logq must be one of"):
+        content.loss(*batch, dict(c, logq="unigram"))
+
+
+def test_without_uniform_candidates_no_draw_is_made(batch):
+    c = dict(C, temperature=0.5, n_uniform=0)
+    generator = torch.Generator().manual_seed(5)
+    before = generator.get_state()
+    content.loss(*batch, c, generator)
+    assert torch.equal(generator.get_state(), before)
 
 
 def test_training_resumes_exactly(setup):
