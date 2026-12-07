@@ -137,6 +137,18 @@ def test_the_test_table_leaves_out_voided_and_other_categories(cfg):
     assert test_ladder(home).is_empty()
 
 
+def test_the_test_table_names_a_configuration_by_its_validation_hash(cfg):
+    from gvcr.m2.report import test_ladder
+
+    _run(cfg)  # SASRec: the log's key is its validation hash too
+    extra = {"valid_config_hash": "0123456789"}
+    evaluate_test(cfg, "two_tower", "final", {"x": 2}, _flat_fns(cfg), True, extra=extra)
+    table = test_ladder(cfg)
+    configs = dict(zip(table["rung"].to_list(), table["config"].to_list(), strict=True))
+    assert configs["two_tower"] == "0123456789"
+    assert configs["sasrec"] == config_hash("sasrec", {"x": 1})
+
+
 def test_extra_cannot_overwrite_the_record(cfg):
     with pytest.raises(ValueError, match="may not set"):
         evaluate_test(cfg, "sasrec", "final", {"x": 1}, _flat_fns(cfg), True, extra={"role": "x"})

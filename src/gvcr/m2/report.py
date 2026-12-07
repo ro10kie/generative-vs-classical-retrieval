@@ -190,7 +190,9 @@ def _random_row(random_line: dict, unseen_share: float) -> dict:
 
 def test_ladder(cfg: dict) -> pl.DataFrame:
     """The configured category's standing test-period evaluations, as the held-out log lists
-    them (voided ones left out), with the random line."""
+    them (voided ones left out), with the random line. A configuration is named by its
+    validation hash, as in the validation table: the log keys the content two-tower and the
+    generative retriever by a hash computed under their rung's name (`config_hash`)."""
     from gvcr.m2.heldout import standing_evaluations
 
     rows, line = [], None
@@ -201,9 +203,8 @@ def test_ladder(cfg: dict) -> pl.DataFrame:
         r = json.loads(Path(entry["result_file"]).read_text())
         per_seed = list(r["metrics_per_seed"].values())
         label = {"reference": "reference size", "final": "final"}[r["role"]]
-        rows.append(
-            _row(r["rung"], label, r["config_hash"], per_seed, r["metrics"]["unseen_share"])
-        )
+        key = r.get("valid_config_hash", r["config_hash"])
+        rows.append(_row(r["rung"], label, key, per_seed, r["metrics"]["unseen_share"]))
         line = r["metrics"]["random_line"], r["metrics"]["unseen_share"]
     order = {"popularity": 0, "covisit": 1, "sasrec": 2, "two_tower": 3, "generative": 4}
     rows.sort(key=lambda row: (order.get(row["rung"], 9), row["configuration"] != "reference size"))
