@@ -86,3 +86,4 @@ seeds = [0]
 
 [content_tuning]
 a = [{in_batch = false}]
+b = [{temperature = 0.1}]

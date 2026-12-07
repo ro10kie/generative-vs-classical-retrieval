@@ -210,3 +210,12 @@ gpu = "H100"
 [content_tuning]                  # variants on top of [content] (8.8-f); scripts/m2_content.py
                                   # valid --stage <name> --seeds 0 1 2. Results in WORKLOG.md
 a = [{in_batch = false}]          # the full softmax alone
+b = [  # one at a time from [content] (M1's objective, better than stage a's variant), 3 seeds
+  {temperature = 0.03},
+  {temperature = 0.1},
+  {lr = 0.0003},
+  {lr = 0.003},
+  {batch_size = 1024},
+  {dim = 256, hidden = 512},
+  {dim = 64, hidden = 128},
+]
