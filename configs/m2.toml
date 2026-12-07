@@ -167,6 +167,11 @@ b = [  # stage a's best width (128) at depths 4, 2 and 6, and width 256 with mor
   {width = 128, layers = 6, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
+finalists = [  # stage b's two strongest, within .0008 of each other; run with --seeds 1 2 and
+               # chosen on the mean of three seeds, the smaller if within .0008 (8.8-h)
+  {width = 128, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+  {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+]
 
 [genret]                          # tuned on validation (8.8-d); until frozen, the reference size
 levels = 3
@@ -218,4 +223,10 @@ b = [  # one at a time from [content] (M1's objective, better than stage a's var
   {batch_size = 1024},
   {dim = 256, hidden = 512},
   {dim = 64, hidden = 128},
+]
+c = [  # stage b's best temperature (0.1) was the largest tried: beyond it, and with stage b's
+       # second best change (batches of 1,024), 3 seeds
+  {temperature = 0.15},
+  {temperature = 0.2},
+  {temperature = 0.1, batch_size = 1024},
 ]
