@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ from pathlib import Path
 REPO = "McAuley-Lab/Amazon-Reviews-2023"
 REVISION = "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
 USER_AGENT = "gvcr-download/0.1"
+ATTEMPTS = 5  # per file; a dropped connection starts the file again
 
 
 @dataclass(frozen=True)
@@ -164,17 +166,27 @@ def verify(path: Path, f: PinnedFile) -> None:
         raise ValueError(f"{f.path} is pinned without a hash")
 
 
-def fetch(f: PinnedFile, dst: Path) -> str:
+def fetch(f: PinnedFile, dst: Path, attempts: int = ATTEMPTS) -> str:
     """Download one file to `dst` through a temporary file, verify it, then move it in place.
-    A file already there is verified and kept."""
+    A file already there is verified and kept. A dropped connection starts the file again, up
+    to `attempts` times, after a wait that doubles each time."""
     if dst.exists():
         verify(dst, f)
         return f"verified, kept: {dst}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     part = dst.with_name(dst.name + ".part")
-    request = urllib.request.Request(f.url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as out:
-        shutil.copyfileobj(response, out, length=1 << 20)
+    for attempt in range(1, attempts + 1):
+        request = urllib.request.Request(f.url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as out:
+                shutil.copyfileobj(response, out, length=1 << 20)
+            break
+        except OSError as e:  # URLError and a reset connection are OSErrors
+            if attempt == attempts:
+                raise
+            wait = 5 * 2 ** (attempt - 1)
+            print(f"{f.path}: {e}; again in {wait} s ({attempt + 1} of {attempts})", flush=True)
+            time.sleep(wait)
     try:
         verify(part, f)
     except ValueError:

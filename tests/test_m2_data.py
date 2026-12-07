@@ -229,3 +229,28 @@ def test_site_counts_are_compared_at_the_precision_the_site_writes():
     assert site_matches(28_160_000, 28200.0) and site_matches(28_240_000, 28200.0)
     assert not site_matches(28_260_000, 28200.0) and not site_matches(28_140_000, 28200.0)
     assert not site_matches(10, None)
+
+
+def test_a_dropped_connection_starts_the_file_again(tmp_path, monkeypatch):
+    import io
+    import urllib.request
+
+    from gvcr.m2 import download
+
+    calls = []
+
+    def urlopen(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) < 3:
+            raise ConnectionResetError(104, "Connection reset by peer")
+        return io.BytesIO(b"abc")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    f = PinnedFile("f.csv", 3, hashlib.sha256(b"abc").hexdigest())
+    assert download.fetch(f, tmp_path / "f.csv").startswith("downloaded, verified")
+    assert len(calls) == 3 and (tmp_path / "f.csv").read_bytes() == b"abc"
+    calls.clear()
+    with pytest.raises(ConnectionResetError):
+        download.fetch(f, tmp_path / "g.csv", attempts=2)
+    assert len(calls) == 2 and not (tmp_path / "g.csv").exists()
