@@ -173,22 +173,23 @@ finalists = [  # stage b's two strongest, within .0008 of each other; run with -
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
 
-[genret]                          # tuned on validation (8.8-d); until frozen, the reference size
+[genret]                          # frozen on 2026-12-06 (8.8-h): of the two finalists, within .0008
+                                  # in mean validation NDCG@10 over three seeds, the smaller
 levels = 3
 codebook = 144
 kmeans_iter = 100
-width = 64
+width = 128
 layers = 4
 heads = 4
 head_dim = 64
 ff = 1024
 dropout = 0.1
-lr = 0.001
-warmup = 10000
+lr = 0.002                        # with batches of 1,024: stage a's probe (8.8-h)
+warmup = 2500
 weight_decay = 0.05
-batch_size = 256
-max_steps = 200000
-eval_every = 10000
+batch_size = 1024
+max_steps = 50000
+eval_every = 2500
 patience = 5
 beams = 50
 eval_chunk = 1024
@@ -197,11 +198,13 @@ seeds = [0, 1, 2]
 gpu = "H100"
 
 [content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes,
-                                  # learning rate and batch size (6.1-d; 6.2: about 5,200 positions)
+                                  # learning rate and batch size (6.1-d; 6.2: about 5,200 positions);
+                                  # frozen on 2026-12-06 at the best mean validation NDCG@10 of its
+                                  # tuning stages over three seeds (temperature 0.1; M1's: 0.05)
 dim = 128                         # tower output, cosine scores
 hidden = 256                      # the query tower's GRU
 item_hidden = 512                 # the item tower: 768 -> 512 -> dim, ReLU
-temperature = 0.05
+temperature = 0.1
 n_uniform = 32768                 # more than the items with a training row: every such item once
 in_batch = true                   # false: the full softmax alone, no in-batch candidates (8.8-f)
 lr = 0.001                        # Adam
