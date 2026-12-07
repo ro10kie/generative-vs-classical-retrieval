@@ -85,7 +85,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - On unseen cases the decoder lists the target in 4 to 9 cases of 25,002 per seed (SpecGR's TIGER: none). The content two-tower reaches .0430, against .0190 for a random list of unseen items, .0118 for UniSRec and .0765 for LIGER.
 - Over all cases the content two-tower is above the best row of SpecGR's Table 1 (SpecGR with an auxiliary drafter, .0778 and .0239); the differences listed in `docs/design.md` 8.5 apply.
 
-**Next.** The README's results tables and text for this checkpoint. Then checkpoint 3: Home_and_Kitchen, starting with a timing run.
+**Next.** Checkpoint 3: Home_and_Kitchen, starting with a timing run.
 
 ## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning)
 
