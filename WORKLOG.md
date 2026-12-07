@@ -49,13 +49,19 @@ Dated log of what was tried, what happened, what was found, what failed, technic
   - Recall@50 by the target's training rows: .0009 with none, .0046 with 1 to 4, .047 with 5 to 19, .231 with 20 or more. Against the content two-tower above, the decoder is ahead only on targets with 5 or more rows.
   - Its validation NDCG@10 is flat over the last 7,500 steps of its schedule.
 - **CPU against GPU.** Validation metrics computed again on the laptop CPU (float32) differ from the H100 runs' own evaluation (TF32) by at most 4 cases of 33,094 in Recall@50. Earlier configurations show the same.
-- **A misleading timestamp.** A record's `started_at` is the time the record is written (`gvcr.provenance.provenance`). For a run launched on Modal, that is after the run has ended, not when it started.
+
+**Failed.**
+- **Smoke run of the decoder notebook.** The notebooks' smoke run stopped at `m2_04`.
+  - The smoke overlay's codebook has 8 codes a level, which leaves collision groups of up to 393 items in the stand-in data.
+  - The overlay inherited the fixed 144 collision codes of 8.8-i. The second round of fixes introduced that fixed size, and the smoke run had not been repeated after it.
+  - The overlay now sets 1,024 (`configs/m2_smoke.toml`). All five M2 notebooks then run top to bottom.
+- **A misleading timestamp.** A record's `started_at` is the time the record is written (`gvcr.provenance.provenance`). For a run launched on Modal, that is after the run has ended, not when it started. Not changed yet.
 
 **Technical decisions** (`docs/design.md` 8.8-i).
 - The generative retriever's final configuration is width 128 at depth 4 with batches of 1,024 (`13a9051f7f`), by the rule fixed before its seeds 1 and 2 ran.
 - The content two-tower's final configuration is batches of 1,024 at temperature 0.05 (`ff8ebcd2df`).
 
-**Next.** Freeze both configurations, then evaluate the test period as the last step, every seed: the generative retriever's reference size and final configuration, and the content two-tower's final configuration. Then the results tables, the notebooks' smoke run and the checkpoint's write-up.
+**Next.** Freeze both configurations, then evaluate the test period as the last step, every seed: the generative retriever's reference size and final configuration, and the content two-tower's final configuration. Then the results tables and the checkpoint's write-up.
 
 ## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning)
 
