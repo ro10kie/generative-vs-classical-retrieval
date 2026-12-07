@@ -13,13 +13,14 @@
     0.9999998211860657,
     1.0000001192092896
   ],
-  "vectors_sha256_16": "13089b6eb4598743",
+  "vectors_sha256_16": "bad1da498febbd97",
+  "encoded_apart_by_first_period": true,
   "device": "cpu",
   "dtype": "torch.float32",
-  "seconds": 696.6,
-  "commit": "9dd9bed",
+  "seconds": 707.9,
+  "commit": "3ae376e",
   "dirty": false,
-  "started_at": "2026-12-06T21:25:22+00:00",
+  "started_at": "2026-12-07T04:32:52+00:00",
   "seed": null,
   "config_source": [
     "configs/m2.toml"
