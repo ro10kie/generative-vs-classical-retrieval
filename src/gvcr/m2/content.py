@@ -8,7 +8,7 @@ its output after the last history item. Both outputs are normalised; scores are 
 
 Objective (M1's frozen configuration, 6.1-d and 6.1-f). One example per training example (8.3-b).
 A softmax at temperature 0.05 over two kinds of candidates: the batch's distinct targets, with
-logQ (minus log of the batch's positions times the item's share of the training targets) and
+logQ (minus log of the batch's positions times the item's share of the training rows) and
 without a user's other targets that reached the batch only through that user's own examples;
 and uniform negatives drawn from the items with a training row (8.3-c), a candidate equal to the
 example's own target masked. When the uniform draws would be at least as many as those items,
@@ -16,16 +16,23 @@ every such item is taken once instead (a full softmax over them, 8.8-f), and no 
 The in-batch candidates then count each of their items a second time; the variant `in_batch =
 false` drops them and is plain cross-entropy over the items with a training row (8.8-f).
 
-The logQ correction uses each item's add-one share of the training targets among the items with a
-training row only (8.8-i), so that it does not depend on which items appear in later periods.
+The logQ correction uses each item's add-one share of the training rows among the items with a
+training row only (8.8-i), so that it does not depend on which items appear in later periods. A
+user's first row is counted although it is never a target (8.8-f).
 
-Variants of the correction (`logq`, 8.10; absent: the objective above, "per_sampler", where the
-in-batch candidates are corrected by the in-batch sampler alone and the uniform ones by the
-uniform sampler alone). "mixture": every candidate is corrected by its expected count in the
-whole candidate list, its chance of being one of the batch's distinct targets plus its expected
-count among the uniform draws, and the positive itself is not corrected (mixed negative sampling,
-Yang et al. 2020, equation 5). "none": no correction. `n_uniform = 0` leaves the in-batch
-candidates alone.
+Variants of the correction (`logq`, 8.10). Left out, the objective is the one above: an in-batch
+candidate, the positive included, is corrected by the in-batch sampler alone, and a uniform
+candidate by the uniform sampler alone. "mixture" has the form of mixed negative sampling (Yang
+et al. 2020, equation 5): the positive's logit is not corrected, and every other candidate,
+in-batch or uniform, has the log of one count subtracted. The paper does not say how that count
+is scaled. Here it is the number of times the item is expected in the whole candidate list: its
+chance of being one of the batch's distinct targets, 1 - (1 - p)^P for a batch of P examples,
+plus its expected number among the uniform draws, n_uniform over the items with a training row
+(1 when every such item is taken once). With that scale the corrected negatives estimate the
+full softmax's sum over the other items, each item's term divided by the number of times the item
+is expected in the list; a chance per draw would not give that. P counts the example itself,
+which overstates the in-batch chance by a factor of at most P / (P - 1). "none": no correction.
+With `n_uniform = 0` the batch's distinct targets are the only candidates.
 
 Training follows gvcr.m2.sasrec: Adam, an evaluation on the validation cases after every pass,
 the pass with the best validation NDCG@10 kept, a stop after `patience` passes without a better
@@ -50,7 +57,7 @@ from gvcr.m2.harness import Cases, Dataset, Training, evaluate
 from gvcr.provenance import code_digest, file_digest
 
 TRAINING_CODE = ("m2/content", "m2/harness")
-LOGQ_MODES = ("per_sampler", "mixture", "none")
+LOGQ_MODES = ("mixture", "none")  # values of `logq`; left out: the correction per sampler
 
 
 class ContentTwoTower(nn.Module):
@@ -76,7 +83,7 @@ class ContentTwoTower(nn.Module):
 
 
 def log_shares(counts: np.ndarray) -> np.ndarray:
-    """Log of each item's add-one share of the training targets, the shares summing to one over
+    """Log of each item's add-one share of the training rows, the shares summing to one over
     the items with a training row (counts > 0); other items get the same formula, unused."""
     return np.log((counts + 1.0) / (counts[counts > 0] + 1.0).sum())
 
@@ -100,6 +107,20 @@ def own_user_only(users: torch.Tensor, target: torch.Tensor, n_candidates: int) 
     return mask
 
 
+def logq_mode(c: dict) -> str | None:
+    """The correction a configuration names, checked: None for the correction per sampler (the
+    key left out, its only spelling, so that one objective has one configuration hash), or one
+    of LOGQ_MODES."""
+    mode = c.get("logq")
+    if mode is not None and mode not in LOGQ_MODES:
+        raise ValueError(f"logq must be one of {LOGQ_MODES}, or left out")
+    if mode is not None and not c.get("in_batch", True):
+        raise ValueError("in_batch = false is the full softmax alone: it takes no logq")
+    if int(c["n_uniform"]) < 0:
+        raise ValueError("n_uniform must not be negative")
+    return mode
+
+
 def loss(
     model: ContentTwoTower,
     text: torch.Tensor,
@@ -115,10 +136,11 @@ def loss(
     """Mean cross-entropy over a batch of examples. text [n_items, text_dim]; history [P, cap]
     item indices (padding: 0, masked by `lengths`); positives, users [P]; trained_items: the items
     with a training row, ascending; log_p [n_items]: log of each item's share of the training
-    targets. With c["in_batch"] false, the full softmax alone: every item with a training row
-    once, the target among them, no in-batch candidates, no logQ and no own-user rule. c["logq"]
-    (absent: "per_sampler") chooses how the candidates are corrected, and c["n_uniform"] = 0
-    leaves the in-batch candidates alone (the module's docstring)."""
+    rows. With c["in_batch"] false, the full softmax alone: every item with a training row once,
+    the target among them, no in-batch candidates, no logQ and no own-user rule. c["logq"]
+    chooses how the candidates are corrected, and with c["n_uniform"] = 0 the batch's distinct
+    targets are the only candidates (the module's docstring)."""
+    mode = logq_mode(c)
     temp = float(c["temperature"])
     hist_vec = model.item_vectors(text[history])  # [P, cap, dim]
     q = model.queries(hist_vec, lengths)
@@ -129,9 +151,6 @@ def loss(
                              f"the {len(trained_items)} items with a training row")  # fmt: skip
         logits = q @ model.item_vectors(text[trained_items]).T / temp
         return F.cross_entropy(logits, torch.searchsorted(trained_items, positives))
-    mode = c.get("logq", "per_sampler")
-    if mode not in LOGQ_MODES:
-        raise ValueError(f"logq must be one of {LOGQ_MODES}")
     n_pos, n_trained = len(positives), len(trained_items)
     candidates, target = torch.unique(positives, return_inverse=True)
     raw = q @ model.item_vectors(text[candidates]).T / temp
@@ -148,7 +167,7 @@ def loss(
         # batch's distinct targets, 1 - (1 - p)^P, plus its expected count among the uniform draws.
         in_batch = -torch.expm1(n_pos * torch.log1p(-log_p.double().exp()))
         log_count = torch.log(in_batch + u_count).to(raw.dtype)
-    if mode == "per_sampler":
+    if mode is None:
         logits = raw - (math.log(n_pos) + log_p[candidates])[None, :]
     elif mode == "mixture":
         logits = raw - log_count[candidates][None, :]
@@ -160,7 +179,7 @@ def loss(
     parts = [logits]
     if uniform is not None:
         u_raw = q @ model.item_vectors(text[uniform]).T / temp
-        if mode == "per_sampler":
+        if mode is None:
             u_logits = u_raw - math.log(u_count)
         elif mode == "mixture":
             u_logits = u_raw - log_count[uniform][None, :]
@@ -208,6 +227,7 @@ def train(
     users = torch.from_numpy(ex.user.astype(np.int64)).to(device)
     if c.get("logq_items") != "trained":
         raise ValueError('logq_items must be "trained" (8.8-i)')
+    logq_mode(c)  # a wrong value stops the run before its first pass
     counts = np.bincount(tr.item, minlength=tr.n_items)
     trained_items = torch.from_numpy(np.flatnonzero(counts > 0)).to(device)
     log_p = torch.from_numpy(log_shares(counts)).float().to(device)  # add-one, as M1's rates

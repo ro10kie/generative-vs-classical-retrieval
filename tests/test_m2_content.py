@@ -106,7 +106,7 @@ def batch():
 def by_hand(args, temperature, mode, n_uniform, seed):
     """The sampled softmax one candidate at a time: each example's own target, the batch's other
     distinct targets unless they came from the example's own user alone, and the uniform draws
-    other than the target, each with the correction of `mode`."""
+    other than the target, each with the correction of `mode` (None: per sampler)."""
     model, text, history, lengths, positives, users, trained, log_p = args
     with torch.no_grad():
         queries = model.queries(model.item_vectors(text[history]), lengths)
@@ -131,58 +131,116 @@ def by_hand(args, temperature, mode, n_uniform, seed):
             return float(queries[i] @ items[j]) / temperature
 
         own = score(t)
-        if mode == "per_sampler":
+        if mode is None:
             own -= math.log(n_examples * float(share[t]))
         terms = [own]
         for j in sorted(set(positives.tolist()) - {t}):
             owners = {int(users[k]) for k in range(n_examples) if int(positives[k]) == j}
             if owners == {int(users[i])}:
                 continue
-            correction = {"per_sampler": math.log(n_examples * float(share[j])),
+            correction = {None: math.log(n_examples * float(share[j])),
                           "mixture": math.log(expected_count(j)), "none": 0.0}[mode]  # fmt: skip
             terms.append(score(j) - correction)
         for j in draws:
             if j == t:
                 continue
-            correction = {"per_sampler": math.log(u_count) if u_count else 0.0,
+            correction = {None: math.log(u_count) if u_count else 0.0,
                           "mixture": math.log(expected_count(j)), "none": 0.0}[mode]  # fmt: skip
             terms.append(score(j) - correction)
         total += math.log(sum(math.exp(v) for v in terms)) - own
     return total / n_examples
 
 
-@pytest.mark.parametrize("mode", content.LOGQ_MODES)
+MODES = [None, *content.LOGQ_MODES]
+
+
+def objective(mode, n_uniform):
+    return dict(C, temperature=0.5, n_uniform=n_uniform) | ({"logq": mode} if mode else {})
+
+
+@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("n_uniform", [0, 9, 1000])
 def test_each_correction_matches_a_candidate_by_candidate_computation(batch, mode, n_uniform):
-    c = dict(C, temperature=0.5, n_uniform=n_uniform, logq=mode)
-    got = content.loss(*batch, c, torch.Generator().manual_seed(5))
+    got = content.loss(*batch, objective(mode, n_uniform), torch.Generator().manual_seed(5))
     assert got.item() == pytest.approx(by_hand(batch, 0.5, mode, n_uniform, 5), abs=1e-9)
 
 
-def test_the_correction_per_sampler_is_the_default(batch):
-    for n_uniform in (9, 1000):
-        c = dict(C, temperature=0.5, n_uniform=n_uniform)
-        default = content.loss(*batch, c, torch.Generator().manual_seed(5))
-        named = content.loss(*batch, dict(c, logq="per_sampler"), torch.Generator().manual_seed(5))
-        assert torch.equal(default, named)
-        assert default.item() == pytest.approx(by_hand(batch, 0.5, "per_sampler", n_uniform, 5), abs=1e-9)  # fmt: skip
+@pytest.mark.parametrize("mode", MODES)
+def test_each_corrections_gradient_matches_finite_differences(batch, mode):
+    c, params = objective(mode, 9), list(batch[0].parameters())
+
+    def value():
+        return content.loss(*batch, c, torch.Generator().manual_seed(5))
+
+    grads = torch.autograd.grad(value(), params)
+    torch.manual_seed(1)
+    directions = [torch.randn_like(p) for p in params]
+    slope = sum((g * d).sum() for g, d in zip(grads, directions, strict=True))
+    step = 1e-6
+    with torch.no_grad():
+        for p, d in zip(params, directions, strict=True):
+            p += step * d
+        up = value()
+        for p, d in zip(params, directions, strict=True):
+            p -= 2 * step * d
+        down = value()
+    assert slope.item() == pytest.approx(((up - down) / (2 * step)).item(), rel=1e-6)
 
 
-def test_the_corrections_differ_and_an_unknown_one_is_refused(batch):
-    c = dict(C, temperature=0.5, n_uniform=9)
-    losses = [content.loss(*batch, dict(c, logq=mode), torch.Generator().manual_seed(5)).item()
-              for mode in content.LOGQ_MODES]  # fmt: skip
-    assert len(set(losses)) == len(content.LOGQ_MODES)
-    with pytest.raises(ValueError, match="logq must be one of"):
-        content.loss(*batch, dict(c, logq="unigram"))
+def test_the_corrections_differ_and_a_wrong_setting_is_refused(batch):
+    losses = [content.loss(*batch, objective(mode, 9), torch.Generator().manual_seed(5)).item()
+              for mode in MODES]  # fmt: skip
+    assert len(set(losses)) == len(MODES)
+    c = objective(None, 9)
+    for wrong in ("unigram", "per_sampler", False):  # the default has one spelling: left out
+        with pytest.raises(ValueError, match="logq must be one of"):
+            content.loss(*batch, dict(c, logq=wrong))
+    with pytest.raises(ValueError, match="takes no logq"):  # the full softmax alone has none
+        content.loss(*batch, dict(c, logq="mixture", in_batch=False, n_uniform=1000))
+    with pytest.raises(ValueError, match="must not be negative"):
+        content.loss(*batch, dict(c, n_uniform=-1))
 
 
-def test_without_uniform_candidates_no_draw_is_made(batch):
-    c = dict(C, temperature=0.5, n_uniform=0)
+@pytest.mark.parametrize("mode", MODES)
+def test_without_uniform_candidates_no_draw_is_made(batch, mode):
     generator = torch.Generator().manual_seed(5)
     before = generator.get_state()
-    content.loss(*batch, c, generator)
+    content.loss(*batch, objective(mode, 0), generator)
     assert torch.equal(generator.get_state(), before)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_single_precision_holds_for_very_rare_items(mode):
+    """Shares near 1e-7, where 1 - p is not representable in single precision."""
+    torch.manual_seed(0)
+    rng = np.random.default_rng(0)
+    n_items, n_examples, cap = 40, 12, 3
+    counts = np.ones(n_items)
+    counts[0] = 2e7
+    log_p = torch.from_numpy(content.log_shares(counts))
+    assert 5e-8 < log_p[1].exp() < 2e-7
+    single = content.ContentTwoTower(6, dict(C, temperature=0.5))
+    double = content.ContentTwoTower(6, dict(C, temperature=0.5)).double()
+    double.load_state_dict(single.state_dict())
+    text = torch.from_numpy(rng.standard_normal((n_items, 6)))
+    trained = torch.arange(n_items)
+    args = (torch.from_numpy(rng.integers(0, n_items, (n_examples, cap))),
+            torch.from_numpy(rng.integers(1, cap + 1, n_examples)),
+            torch.from_numpy(rng.integers(1, n_items, n_examples)),
+            torch.arange(n_examples), trained)  # fmt: skip
+    c = objective(mode, 0)
+    got = content.loss(single, text.float(), *args, log_p.float(), c)
+    want = content.loss(double, text, *args, log_p, c)
+    assert got.dtype == torch.float32
+    assert got.item() == pytest.approx(want.item(), abs=1e-4)
+
+
+def test_training_refuses_a_wrong_correction_before_its_first_pass(setup):
+    cfg, ds, text, tmp = setup
+    with pytest.raises(ValueError, match="logq must be one of"):
+        content.train(dict(C, logq="unigram"), cfg["eval"], text, training(ds, 3), ds,
+                      cases(ds, "valid", 3), 0, "cpu", tmp / "x.pt", log=lambda _: None)  # fmt: skip
+    assert not (tmp / "x.pt").exists()
 
 
 def test_training_resumes_exactly(setup):
