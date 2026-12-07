@@ -26,7 +26,7 @@ import json
 from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
-from gvcr.m2.launch import run_valid
+from gvcr.m2.launch import run_valid, slices_remote
 from gvcr.m2.runs import run_sasrec_test, sasrec_slices
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -42,6 +42,7 @@ parser.add_argument("--gpu", default=None)
 parser.add_argument("--checkpoints", type=Path, default=None)
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--smoke", action="store_true")
+parser.add_argument("--modal", action="store_true", help="slices: on a Modal GPU, volume data")
 args = parser.parse_args()
 
 if args.mode == "valid":
@@ -55,6 +56,8 @@ if args.mode == "valid":
     variants = [fixed | v for v in listed] if listed else [fixed]
     seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
     run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
+elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
+    print(slices_remote(args.config, args.section, args.seed))
 elif args.mode == "slices":
     fixed = parse_overrides(args.set)
     cfg = load_config(

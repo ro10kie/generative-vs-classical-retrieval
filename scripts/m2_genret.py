@@ -34,7 +34,7 @@ from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.harness import catalogue, load_dataset
-from gvcr.m2.launch import codes_remote, run_valid
+from gvcr.m2.launch import codes_remote, run_valid, slices_remote
 from gvcr.m2.runs import (
     collision_groups,
     genret_codes,
@@ -53,7 +53,7 @@ parser.add_argument("--variants", default=None, help="valid: a JSON list of over
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="codes, slices: which seed")
 parser.add_argument("--gpu", default=None)
-parser.add_argument("--modal", action="store_true", help="codes: in Modal CPU containers")
+parser.add_argument("--modal", action="store_true", help="codes, slices: on Modal")
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--expect", action="append", default=[], help="test: ROLE=HASH, each role")
@@ -73,6 +73,8 @@ if args.mode == "test":
 elif args.mode == "codes" and args.modal:
     for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
         print(json.dumps(out, indent=1))
+elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
+    print(slices_remote(args.config, args.section, args.seed))
 elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None

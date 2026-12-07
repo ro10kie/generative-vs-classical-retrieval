@@ -130,6 +130,27 @@ def baseline_valid(
     return baseline_valid_payload(cfg, rung, slices, "cuda", on_tenth)
 
 
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
+    """The error analysis of one trained seed on all validation cases (8.3-e), from its
+    checkpoint on the volume, on a GPU with the matrix-product precision it trained with
+    (gvcr.m2.runs: sasrec_slices, genret_slices, content_slices). Returns the record; the caller
+    writes it."""
+    import os
+
+    import torch
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import content_slices, family, genret_slices, sasrec_slices
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
+    fn = {"sasrec": sasrec_slices, "genret": genret_slices, "content": content_slices}
+    return fn[family(section)](cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda")
+
+
 @app.function(gpu="H100", cpu=4.0, memory=32768, timeout=6 * 3600, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every

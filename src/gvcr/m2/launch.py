@@ -230,3 +230,19 @@ def baseline_grid_remote(config: str, rung: str, stage: str | None = None):
             {**own, **{k: m[k] for k in m if k != "cases"}, "config": record["config_hash"]}
         )
     return pl.DataFrame(rows).sort(base["eval"]["select"], descending=True)
+
+
+def slices_remote(config: str, section: str, seed: int) -> Path:
+    """The error analysis of one trained seed on all validation cases on a Modal GPU
+    (gvcr.m2.modal_app.slices_valid), for a category whose data and checkpoints are on the
+    volume; the record is written here, to <results_dir>/slices/."""
+    from gvcr.m2.modal_app import app, slices_valid
+    from gvcr.m2.runs import family
+    from gvcr.provenance import write_result
+
+    cfg = load_config(config)
+    state = clean_state()
+    with app.run(detach=True):
+        record = slices_valid.remote(config, {"_git": state}, section, seed)
+    name = f"{family(section)}-{record['config_hash']}-seed{seed}.json"
+    return write_result(Path(cfg["paths"]["results_dir"]) / "slices" / name, record)

@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
-from gvcr.m2.launch import run_valid
+from gvcr.m2.launch import run_valid, slices_remote
 from gvcr.m2.runs import content_slices, run_content_test
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -44,6 +44,7 @@ parser.add_argument("--allow-heldout", action="store_true", help="test: read the
 parser.add_argument("--expect", action="append", default=[], help="test: final=HASH")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
+parser.add_argument("--modal", action="store_true", help="slices: on a Modal GPU, volume data")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
@@ -56,6 +57,8 @@ if args.mode == "test":
         cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
     )
     print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode == "slices" and args.modal:  # the configuration as written (8.9-a)
+    print(slices_remote(args.config, "content", args.seed))
 elif args.mode == "slices":
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None
