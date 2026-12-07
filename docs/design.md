@@ -936,4 +936,24 @@ A fourth level of codes would shrink the groups. It would cost a fifth token per
 
 Decided (2026-12-07): three levels of 256 codes and 1,024 collision codes (`configs/m2_home_and_kitchen.toml`).
 
+Timing runs (2026-12-07, seed 0, one H100 each, selecting on the tenth and scored on all validation cases; `results/m2/valid/`):
+
+| Run | Training loop | Whole run, with loading and scoring all cases |
+|---|---|---|
+| SASRec, one epoch (`sasrec-43834a1617`) | 372 s | about 8.5 min |
+| Content two-tower, one epoch (`content-78bf9b74c5`) | 125 s | about 4 min |
+| Decoder, 2,000 steps and two evaluations on the tenth (`genret-a1881e9b87`) | 182 s | about 11.5 min |
+
+- The decoder trains at about 30 steps a second and decodes about 5,500 cases a second. That is inferred from these runs, five times the guess above.
+- Popularity and co-visitation, as frozen on Video_Games, take 2 to 4 minutes on validation (`popularity-1761a1f839`, `covisit-77c6f8498a`):
+  - popularity: NDCG@10 .0027, Recall@50 .0151;
+  - co-visitation: NDCG@10 .0036, Recall@50 .0111, below popularity's, which it is not on Video_Games.
+
+Decided after the timing runs (2026-12-07):
+
+- The decoder trains 150,000 steps, about 8 passes, with an evaluation on the tenth every 10,000. Each seed takes about 1.9 hours.
+- SASRec trains at most 30 epochs with a patience of 3. An epoch here holds about 29 of Video_Games'.
+- The content two-tower is unchanged.
+- Beyond (a), and because the comparison is with tuned classical methods: popularity's window (its days grid) and then co-visitation (`[covisit_grid] home`, 8 settings) are chosen again on the tenth, by NDCG@10.
+
 The order: the data on Modal, with its counts; the history cap and the tokenizer's sizes confirmed; a timing run of each neural rung on the tenth; the checkpoint's limit confirmed again with the owner, together with Modal's current ceiling (CLAUDE.md); then the runs.

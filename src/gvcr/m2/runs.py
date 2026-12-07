@@ -124,9 +124,14 @@ def run_baseline_grid(
     return pl.DataFrame(rows).sort(base["eval"]["select"], descending=True)
 
 
-def _write_valid(cfg: dict, rung: str, payload: dict, seed: int | None = None) -> Path:
+def _write_valid(
+    cfg: dict, rung: str, payload: dict, seed: int | None = None, tag: str | None = None
+) -> Path:
+    """`tag` names a record scored on a part of the cases (the tenth), next to the record of the
+    same configuration scored on all of them."""
     key, config = rung_config(cfg, rung)
     name = f"{rung.replace('_reference', '')}-{key}" + (f"-seed{seed}" if seed is not None else "")
+    name += f"-{tag}" if tag else ""
     record = {
         "experiment": "m2_valid",
         "rung": rung.replace("_reference", ""),
@@ -159,20 +164,27 @@ def _scorer(cfg: dict, rung: str, tr, device: str = "cpu"):
     return covisitation_scorer(nb, float(c["recency_decay"]), pop, device)
 
 
-def baseline_valid_payload(cfg: dict, rung: str, slices: bool = False, device: str = "cpu") -> dict:
+def baseline_valid_payload(
+    cfg: dict, rung: str, slices: bool = False, device: str = "cpu", on_tenth: bool = False
+) -> dict:
     """Popularity or co-visitation on the validation cases, as configured: the metrics (and with
-    `slices` the error analysis) of the record `run_baseline_valid` writes."""
+    `slices` the error analysis) of the record `run_baseline_valid` writes. `on_tenth`: on the
+    fixed tenth only, for a grid searched on a large category (8.3-j, 8.9-e)."""
     ev = cfg["eval"]
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     cs = cases(ds, "valid", cap)
+    if on_tenth:
+        cs = development_tenth(cs)
     out = evaluate(_scorer(cfg, rung, tr, device), ds, cs, ks, chunk, device, return_ranks=slices)
     payload = {"metrics": {k: v for k, v in out.items() if k != "ranks"}}
     if slices:
         payload["slices"] = error_slices(out["ranks"], ds, cs, ks)
     if device != "cpu":
         payload["hardware"] = hardware(device)
+    if on_tenth:
+        payload["cases_scored"] = "tenth"
     return payload
 
 

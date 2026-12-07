@@ -186,3 +186,31 @@ def baseline_remote(config: str, rung: str, slices: bool = False) -> Path:
     with app.run(detach=True):
         payload = baseline_valid.remote(config, {"_git": state}, rung, slices)
     return _write_valid({**cfg, "_git": state, "_code_digest": digest}, rung, payload)
+
+
+def baseline_grid_remote(config: str, rung: str, stage: str | None = None):
+    """Every configuration of a rung's grid scored on the fixed tenth of the validation cases,
+    each on a Modal GPU of its own, all in parallel (8.9-e); one record each, tagged "tenth".
+    Returns them, best selection metric first."""
+    import polars as pl
+
+    from gvcr.m2.modal_app import app, baseline_valid
+    from gvcr.m2.runs import _write_valid, grid_overrides
+
+    base = load_config(config)
+    state, digest = git_state(), code_digest(*RECORD_CODE)
+    variants = grid_overrides(base, rung, stage)
+    with app.run(detach=True):
+        calls = [baseline_valid.spawn(config, {"_git": state, **ov}, rung, False, True)
+                 for ov in variants]  # fmt: skip
+        payloads = [wait_for(call) for call in calls]
+    rows = []
+    for overrides, payload in zip(variants, payloads, strict=True):
+        cfg = {**load_config(config, overrides=overrides), "_git": state, "_code_digest": digest}
+        record = json.loads(_write_valid(cfg, rung, payload, tag="tenth").read_text())
+        m = record["metrics"]["all"]
+        own = record["config"]["covisit" if rung == "covisit" else "popularity"]
+        rows.append(
+            {**own, **{k: m[k] for k in m if k != "cases"}, "config": record["config_hash"]}
+        )
+    return pl.DataFrame(rows).sort(base["eval"]["select"], descending=True)

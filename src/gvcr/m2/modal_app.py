@@ -113,7 +113,9 @@ def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
 
 
 @app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
-def baseline_valid(config: str, overrides: dict, rung: str, slices: bool = False) -> dict:
+def baseline_valid(
+    config: str, overrides: dict, rung: str, slices: bool = False, on_tenth: bool = False
+) -> dict:
     """Popularity or co-visitation on the validation cases, ranked on a GPU: a category whose
     catalogue the laptop cannot rank in reasonable time (8.9-a). Returns the record's payload
     (gvcr.m2.runs.baseline_valid_payload); the caller writes it."""
@@ -125,7 +127,7 @@ def baseline_valid(config: str, overrides: dict, rung: str, slices: bool = False
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    return baseline_valid_payload(cfg, rung, slices, "cuda")
+    return baseline_valid_payload(cfg, rung, slices, "cuda", on_tenth)
 
 
 @app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})

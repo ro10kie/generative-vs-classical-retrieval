@@ -9,7 +9,8 @@ one stage of [covisit_grid], by default the first) on validation, one result fil
 prints them by validation NDCG@10. Without --grid, the configuration as written is scored.
 The test period is evaluated only for the configuration frozen in configs/m2.toml, once
 (docs/design.md, 8.3-i). --modal: validation ranked on a Modal GPU, for a category whose
-catalogue is too large for the laptop (8.9-a). Same as
+catalogue is too large for the laptop (8.9-a); with --grid, each configuration on the fixed tenth
+of the validation cases (8.9-e). Same as
 notebooks/m2_02_popularity_and_covisitation.ipynb.
 Logic: gvcr.m2.runs.
 """
@@ -20,7 +21,7 @@ import json
 import polars as pl
 
 from gvcr.config import load_config
-from gvcr.m2.launch import baseline_remote
+from gvcr.m2.launch import baseline_grid_remote, baseline_remote
 from gvcr.m2.runs import run_baseline_grid, run_baseline_test, run_baseline_valid
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -40,7 +41,10 @@ if args.period == "test":
     print(json.dumps(out["metrics"], indent=1))
 elif args.grid is not None:
     pl.Config.set_tbl_rows(100)
-    print(run_baseline_grid(args.config, args.rung, args.grid or None, smoke=args.smoke))
+    if args.modal:  # on the fixed tenth of the validation cases (8.9-e)
+        print(baseline_grid_remote(args.config, args.rung, args.grid or None))
+    else:
+        print(run_baseline_grid(args.config, args.rung, args.grid or None, smoke=args.smoke))
 else:
     if args.modal:
         path = baseline_remote(args.config, args.rung, slices=args.slices)

@@ -307,3 +307,23 @@ def test_the_covisitation_scorer_leaves_the_deterministic_setting_as_it_was():
     out = score(np.array([[0]], np.int32), np.array([1], np.int32))
     assert torch.are_deterministic_algorithms_enabled() == before
     assert out.tolist() == [[-0.5, 2.0]]  # item 1 from item 0's neighbours; item 0 by the fill
+
+
+def test_a_baseline_scored_on_the_tenth_is_recorded_apart(data, monkeypatch):
+    from gvcr.m2 import runs
+    from gvcr.m2.harness import Cases, cases, load_dataset
+
+    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    cfg = _with_sasrec_sections(data["cfg"], final_epochs=1)
+    valid = cases(load_dataset(cfg), "valid", int(cfg["eval"]["history_cap"]))
+    payload = runs.baseline_valid_payload(cfg, "popularity", on_tenth=True)
+    assert payload["cases_scored"] == "tenth"
+    assert payload["metrics"]["all"]["cases"] == len(half(valid)) < len(valid)
+    full = runs.run_baseline_valid(cfg, "popularity")
+    tenth = runs._write_valid(cfg, "popularity", payload, tag="tenth")
+    assert tenth.name == full.name.replace(".json", "-tenth.json") and full.exists()

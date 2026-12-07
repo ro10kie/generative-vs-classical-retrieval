@@ -18,3 +18,15 @@ case_chunk = 1024                 # cases scored at once: 1,024 x 763.6K scores 
                                   # collision groups of up to 569 items; with 256, up to 528
 codebook = 256
 collision_codes = 1024
+max_steps = 150000                # about 8 passes over the training examples, under 2 hours of an
+eval_every = 10000                # H100 with 15 evaluations on the tenth (8.9-e, timing run)
+
+[sasrec]                          # an epoch here is about 29 of Video_Games' (8.9-e, timing run)
+max_epochs = 30
+patience = 3
+
+[covisit_grid.home]               # 8.9-e, decided 2026-12-07, on the tenth: around Video_Games'
+window = [20, 50]                 # configuration, and fewer neighbours kept, in case weak ones push
+distance_decay = [1.0]            # popular items out of the list (Recall@50 below popularity's)
+recency_decay = [0.03, 0.3]
+top_k = [20, 200]

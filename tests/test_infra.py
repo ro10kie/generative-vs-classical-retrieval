@@ -31,11 +31,16 @@ def test_a_file_that_extends_another_holds_only_what_differs(tmp_path):
     home = load_config("configs/m2_home_and_kitchen.toml")
     assert home["data"] == {"category": "Home_and_Kitchen"} and "extends" not in home
     assert home["_source"] == ["configs/m2.toml", "configs/m2_home_and_kitchen.toml"]
-    for section in ("split", "sasrec", "content"):
+    for section in ("split", "content"):
         assert home[section] == base[section]
     assert home["eval"] == {**base["eval"], "select_on_tenth": True, "case_chunk": 1024}  # 8.9-d
-    changed = {k for k in base["genret"] if home["genret"][k] != base["genret"][k]}
-    assert changed == {"codebook", "collision_codes"}  # 8.9-e
+
+    def changed(section):
+        return {k for k in base[section] if home[section][k] != base[section][k]}
+
+    # 8.9-e: the tokenizer sizes and the training lengths the scale forces
+    assert changed("genret") == {"codebook", "collision_codes", "max_steps", "eval_every"}
+    assert changed("sasrec") == {"max_epochs", "patience"}
     from gvcr.m2.runs import rung_config
 
     # the category is part of every rung's hash: no name is shared with Video_Games
