@@ -2,6 +2,61 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-06 to 2026-12-07 (milestone 2, checkpoint 2: the tuning's redo)
+
+**Tried.**
+- Both rungs' tuning again with the fixed code (`docs/design.md` 8.8-i), by the same stages and rules, every run on an H100 and on the item text vectors encoded period by period:
+  - the content two-tower's stages a, b and c, 3 seeds each;
+  - the generative retriever's reference size (3 seeds), its stages a and b (seed 0), and three finalists with seeds 1 and 2. The finalists and the rule that chooses among them were fixed before seeds 1 and 2 ran.
+- The error analysis on validation (8.3-e) of each rung's best configuration, seed 0.
+
+**Found.** Validation NDCG@10 throughout; mean ± standard deviation over 3 seeds unless a seed is named.
+- **Content two-tower, stage a.** M1's objective .0198 ± .0006; the full softmax alone .0192 ± .0014.
+- **Content two-tower, stage b**, one change at a time from M1's objective:
+
+  | Change | NDCG@10 |
+  |---|---|
+  | batches of 1,024 | .0209 ± .0006 |
+  | temperature 0.1 | .0204 ± .0006 |
+  | an output of 256 | .0204 ± .0007 |
+  | learning rate 0.003 | .0199 ± .0005 |
+  | an output of 64 | .0194 ± .0015 |
+  | learning rate 0.0003 | .0190 ± .0005 |
+  | temperature 0.03 | .0187 ± .0008 |
+
+  The first tuning had temperature 0.1 first (.0209 ± .0005) and batches of 1,024 second (.0204 ± .0008). The two swapped places within their spreads.
+- **Content two-tower, stage c.** Batches of 512 .0198 ± .0003; batches of 256 .0192 ± .0006; batches of 1,024 with temperature 0.1 .0207 ± .0003; batches of 1,024 with an output of 256 .0200 ± .0006. Batches of 1,024 alone (`ff8ebcd2df`) remain the best mean.
+- **Content two-tower, error analysis** (`ff8ebcd2df`, seed 0). Recall@50 by the target's training rows: .054 with none, .024 with 1 to 4, .043 with 5 to 19, .221 with 20 or more. Where every history item lacks a training row: .068.
+- **Generative retriever, reference size.**
+  - NDCG@10 .0197 ± .0005. On seen cases, Recall@50 .1373 ± .0013 and NDCG@50 .0454 ± .0007. On unseen cases, Recall@50 .0005.
+  - These runs took 77 to 78 minutes on an H100, against 53 to 58 in the first tuning. They ran alongside stage a; the cause was not investigated.
+- **Generative retriever, stage a** (seed 0). Width 128 .0233. Width 256 .0218 (best at step 110,000, stopped by patience at 160,000). The batch probe .0207, which met its rule.
+- **Generative retriever, stage b** (seed 0, with the probe's batch settings). Width 128 at depth 4 .0219, at depth 2 .0212, at depth 6 .0217. Width 256 with dropout 0.2 .0220. Stage a's width 128 at batches of 256 was .0013 above the best of these, beyond the .0008 below which single-seed runs are not ranked. It therefore joined stage b's two strongest as a finalist.
+- **Generative retriever, finalists.** Seen-case columns are Recall@50 and NDCG@50.
+
+  | Configuration | NDCG@10 | Seen Recall@50 | Seen NDCG@50 |
+  |---|---|---|---|
+  | width 128, batches of 256 | .0221 ± .0010 | .1446 ± .0036 | .0492 ± .0018 |
+  | width 128, batches of 1,024 | .0213 ± .0005 | .1443 ± .0009 | .0485 ± .0007 |
+  | width 256 with dropout 0.2, batches of 1,024 | .0212 ± .0009 | .1445 ± .0012 | .0484 ± .0012 |
+
+  - Width 128 at batches of 1,024 lies .00078 below the best mean, inside .0008. It has the same parameters (3,856,581) as the best and runs in 36 to 37 minutes against 56 to 65. The rule therefore chooses it (`13a9051f7f`), as the first tuning did.
+  - The lead of batches of 256 came mostly from its seed 0. Its seeds 1 and 2 gave .0216 and .0215.
+- **Generative retriever, error analysis of the chosen configuration** (seed 0).
+  - Where its misses come from:
+    - Of the seen cases missed at K = 50, 48.3% have no listed item with the target's first code, and 4.8% miss at the collision code.
+    - Where the first code is not listed, the model ranks it 11th or lower in 91.1% of the cases. The list spans a median of 15 first codes.
+  - Recall@50 by the target's training rows: .0009 with none, .0046 with 1 to 4, .047 with 5 to 19, .231 with 20 or more. Against the content two-tower above, the decoder is ahead only on targets with 5 or more rows.
+  - Its validation NDCG@10 is flat over the last 7,500 steps of its schedule.
+- **CPU against GPU.** Validation metrics computed again on the laptop CPU (float32) differ from the H100 runs' own evaluation (TF32) by at most 4 cases of 33,094 in Recall@50. Earlier configurations show the same.
+- **A misleading timestamp.** A record's `started_at` is the time the record is written (`gvcr.provenance.provenance`). For a run launched on Modal, that is after the run has ended, not when it started.
+
+**Technical decisions** (`docs/design.md` 8.8-i).
+- The generative retriever's final configuration is width 128 at depth 4 with batches of 1,024 (`13a9051f7f`), by the rule fixed before its seeds 1 and 2 ran.
+- The content two-tower's final configuration is batches of 1,024 at temperature 0.05 (`ff8ebcd2df`).
+
+**Next.** Freeze both configurations, then evaluate the test period as the last step, every seed: the generative retriever's reference size and final configuration, and the content two-tower's final configuration. Then the results tables, the notebooks' smoke run and the checkpoint's write-up.
+
 ## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning)
 
 **Tried.**
