@@ -153,3 +153,25 @@ def test_extra_cannot_overwrite_the_record(cfg):
     with pytest.raises(ValueError, match="may not set"):
         evaluate_test(cfg, "sasrec", "final", {"x": 1}, _flat_fns(cfg), True, extra={"role": "x"})
     assert not log_path(cfg).exists()
+
+
+def test_the_validation_table_keeps_a_category_and_leaves_out_the_tenth(tmp_path):
+    from gvcr.m2.report import valid_table
+
+    def write(name, category, tenth=False):
+        block = {"cases": 1, "recall@10": 0.1, "ndcg@10": 0.1, "recall@50": 0.1, "ndcg@50": 0.1}
+        r = {"config_hash": name, "category": category, "config": {}, "dirty": False,
+             "metrics": {"all": block, "seen": block, "unseen": block},
+             **({"cases_scored": "tenth"} if tenth else {})}  # fmt: skip
+        (tmp_path / "valid").mkdir(exist_ok=True)
+        (tmp_path / "valid" / f"covisit-{name}.json").write_text(json.dumps(r))
+
+    write("a", "Video_Games")
+    write("b", "Home_and_Kitchen")
+    write("c", "Home_and_Kitchen", tenth=True)
+    assert valid_table(tmp_path, "covisit", category="Video_Games")["config"].to_list() == ["a"]
+    assert valid_table(tmp_path, "covisit", category="Home_and_Kitchen")["config"].to_list() == [
+        "b"
+    ]
+    home_tenth = valid_table(tmp_path, "covisit", category="Home_and_Kitchen", on_tenth=True)
+    assert home_tenth["config"].to_list() == ["c"]

@@ -39,11 +39,23 @@ def _load(results_dir: Path, split: str, rung: str) -> list[dict]:
     return [r for r in rows if not (r.get("dirty") or r.get("smoke"))]
 
 
-def valid_table(results_dir: Path, rung: str, keys: tuple[str, ...] = ()) -> pl.DataFrame:
+def valid_table(
+    results_dir: Path,
+    rung: str,
+    keys: tuple[str, ...] = (),
+    category: str | None = None,
+    on_tenth: bool = False,
+) -> pl.DataFrame:
     """Validation results of a rung, one row per result file (clean commits only), best
-    validation NDCG@10 first. `keys`: configuration keys of the rung's section to show."""
+    validation NDCG@10 first. `keys`: configuration keys of the rung's section to show;
+    `category`: that category's records only; `on_tenth`: the records a grid scored on the
+    fixed tenth (8.9-e) instead of those scored on all validation cases."""
     rows = []
     for r in _load(results_dir, "valid", rung):
+        if category is not None and r.get("category") != category:
+            continue
+        if (r.get("cases_scored") == "tenth") != on_tenth:
+            continue
         section = r["config"].get(rung, {})
         m = r["metrics"]
         row = {"config": r["config_hash"], "seed": r.get("seed")}
