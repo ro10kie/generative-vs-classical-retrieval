@@ -11,3 +11,6 @@ data/
 # Smoke-run outputs
 results/smoke/
 serving/build/
+
+# macOS Finder metadata
+.DS_Store
