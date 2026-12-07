@@ -358,53 +358,149 @@ def _every_rung(cfg, ck):
     return cfg
 
 
+class _FakeModal:
+    """The Modal side of the final test step, run here on the CPU: `test_scores` spawns a call
+    whose `get` scores (or raises `fail`), and keeps its scores for `kept_scores`."""
+
+    def __init__(self, every, ck, monkeypatch, fail=None):
+        import contextlib
+
+        from gvcr.m2 import modal_app, runs
+
+        self.spawned, self.kept = [], {}
+        fake = self
+
+        class Call:
+            def __init__(self, args):
+                self.args, self.object_id = args, f"fc-{len(fake.spawned)}"
+
+            def get(self):
+                if fail is not None:
+                    raise fail
+                _, overrides, plan, digests, launch_id = self.args
+                out = runs.score_final_tests(every, list(plan), digests, ck, "cpu", True)
+                keep = {"launch_id": launch_id, "plan": plan, "git": overrides["_git"], **out}
+                fake.kept[launch_id] = keep
+                return keep
+
+        class Scores:
+            def spawn(self, *args):
+                fake.spawned.append(args)
+                return Call(args)
+
+        class Kept:
+            def remote(self, launch_id):
+                return fake.kept.get(launch_id)
+
+        class App:
+            def run(self, **_):
+                return contextlib.nullcontext()
+
+        monkeypatch.setattr(modal_app, "test_scores", Scores())
+        monkeypatch.setattr(modal_app, "kept_scores", Kept())
+        monkeypatch.setattr(modal_app, "app", App())
+
+
+def _home_launch(monkeypatch, every):
+    from gvcr.m2 import launch
+
+    monkeypatch.setattr(launch, "load_config", lambda config, **_: every)
+    monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "abc1234", "dirty": False})
+    return launch
+
+
 def test_the_final_test_step_checks_here_scores_there_and_logs_each_rung(
     cfg, tmp_path, monkeypatch
 ):
-    import contextlib
     import shutil
 
-    from gvcr.m2 import launch, modal_app, runs
+    from gvcr.m2 import runs
     from gvcr.m2.harness import HeldoutAccessError
     from gvcr.m2.heldout import read_log
 
     ck = tmp_path / "ck"
     every = _every_rung(cfg, ck)
     plan = runs.final_test_plan(every)
-    calls = []
-
-    class Scores:  # the Modal function, run here on the CPU
-        def remote(self, config, overrides, sections, digests):
-            calls.append(sections)
-            return runs.score_final_tests(every, sections, digests, ck, "cpu")
-
-    class App:
-        def run(self, **_):
-            return contextlib.nullcontext()
-
-    monkeypatch.setattr(modal_app, "test_scores", Scores())
-    monkeypatch.setattr(modal_app, "app", App())
-    monkeypatch.setattr(launch, "load_config", lambda config, **_: every)
-    monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "abc1234", "dirty": False})
+    fake = _FakeModal(every, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, every)
     with pytest.raises(ValueError, match="name the configurations"):
         launch.test_remote("x", None, allow_heldout=True)
     with pytest.raises(ValueError, match="expected"):
         launch.test_remote("x", {**plan, "genret": "0" * 10}, allow_heldout=True)
-    assert read_log(every) == [] and calls == []  # refused before any launch
+    assert read_log(every) == [] and fake.spawned == []  # refused before any launch
     results = launch.test_remote("x", plan, allow_heldout=True)
-    assert [e["kind"] for e in read_log(every)] == ["test_launch"] + ["test_evaluation"] * 5
+    kinds = [e["kind"] for e in read_log(every)]
+    assert kinds == ["test_launch", "test_call"] + ["test_evaluation"] * 5 + ["test_outcome"]
     rungs = ["popularity", "covisit", "sasrec", "two_tower", "generative"]
     assert [r["rung"] for r in results] == rungs
     assert all(r["valid_config_hash"] == plan[s] for r, s in zip(results, plan, strict=True))
     with pytest.raises(HeldoutAccessError):  # each configuration once: refused before a launch
         launch.test_remote("x", plan, allow_heldout=True)
-    assert len(calls) == 1 and len(read_log(every)) == 6
+    assert len(fake.spawned) == 1 and len(read_log(every)) == 8
     # the scores are those of the local test step on the same checkpoint
     other = {**every, "paths": {**every["paths"], "results_dir": str(tmp_path / "other")}}
     shutil.copytree(tmp_path / "results" / "valid", tmp_path / "other" / "valid")
     key = runs.rung_config(other, "content")[0]
     local = runs.run_content_test(other, ck, allow_heldout=True, expect={"final": key})
     assert local["metrics_per_seed"] == results[3]["metrics_per_seed"]
+
+
+def test_a_stopped_launch_is_resumed_from_its_kept_scores_and_never_read_again(
+    cfg, tmp_path, monkeypatch
+):
+    from gvcr.m2 import heldout, runs
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    fake = _FakeModal(every, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, every)
+    real = heldout.record_test
+    writes = []
+
+    def stops_after_two(*args, **kwargs):  # the caller stops while it records
+        if len(writes) == 2:
+            raise KeyboardInterrupt
+        writes.append(args[1])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(heldout, "record_test", stops_after_two)
+    with pytest.raises(KeyboardInterrupt):
+        launch.test_remote("x", plan, allow_heldout=True)
+    launch_id = read_log(every)[0]["launch_id"]
+    assert [e["kind"] for e in read_log(every)][-1] == "test_evaluation"  # two recorded, no outcome
+    with pytest.raises(HeldoutAccessError, match="no outcome"):  # no second read
+        launch.test_remote("x", plan, allow_heldout=True)
+    assert len(fake.spawned) == 1
+    monkeypatch.setattr(heldout, "record_test", real)
+    rest = launch.test_remote_resume("x", launch_id)
+    assert [r["rung"] for r in rest] == ["sasrec", "two_tower", "generative"]  # the other three
+    entries = read_log(every)
+    assert [e["kind"] for e in entries].count("test_evaluation") == 5
+    assert entries[-1] == {**entries[-1], "kind": "test_outcome", "outcome": "done"}
+    assert {e["commit"] for e in entries if e["kind"] == "test_evaluation"} == {"abc1234"}
+    with pytest.raises(HeldoutAccessError):
+        launch.test_remote_resume("x", launch_id)  # already done
+
+
+def test_a_failed_scoring_is_logged_and_does_not_block_the_next_launch(cfg, tmp_path, monkeypatch):
+    from gvcr.m2 import runs
+    from gvcr.m2.heldout import pending_launches, read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    _FakeModal(every, ck, monkeypatch, fail=RuntimeError("a checkpoint was refused"))
+    launch = _home_launch(monkeypatch, every)
+    with pytest.raises(RuntimeError, match="refused"):
+        launch.test_remote("x", plan, allow_heldout=True)
+    outcome = read_log(every)[-1]
+    assert (outcome["kind"], outcome["outcome"]) == ("test_outcome", "failed")
+    assert "refused" in outcome["detail"] and pending_launches(every) == []
+    _FakeModal(every, ck, monkeypatch)
+    assert len(launch.test_remote("x", plan, allow_heldout=True)) == 5
 
 
 def test_the_final_scoring_refuses_another_checkpoint_before_reading_the_test_period(
@@ -423,5 +519,9 @@ def test_the_final_scoring_refuses_another_checkpoint_before_reading_the_test_pe
     monkeypatch.setattr(runs, "load_dataset", lambda c, **kw: reads.append(kw) or real(c, **kw))
     wrong = {k: "0" * 16 for k in digests}
     with pytest.raises(RuntimeError, match="not the checkpoint"):
-        runs.score_final_tests(every, ["content", "genret"], wrong, ck, "cpu")
+        runs.score_final_tests(every, ["content", "genret"], wrong, ck, "cpu", True)
     assert not any(kw.get("allow_heldout") for kw in reads)
+    from gvcr.m2.harness import HeldoutAccessError
+
+    with pytest.raises(HeldoutAccessError):  # the flag, for any other caller
+        runs.score_final_tests(every, ["content"], digests, ck, "cpu")

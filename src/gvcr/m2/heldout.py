@@ -1,6 +1,7 @@
 """Use of the test period (docs/design.md, 8.3-i).
 
-The test period is evaluated only through `evaluate_test`:
+The test period is evaluated only through `evaluate_test`, or for a category scored on Modal
+through `begin_test` and `record_test` around a logged launch (gvcr.m2.launch.test_remote):
 
 - it needs `allow_heldout=True`, and a clean commit (outside smoke runs), so that the evaluated
   configuration is the committed one;
@@ -17,7 +18,11 @@ The test period is evaluated only through `evaluate_test`:
 - every evaluation is appended to <results_dir>/heldout_log.jsonl with its date, commit,
   category, configuration and result, and its result file goes to <results_dir>/test/. Reads of
   the test period for counts without any prediction (8.3-i, step 1) are logged too. The log is
-  only ever appended to.
+  only ever appended to;
+- a test step scored on Modal logs its launch before the test period is read, and its outcome
+  (done, or failed with the error) after; while a launch has no outcome, no other launch of the
+  category is allowed, and the launch is resumed from the scores it kept instead of being read
+  again.
 """
 
 from __future__ import annotations
@@ -235,11 +240,39 @@ def evaluate_test(
     return record_test(cfg, rung, role, config, key, per_seed, hardware, extra)
 
 
-def log_test_launch(cfg: dict, plan: dict) -> None:
+def log_test_launch(cfg: dict, plan: dict, launch_id: str) -> None:
     """Record that a test step scored elsewhere (on Modal) is about to read the test period, before
-    it does: if its scores never come back to be recorded, the log still shows the read."""
-    entry = {"kind": "test_launch", "category": cfg["data"]["category"], "plan": plan}
+    it does: if its scores never come back to be recorded, the log still shows the read. Its
+    outcome is logged by `log_test_outcome`."""
+    entry = {"kind": "test_launch", "launch_id": launch_id, "category": cfg["data"]["category"],
+             "plan": plan}  # fmt: skip
     _append(cfg, {**entry, **provenance(cfg, seed=None)})
+
+
+def log_test_call(cfg: dict, launch_id: str, call_id: str) -> None:
+    """The Modal call that scores a launch, to wait for it again if the caller stopped."""
+    entry = {"kind": "test_call", "launch_id": launch_id, "call_id": call_id,
+             "category": cfg["data"]["category"]}  # fmt: skip
+    _append(cfg, {**entry, **provenance(cfg, seed=None)})
+
+
+def log_test_outcome(cfg: dict, launch_id: str, outcome: str, detail: str = "") -> None:
+    """A launch's outcome: "done" (every rung of its plan recorded) or "failed" (the scoring
+    raised; `detail` names the error, for example a checkpoint refused before any read)."""
+    if outcome not in ("done", "failed"):
+        raise ValueError("outcome is done or failed")
+    entry = {"kind": "test_outcome", "launch_id": launch_id, "outcome": outcome,
+             "detail": detail, "category": cfg["data"]["category"]}  # fmt: skip
+    _append(cfg, {**entry, **provenance(cfg, seed=None)})
+
+
+def pending_launches(cfg: dict) -> list[dict]:
+    """The configured category's launches with no outcome logged."""
+    entries = read_log(cfg)
+    ended = {e["launch_id"] for e in entries if e["kind"] == "test_outcome"}
+    category = cfg["data"]["category"]
+    return [e for e in entries if e["kind"] == "test_launch" and e["category"] == category
+            and e["launch_id"] not in ended]  # fmt: skip
 
 
 def log_count_read(cfg: dict, what: str) -> None:

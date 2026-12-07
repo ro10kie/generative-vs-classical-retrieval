@@ -905,13 +905,21 @@ def validated_digests(cfg: dict, section: str) -> dict[str, str]:
 
 
 def score_final_tests(
-    cfg: dict, sections: list[str], digests: dict[str, str], checkpoint_dir: Path, device: str
+    cfg: dict,
+    sections: list[str],
+    digests: dict[str, str],
+    checkpoint_dir: Path,
+    device: str,
+    allow_heldout: bool = False,
 ) -> dict:
-    """The scoring part of the final test step, with no guard and no log: the caller
-    (gvcr.m2.launch.test_remote) checks before and records after. Every checkpoint is checked
-    first, before any test-period row is read: its training finished, and it is the file its
-    validation record describes (`digests`). Each section is then scored on every test case,
-    every seed, with the matrix-product precision it trained with."""
+    """The scoring part of the final test step, with no log: the caller
+    (gvcr.m2.launch.test_remote) checks before and records after, and logs the launch first.
+    Before any test-period row is read, every checkpoint is checked (its training finished, and
+    it is the file its validation record describes, `digests`) and every scoring function is
+    built; then each section is scored on every test case, every seed, with the matrix-product
+    precision it trained with."""
+    if not allow_heldout:
+        raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
     for section in sections:
         if section in UNTRAINED:
             continue
@@ -929,12 +937,9 @@ def score_final_tests(
     ev = cfg["eval"]
     cap, ks = int(ev["history_cap"]), [int(k) for k in ev["ks"]]
     tr = training(load_dataset(cfg), cap)
-    ds = load_dataset(cfg, allow_heldout=True)
-    cs = cases(ds, "test", cap)
-    out = {}
-    for section in sections:
+    built = {}
+    for section in sections:  # every scoring function, before the test period is read
         c = cfg[section]
-        torch.set_float32_matmul_precision(str(c.get("matmul_precision", "highest")))
         fns, used, chunk = {}, {}, int(ev["case_chunk"])
         if section in UNTRAINED:
             fns["-"] = _scorer(cfg, section, tr, device)
@@ -954,6 +959,13 @@ def score_final_tests(
                 fns[str(seed)], beyond = genret_test_scorer(path, int(c["beams"]), device)
                 used[str(seed)]["items_beyond_the_model"] = beyond
                 chunk = int(c["eval_chunk"])
+        built[section] = fns, used, chunk
+    ds = load_dataset(cfg, allow_heldout=True)
+    cs = cases(ds, "test", cap)
+    out = {}
+    for section in sections:
+        fns, used, chunk = built[section]
+        torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
         per_seed = {s: evaluate(fn, ds, cs, ks, chunk, device) for s, fn in fns.items()}
         out[section] = {"per_seed": per_seed, "checkpoints": used}
     return {"sections": out, "hardware": hardware(device)}

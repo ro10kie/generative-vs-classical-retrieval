@@ -152,12 +152,11 @@ def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
 
 
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
-def test_scores(config: str, overrides: dict, sections: list[str], digests: dict) -> dict:
+def test_scores(config: str, overrides: dict, plan: dict, digests: dict, launch_id: str) -> dict:
     """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a
-    caller that has run every guard and records and logs the results (gvcr.m2.launch.test_remote).
-    The scores are also kept on the volume (<volume>/m2/results/test_scores/), so that they are
-    not lost if the caller has stopped."""
-    import datetime as dt
+    caller that has run every guard, logged the launch, and records and logs the results
+    (gvcr.m2.launch.test_remote). The scores are also kept on the volume with the launch, its
+    plan and its commit (`kept_scores`), so that a caller that stopped can record them."""
     import json
     import os
 
@@ -167,15 +166,26 @@ def test_scores(config: str, overrides: dict, sections: list[str], digests: dict
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    out = score_final_tests(cfg, sections, digests, Path(REMOTE_M2) / "checkpoints", "cuda")
-    when = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S")
-    keep = (
-        Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{cfg['data']['category']}-{when}.json"
+    out = score_final_tests(
+        cfg, list(plan), digests, Path(REMOTE_M2) / "checkpoints", "cuda", allow_heldout=True
     )
-    keep.parent.mkdir(parents=True, exist_ok=True)
-    keep.write_text(json.dumps(out, default=str))
+    keep = {"launch_id": launch_id, "plan": plan, "git": overrides["_git"], **out}
+    path = Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{launch_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(keep, default=str))
     volume.commit()
-    return out
+    return keep
+
+
+@app.function(cpu=1.0, memory=2048, timeout=600, volumes={REMOTE: volume})
+def kept_scores(launch_id: str) -> dict | None:
+    """The scores a launch of the final test step kept on the volume, or None if it has not
+    finished (or failed)."""
+    import json
+
+    volume.reload()
+    path = Path(REMOTE_M2) / "results" / "test_scores" / f"{launch_id}.json"
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 @app.function(gpu="H100", cpu=4.0, memory=32768, timeout=6 * 3600, volumes={REMOTE: volume})

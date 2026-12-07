@@ -13,9 +13,10 @@
 
 A rung sees only a case's history (`ScoreFn`) and what it is fitted on (`Training`): never the
 target, the item table, or when an item first occurs. The test period's rows are loaded only by
-`load_dataset(cfg, allow_heldout=True)`, which gvcr.m2.heldout.evaluate_test calls (8.3-i), and
-gvcr.m2.prepare for counts without any prediction (8.3-i, step 1); without it the Dataset holds no
-test-period row, so no case, history or count can come from that period.
+`load_dataset(cfg, allow_heldout=True)`, which gvcr.m2.heldout.evaluate_test and, for a step
+scored on Modal, gvcr.m2.runs.score_final_tests call (8.3-i), and gvcr.m2.prepare for counts
+without any prediction (8.3-i, step 1); without it the Dataset holds no test-period row, so no
+case, history or count can come from that period.
 """
 
 from __future__ import annotations
