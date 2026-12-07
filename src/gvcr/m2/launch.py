@@ -116,7 +116,9 @@ def prepare_remote(config: str, subdir: str = "") -> dict:
     cfg["_git"] = git_state()  # the commit it ran at, whatever changes while it runs
     where = f" (Modal, /m2/{subdir})" if subdir else " (Modal)"
     try:
-        with app.run():
+        # Detached: if this process ends, the container finishes, and its record stays on the
+        # volume (<volume>/m2/results/dataset/), to be copied here and its reads logged by hand.
+        with app.run(detach=True):
             out = prepare_data.remote(config, {"_git": cfg["_git"]}, subdir)
     except Exception:
         log_count_read(cfg, f"preparation failed{where}; it may have read the test period first")
@@ -137,7 +139,9 @@ def embed_remote(config: str, subdir: str = "") -> dict:
     from gvcr.provenance import write_result
 
     cfg = load_config(config)
-    with app.run():
+    # Detached: if this process ends, the encoding finishes, and its record stays on the volume
+    # (<volume>/m2/results/embeddings/), to be copied here.
+    with app.run(detach=True):
         record = embed_data.remote(config, {"_git": git_state()}, subdir)
     if not subdir:
         name = f"{cfg['data']['category']}.json"
