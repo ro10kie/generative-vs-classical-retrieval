@@ -233,9 +233,12 @@ b = [  # one at a time from [content] (M1's objective, better than stage a's var
   {dim = 256, hidden = 512},
   {dim = 64, hidden = 128},
 ]
-c = [  # stage b's best temperature (0.1) was the largest tried: beyond it, and with stage b's
-       # second best change (batches of 1,024), 3 seeds
-  {temperature = 0.15},
-  {temperature = 0.2},
-  {temperature = 0.1, batch_size = 1024},
+c = [  # after the redo's stage b (8.8-i): its best change, batches of 1,024, was the smallest
+       # batch tried, so beyond it; and with the two changes tied second (temperature 0.1,
+       # output 256). The first tuning's stage c: temperatures 0.15 and 0.2, and 0.1 with
+       # batches of 1,024 (8.8-f). 3 seeds
+  {batch_size = 512},
+  {batch_size = 256},
+  {batch_size = 1024, temperature = 0.1},
+  {batch_size = 1024, dim = 256, hidden = 512},
 ]
