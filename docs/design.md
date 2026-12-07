@@ -828,7 +828,7 @@ Review before the test period (2026-12-07). A fresh review of the code to be run
 - Checked: content validation on the H100 scored all 25,612 items and masked those outside the validation catalogue. On an H100 with TF32, as in training, for both leaders of stage c (`ff8ebcd2df`, `db916bcf8c`), three seeds each (`scripts/m2_check_content_scoring.py`):
   - the vectors of every item are bitwise the same when the 1,542 items first seen in the test period are left out of the item table;
   - so are the scores of the first 4,096 validation cases;
-  - so are the validation metrics over all 33,094 cases, which also equal the training records'.
-- Also guarded since: the expectation is required in the notebooks too (`EXPECT`); every seed with a validation record must be evaluated; and the generative step builds every model, and reads the commit once, before its first evaluation, so that a failure or a commit during the run cannot leave one role logged alone.
+  - so are the validation metrics over all 33,094 cases, whose NDCG@10 and Recall@50 also equal the training records'.
+- Also guarded since: the expectation is required in the notebooks too (`EXPECT`); every seed with a validation record must be evaluated; and the generative step builds every model, and reads the commit once, before its first evaluation, so that a failure while the models load, or a commit during the run, cannot leave one role logged alone. A failure while the final configuration is being decoded still can; a run again at the same commit then completes it.
 - 8.8-b is corrected above: items first seen in the test period take the last collision codes of their groups.
 

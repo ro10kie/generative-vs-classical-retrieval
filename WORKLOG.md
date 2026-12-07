@@ -55,7 +55,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - **Content scoring on the GPU.** Run with TF32, as in training, for `ff8ebcd2df` and `db916bcf8c`, 3 seeds each, comparing with and without the 1,542 items first seen in the test period in the item table:
   - every item's vector is bitwise the same;
   - so are the scores of the first 4,096 validation cases;
-  - so are the metrics over all cases, which also equal the training records'.
+  - so are the metrics over all cases, whose NDCG@10 and Recall@50 also equal the training records'.
 - **CPU against GPU.** Validation metrics computed again on the laptop CPU (float32) differ from the H100 runs' own evaluation (TF32) by at most 4 cases of 33,094 in Recall@50. Earlier configurations show the same.
 
 **Failed.**
