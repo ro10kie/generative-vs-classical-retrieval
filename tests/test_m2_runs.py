@@ -21,7 +21,7 @@ from gvcr.m2.runs import (
 )
 from gvcr.m2.text import embeddings_path
 
-GENRET = {"collision_vocab": "first_pass", "levels": 2, "codebook": 3, "kmeans_iter": 20, "width": 16, "layers": 1, "heads": 2,
+GENRET = {"collision_codes": 16, "levels": 2, "codebook": 3, "kmeans_iter": 20, "width": 16, "layers": 1, "heads": 2,
           "head_dim": 8, "ff": 32, "dropout": 0.1, "lr": 0.01, "warmup": 2, "weight_decay": 0.0,
           "batch_size": 8, "max_steps": 8, "eval_every": 4, "patience": 5, "beams": 3,
           "eval_chunk": 4, "seeds": [0]}  # fmt: skip
@@ -122,9 +122,13 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
     model, codes = load_best(final, "cpu")
     beyond = readable_codes(codes, model.s.sizes)[1]
     assert entries[1]["checkpoints"]["0"]["items_beyond_the_model"] == int(beyond.sum())
-    # Each configuration is evaluated once: a second run skips both and logs nothing.
+    # Each configuration is evaluated once: a second run at the same commit skips both and logs
+    # nothing; at another commit it is refused.
     assert run_genret_test(cfg, ck, allow_heldout=True) == []
     assert len(read_log(cfg)) == 2
+    later = {**cfg, "_git": {"commit": "fed4321", "dirty": False}}
+    with pytest.raises(HeldoutAccessError, match="was evaluated"):
+        run_genret_test(later, ck, allow_heldout=True)
 
 
 def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
@@ -139,3 +143,26 @@ def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
     assert (result["rung"], result["role"]) == ("two_tower", "final")
     entry = read_log(cfg)[-1]
     assert entry["valid_config_hash"] == checkpoint_name(cfg, "content", 0).split("-")[1]
+
+
+def test_an_item_beyond_the_decoder_is_read_as_reserved_and_never_listed(cfg, tmp_path):
+    import torch
+
+    from gvcr.m2.harness import catalogue
+    from gvcr.m2.runs import genret_test_scorer
+
+    ck = tmp_path / "ck"
+    train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
+    path = ck / checkpoint_name(cfg, "genret_reference", 0)
+    saved = torch.load(path, map_location="cpu", weights_only=False)
+    ds = load_dataset(cfg)
+    later = int(np.flatnonzero(~catalogue(ds, "valid"))[0])  # first seen in the test period
+    saved["codes"][later, -1] = GENRET["collision_codes"] + 3  # numbered beyond the model
+    torch.save(saved, path)
+    score, beyond = genret_test_scorer(path, beams=ds.n_items, device="cpu")
+    assert beyond == 1
+    other = int(np.flatnonzero(catalogue(ds, "valid"))[0])
+    history = np.array([[other, later, -1], [later, -1, -1]])  # it may appear in a history
+    scores = score(history, np.array([2, 1]))  # runs: the history reads it as reserved
+    assert torch.isinf(scores[:, later]).all()  # every path is listed, but never this item
+    assert torch.isfinite(scores).sum(dim=1).min() > 0
