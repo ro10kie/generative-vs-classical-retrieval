@@ -61,7 +61,9 @@ def current_git(cfg: dict) -> dict[str, Any]:
 def provenance(cfg: dict, seed: int | None) -> dict[str, Any]:
     return {
         **current_git(cfg),
-        "started_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        # When this record is written, which is after the run (records written before 2026-12-07
+        # name it started_at); a run's own length is in its seconds_this_run, where it has one.
+        "written_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "seed": seed,
         "config_source": cfg.get("_source"),
         "smoke": cfg.get("smoke", False),

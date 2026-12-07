@@ -197,7 +197,7 @@ def evaluate_test(
         "result_file": str(path),
         "metrics": result["metrics"],
         **(extra or {}),
-        **{k: result[k] for k in ("commit", "dirty", "started_at", "config_source", "smoke")},
+        **{k: result[k] for k in ("commit", "dirty", "written_at", "config_source", "smoke")},
     }
     _append(cfg, entry)
     print(f"logged to {log_path(cfg)}; add to WORKLOG.md: {json.dumps(entry, default=str)}")

@@ -1,5 +1,6 @@
 """Use of the test period (docs/design.md, 8.3-i): the flag, the log, refusals and void records."""
 
+import datetime as dt
 import json
 
 import numpy as np
@@ -70,6 +71,17 @@ def test_logs_once_and_refuses_a_second_evaluation(cfg):
     with pytest.raises(HeldoutAccessError, match="reference test evaluation"):
         _run(cfg, role="reference", config={"x": 3})
     assert len(read_log(cfg)) == 2
+
+
+def test_the_result_and_its_log_entry_say_when_they_were_written(cfg):
+    before = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    result = _run(cfg)
+    after = dt.datetime.now(dt.UTC)
+    (entry,) = read_log(cfg)
+    assert entry["written_at"] == result["written_at"]
+    assert before <= dt.datetime.fromisoformat(result["written_at"]) <= after
+    # The time is taken once the evaluation has run, so it is not named as a start.
+    assert "started_at" not in result and "started_at" not in entry
 
 
 def test_reference_evaluations_only_where_a_published_number_is_read(cfg):
