@@ -33,13 +33,24 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - The first reading of the reference curves took the best step at the end of the schedule as a sign that more steps would help, and proposed 400,000 steps. The curves are flat over the last 20,000 to 30,000 steps; the proposal was dropped (8.8-h).
 - The sentence-t5-base files declare float16 (`torch_dtype`), and the installed transformers loads the model so: the first encoding run was stopped, and the encoder is now loaded in float32 explicitly, with the precision written into the vectors' record.
 - A timing run on an H100 was started with the seed of a running L4 run of the same configuration, so both would have used one checkpoint file; the H100 run was stopped and started again with another seed, and timing runs use distinct seeds since.
+- The decoder sized its collision-code position by the largest collision code of every item, items first seen in the test period included: 55, 81 and 61 codes for seeds 0, 1 and 2, where the validation catalogue needs 33, 63 and 56. Its shape, and through the embedding table every later initial weight, depended on those items, in every generative run of this checkpoint: the reference size, both tuning stages and the finalists. The dependence is one integer per seed and its effect that of another seed, but it is ruled out by 8.3-d. It was found after both rungs were frozen, while the test period was being evaluated; the generative evaluation was stopped before it wrote anything (it had also filled the laptop's 17 GB of memory and 11 GB of swap, decoding 4,096 cases at once). Fixed in `7332f15` and `d54d9dc` (8.8-i), with tests that the model does not change when later items are added.
+- The content two-tower normalised its logQ add-one shares over every item of the table, items first seen in the validation and test periods included (about 0.004 nats on every in-batch logit). Its test-period evaluation had been logged; it was voided for this fault. The decision to void it was taken before its numbers were read; they were displayed afterwards, when the log was listed to void it.
+- The end token of a history shorter than 20 items had the level embedding of code position 0 instead of its own.
 - Validation records took their code digest from the files on disk when the record was written, which can be long after launch. It was found before any record was affected (the files stayed unchanged until stage a's records were written); a launched run now records the digest of the code it was launched with.
 
 **Technical decisions** (`docs/design.md`, 8.8-f and 8.8-h; `configs/m2.toml`).
 - Tuning order: width, depth, then dropout, learning rate and weight decay; the codebook stage only if the misses happen at the collision code. The batch probe met its rule (.0207 against at least .0192): later stages use batches of 1,024 with the probe's learning rate, warm-up, steps and evaluations.
 - The content two-tower: M1's sizes, learning rate and positions per batch (5,120 examples), an item tower with one hidden layer of 512, the best pass by validation NDCG@10 with a patience of 5. M1's objective is kept over the full softmax alone.
 
-**Next.** Freezing the generative retriever at width 128 (batches of 1,024) and the content two-tower at temperature 0.1; then the test period, the last step: the generative retriever's reference size and final configuration and the content two-tower's final configuration, every seed.
+**Test-period evaluations** (logged in `results/m2/heldout_log.jsonl`; Recall@50 and NDCG@50 over all cases):
+- content two-tower (rung `two_tower`), final, configuration `e7ff709715` (validation `bad7ade348`, temperature 0.1), seeds 0 to 2, 2026-12-06 at commit `9b24e76`: .0806 ± .0004, .0254 ± .0003. Voided for the logQ fault (8.8-i).
+
+**Technical decisions, after the faults above** (`docs/design.md` 8.8-i).
+- The decoder's collision position has the codes the validation catalogue needs and one reserved code (`collision_vocab = "first_pass"`); at test time an item numbered beyond reads as the reserved code in a history and cannot be listed. The content two-tower's logQ shares sum to one over the items with a training row (`logq_items = "trained"`), and its checkpoints keep the digest of their text vectors.
+- The test step decodes `eval_chunk` cases at a time and skips a configuration that already has a standing evaluation.
+- Both rungs' tuning is run again with the fixed code, by the same stages and rules; the first tuning's results stay under their own configuration hashes. The two sections frozen on 2026-12-06 return to their starting points until the redo freezes them again.
+
+**Next.** The redo of both rungs' tuning (8.8-i); then freezing, and the test period as the last step: the generative retriever's reference size and final configuration and the content two-tower's final configuration, every seed.
 
 ## 2026-12-06 (milestone 2, checkpoint 1: Video_Games data, harness, popularity, co-visitation, SASRec)
 
