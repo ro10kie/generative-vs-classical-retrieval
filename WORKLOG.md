@@ -71,7 +71,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
   - The smoke overlay's codebook has 8 codes a level, which leaves collision groups of up to 393 items in the stand-in data.
   - The overlay inherited the fixed 144 collision codes of 8.8-i. The second round of fixes introduced that fixed size, and the smoke run had not been repeated after it.
   - The overlay now sets 1,024 (`configs/m2_smoke.toml`). All five M2 notebooks then run top to bottom.
-- **A misleading timestamp.** A record's `started_at` is the time the record is written (`gvcr.provenance.provenance`). For a run launched on Modal, that is after the run has ended, not when it started. Renamed `written_at` on 2026-12-07; records written before keep the name `started_at` for the same time. A training record's own length is in `seconds_this_run`.
+- **A misleading timestamp.** A record's `started_at` is the time the record is written (`gvcr.provenance.provenance`). For a run launched on Modal, that is after the run has ended, not when it started. Renamed `written_at` on 2026-12-07 (commit `a042c4d`); records written before keep the name `started_at` for the same time. Nor is a training record's `seconds_this_run` the run's length: it times only the training loop in the process that wrote the record, without data loading, only the last segment after a resume, and about zero when a finished checkpoint is scored again, which then overwrites the record.
 
 **Technical decisions** (`docs/design.md` 8.8-i).
 - The generative retriever's final configuration is width 128 at depth 4 with batches of 1,024 (`13a9051f7f`), by the rule fixed before its seeds 1 and 2 ran.
