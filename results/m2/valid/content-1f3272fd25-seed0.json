@@ -1,0 +1,257 @@
+{
+  "experiment": "m2_valid",
+  "rung": "content",
+  "period": "valid",
+  "category": "Video_Games",
+  "config_hash": "1f3272fd25",
+  "config": {
+    "data": {
+      "category": "Video_Games"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10"
+    },
+    "encoder": "sentence-t5-base",
+    "content": {
+      "logq_items": "trained",
+      "dim": 128,
+      "hidden": 256,
+      "item_hidden": 512,
+      "temperature": 0.05,
+      "n_uniform": 32768,
+      "in_batch": false,
+      "lr": 0.001,
+      "batch_size": 1024,
+      "max_epochs": 100,
+      "patience": 5,
+      "matmul_precision": "high"
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "section": "content",
+  "checkpoint": "content-1f3272fd25-seed0.pt",
+  "hardware": {
+    "device": "cuda",
+    "machine": "x86_64 Linux",
+    "torch": "2.15.0+cu132",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "cuda": "13.2"
+  },
+  "text_digest": "bad1da498febbd97",
+  "best_epoch": 20,
+  "epochs": 25,
+  "stopped": "patience",
+  "metrics": {
+    "all": {
+      "cases": 33094,
+      "recall@10": 0.041064845591345864,
+      "ndcg@10": 0.020246819421845027,
+      "recall@50": 0.11470357164440684,
+      "ndcg@50": 0.03603133356149922
+    },
+    "seen": {
+      "cases": 23871,
+      "recall@10": 0.05169452473712873,
+      "ndcg@10": 0.02598941488388898,
+      "recall@50": 0.13732143605211344,
+      "ndcg@50": 0.044416795253519596
+    },
+    "unseen": {
+      "cases": 9223,
+      "recall@10": 0.013553073837146264,
+      "ndcg@10": 0.005383814296132004,
+      "recall@50": 0.05616393798113412,
+      "ndcg@50": 0.014328053061638164
+    },
+    "unseen_share": 0.27869100138998004,
+    "random_line": {
+      "unseen_items": 1094,
+      "all": {
+        "recall@10": 0.0025474497384824503,
+        "ndcg@10": 0.0011574489047592653,
+        "recall@50": 0.01273724869241225,
+        "ndcg@50": 0.0032856325798388784
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.009140767824497258,
+        "ndcg@10": 0.004153162100629201,
+        "recall@50": 0.04570383912248629,
+        "ndcg@50": 0.011789518009019609
+      }
+    },
+    "catalogue_items": 24070
+  },
+  "curve": [
+    {
+      "epoch": 1,
+      "loss": 8.687050281667222,
+      "ndcg@10": 0.010787452755389988
+    },
+    {
+      "epoch": 2,
+      "loss": 8.137395488675196,
+      "ndcg@10": 0.013383450528176707
+    },
+    {
+      "epoch": 3,
+      "loss": 7.998952368406779,
+      "ndcg@10": 0.01578139189924199
+    },
+    {
+      "epoch": 4,
+      "loss": 7.914523490348927,
+      "ndcg@10": 0.01686188965591097
+    },
+    {
+      "epoch": 5,
+      "loss": 7.857614313499105,
+      "ndcg@10": 0.016782360839775818
+    },
+    {
+      "epoch": 6,
+      "loss": 7.813355753062695,
+      "ndcg@10": 0.01598490502297356
+    },
+    {
+      "epoch": 7,
+      "loss": 7.780254624069181,
+      "ndcg@10": 0.016820166384537604
+    },
+    {
+      "epoch": 8,
+      "loss": 7.750690801453667,
+      "ndcg@10": 0.01813786025031322
+    },
+    {
+      "epoch": 9,
+      "loss": 7.727303510960613,
+      "ndcg@10": 0.016708810242385005
+    },
+    {
+      "epoch": 10,
+      "loss": 7.703118098765623,
+      "ndcg@10": 0.018032757861238796
+    },
+    {
+      "epoch": 11,
+      "loss": 7.682272399711747,
+      "ndcg@10": 0.017498582458939385
+    },
+    {
+      "epoch": 12,
+      "loss": 7.666901970508241,
+      "ndcg@10": 0.019483568986012077
+    },
+    {
+      "epoch": 13,
+      "loss": 7.647253454007268,
+      "ndcg@10": 0.019154433819199023
+    },
+    {
+      "epoch": 14,
+      "loss": 7.633411854044462,
+      "ndcg@10": 0.018776892480611946
+    },
+    {
+      "epoch": 15,
+      "loss": 7.618429637435782,
+      "ndcg@10": 0.019375722557883345
+    },
+    {
+      "epoch": 16,
+      "loss": 7.603586898406081,
+      "ndcg@10": 0.01955350452650167
+    },
+    {
+      "epoch": 17,
+      "loss": 7.589029313537849,
+      "ndcg@10": 0.018379679018739385
+    },
+    {
+      "epoch": 18,
+      "loss": 7.575719278126042,
+      "ndcg@10": 0.019704286880447515
+    },
+    {
+      "epoch": 19,
+      "loss": 7.564971755790257,
+      "ndcg@10": 0.01974189081204243
+    },
+    {
+      "epoch": 20,
+      "loss": 7.5504412915623815,
+      "ndcg@10": 0.020246819421845027
+    },
+    {
+      "epoch": 21,
+      "loss": 7.539618606309036,
+      "ndcg@10": 0.01979624104835689
+    },
+    {
+      "epoch": 22,
+      "loss": 7.525862242644495,
+      "ndcg@10": 0.01984605901115373
+    },
+    {
+      "epoch": 23,
+      "loss": 7.516361494889696,
+      "ndcg@10": 0.01988648941403927
+    },
+    {
+      "epoch": 24,
+      "loss": 7.502889510511185,
+      "ndcg@10": 0.019504273413855022
+    },
+    {
+      "epoch": 25,
+      "loss": 7.491521312948944,
+      "ndcg@10": 0.019602014097015605
+    }
+  ],
+  "seconds_this_run": 99.9,
+  "resumed_after_epoch": 0,
+  "segments": [
+    {
+      "from_epoch": 1,
+      "to_epoch": 25,
+      "code_digest": "591775b81530a279"
+    }
+  ],
+  "parameters": 788736,
+  "checkpoint_sha256_16": "e1d9e32d10398a35",
+  "code_digest": "ffe8bda8017106dc",
+  "commit": "80a8628",
+  "dirty": false,
+  "written_at": "2026-12-07T22:09:57+00:00",
+  "seed": 0,
+  "config_source": [
+    "configs/m2.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
