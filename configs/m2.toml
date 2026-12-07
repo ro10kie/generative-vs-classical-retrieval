@@ -62,7 +62,7 @@ batch_size = 2048                 # train_batch_size
 max_epochs = 300                  # epochs
 patience = 10                     # stopping_step, on validation NDCG@10 ([eval] select)
 seeds = [0, 1, 2]
-gpu = "L4"
+gpu = "H100"                      # where it trains, not part of the configuration; checkpoint 1 ran on L4s
 
 [sasrec_tuning]                   # stages of the tuning on validation (8.4): one seed each,
                                   # every variant on top of [sasrec_reference], so a stage
@@ -125,7 +125,7 @@ batch_size = 2048
 max_epochs = 300
 patience = 10
 seeds = [0, 1, 2]
-gpu = "L4"
+gpu = "H100"                      # where it trains, not part of the configuration; checkpoint 1 ran on L4s
 
 [genret_reference]                # gvcr.m2.genret, genret_train, tokenizer, beam; fixed in advance
                                   # (8.3-i): SpecGR's TIGER sizes for Video_Games (8.8-g)
