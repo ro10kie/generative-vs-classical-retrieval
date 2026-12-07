@@ -441,13 +441,32 @@ Recall@50 and 3.2% above in NDCG@50, and the reference size 2.5% and 1.3% below:
 The generative retriever finds almost no unseen target (4 to 9 of 25,002 per seed; SpecGR's TIGER
 finds none), as 8.5 expected. The content two-tower reaches a Recall@50 of .0430 on unseen cases,
 against .0190 for the random line, .0118 for SpecGR's UniSRec and .0765 for its LIGER. With 60% of
-the test cases unseen, it is the best rung over all cases (.0821, .0256), above the best row of
-SpecGR's Table 1 (SpecGR with an auxiliary drafter, .0778, .0239); on seen cases the generative
-retriever is ahead (Recall@50 .1457 against .1414, and .1385 for SASRec). Differences from
-SpecGR's runs that could explain these (8.5): here the tokenizer is residual k-means instead of an
-RQ-VAE, the decoder is written in this repository and its decoding is constrained to the
-catalogue; the content two-tower has milestone 1's GRU query tower and objective; and each number
-here is a mean over 3 seeds, where SpecGR's are single numbers.
+the test cases unseen, which follows from testing models that are not refitted (8.3-c), it is the
+best rung over all cases (.0821, .0256), above the best row of SpecGR's Table 1 (SpecGR with an
+auxiliary drafter, .0778, .0239). Differences from SpecGR's runs that could explain these (8.5):
+here the tokenizer is residual k-means instead of an RQ-VAE, the decoder is written in this
+repository and its decoding is constrained to the catalogue; the content two-tower has milestone
+1's GRU query tower and objective; and each number here is a mean over 3 seeds, where SpecGR's
+are single numbers.
+
+On seen cases the three trained rungs lie within 5% of each other (Recall@50 .1457 for the
+generative retriever, .1414 for the content two-tower, .1385 for SASRec), which is no finding on
+a category of this size (8.3-j). On validation (seed 0, `results/m2/slices/`), SASRec and the
+generative retriever are level where every history item has a training row (.1073 and .1053);
+the generative retriever is ahead where the history holds an item without one (.1100 against
+.0954), which SASRec cannot read. Such histories are 62% of the test cases.
+
+What training adds to the content two-tower is on popular targets. A list with nothing fitted,
+the items nearest in frozen text vectors to a case's last history item (`text_neighbours`, a
+reference and no rung of the ladder; scored on validation only), reaches a Recall@50 of .056 on
+unseen validation targets, where the trained tower reaches .066 ± .016 over its seeds. On targets
+with 1 to 4 and with 5 to 19 training rows it reaches .057 and .064, where the tower's seed 0
+reaches .024 and .043; with 20 or more rows it reaches .063 against the tower's .221. The tower's
+recall on unseen targets is about what the frozen text vectors give without training, and on
+rare seen targets it is below them (`docs/design.md`, 8.10). Items without a training row also
+differ in their text: 27% have a description, against 79% of the others
+(`results/m2/dataset/Video_Games.json`); what part of either list's unseen-target recall rests on
+that is not measured.
 
 Tuning (`configs/m2.toml`; results in `results/m2/valid/`, `WORKLOG.md`): popularity's window
 among 30, 90 and 365 days and the whole period; co-visitation over 87 configurations in two
@@ -464,7 +483,11 @@ generative retriever: width and a probe of the batch size, then depth and dropou
 three finalists with 3 seeds, chosen by a rule fixed before their seeds 1 and 2 ran (within .0008
 of the best mean validation NDCG@10, fewer parameters, then fewer training hours). Both rungs'
 tuning was run a second time after a review found that items first seen after training could
-change the models (8.8-i).
+change the models (8.8-i). The three trained rungs were not tuned alike: 23 SASRec
+configurations, 13 content two-tower configurations with 3 seeds each, and 8 generative-retriever
+configurations, whose learning rate on its own, weight decay, codebook size and beam width were
+not varied. Their validation NDCG@10 (.0214, .0209 and .0213) lie within their spreads over seeds,
+so the order of the three on Video_Games is no finding.
 
 Hardware: SASRec trained on one NVIDIA L4 per run, the generative retriever and the content
 two-tower on one NVIDIA H100 per run with TF32 matrix products (Modal; PyTorch 2.15.0, CUDA 13.2).
@@ -525,10 +548,12 @@ Milestone 2:
   (`tests/test_m2_genret.py`); with enough beams the constrained beam search gives the exact
   ranking, and its lists stay inside the catalogue (`tests/test_m2_beam.py`); both new rungs'
   training resumes exactly (`tests/test_m2_genret_train.py`, `tests/test_m2_content.py`).
-- Neither new rung depends on items first seen after training: with an item first seen in the
-  test period present, absent or given another text, the decoder's shape, both rungs' weights,
-  curves and validation metrics, and the validation catalogue's semantic IDs stay the same
-  (`tests/test_m2_runs.py`). On the H100, the content two-tower's item vectors and validation
+- Neither new rung depends on items first seen in the test period: with such an item present,
+  absent or given another text, the decoder's shape, both rungs' weights, curves and validation
+  metrics, and the validation catalogue's semantic IDs stay the same (`tests/test_m2_runs.py`).
+  Which items first appear in the validation period does enter the collision numbering of about
+  3.5% of the training items, a dependence the design accepts (`docs/design.md`, 8.8-b). On the
+  H100, the content two-tower's item vectors and validation
   scores are bitwise the same with and without those items in its item table
   (`scripts/m2_check_content_scoring.py`).
 - The test step evaluates only the configurations named by their validation hashes, every
@@ -586,6 +611,7 @@ uv run python scripts/m2_baselines.py valid covisit --grid stage1   # then --gri
 uv run python scripts/m2_baselines.py valid popularity --slices      # error analysis; also covisit
 uv run python scripts/m2_download.py --model sentence-t5-base         # the pinned text encoder
 uv run python scripts/m2_embed.py                     # item text vectors (local CPU)
+uv run python scripts/m2_baselines.py valid text_neighbours --slices   # the untrained reference
 uv run modal run src/gvcr/m2/modal_app.py::upload     # prints the command that fills the volume
 uv run python scripts/m2_sasrec.py valid --section sasrec_reference  # 3 seeds, Modal L4s
 uv run python scripts/m2_sasrec.py valid --stage a    # also b, c, edge; finalists with --seeds 1 2
