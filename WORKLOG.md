@@ -9,6 +9,10 @@ Dated log of what was tried, what happened, what was found, what failed, technic
   - the content two-tower's stages a, b and c, 3 seeds each;
   - the generative retriever's reference size (3 seeds), its stages a and b (seed 0), and three finalists with seeds 1 and 2. The finalists and the rule that chooses among them were fixed before seeds 1 and 2 ran.
 - The error analysis on validation (8.3-e) of each rung's best configuration, seed 0.
+- A check on an H100 of the content two-tower's validation scoring, with and without the items first seen in the test period in its item table (`scripts/m2_check_content_scoring.py`).
+- Two tests:
+  - that the test step decodes `eval_chunk` cases at a time;
+  - that both rungs' weights, curves and validation metrics, and the decoder's shape and the validation catalogue's codes, stay the same when the item first seen in the test period is added, removed or given another text. Each of the two faults of 8.8-i's first list, put back, makes this test fail.
 
 **Found.** Validation NDCG@10 throughout; mean ± standard deviation over 3 seeds unless a seed is named.
 - **Content two-tower, stage a.** M1's objective .0198 ± .0006; the full softmax alone .0192 ± .0014.
@@ -48,9 +52,14 @@ Dated log of what was tried, what happened, what was found, what failed, technic
     - Where the first code is not listed, the model ranks it 11th or lower in 91.1% of the cases. The list spans a median of 15 first codes.
   - Recall@50 by the target's training rows: .0009 with none, .0046 with 1 to 4, .047 with 5 to 19, .231 with 20 or more. Against the content two-tower above, the decoder is ahead only on targets with 5 or more rows.
   - Its validation NDCG@10 is flat over the last 7,500 steps of its schedule.
+- **Content scoring on the GPU.** Run with TF32, as in training: for `ff8ebcd2df` and `db916bcf8c`, 3 seeds each, the item vectors, scores and validation metrics are bitwise the same with and without the 1,542 items first seen in the test period in the item table.
 - **CPU against GPU.** Validation metrics computed again on the laptop CPU (float32) differ from the H100 runs' own evaluation (TF32) by at most 4 cases of 33,094 in Recall@50. Earlier configurations show the same.
 
 **Failed.**
+- **What the test step evaluated.** The test step evaluated whatever `[genret]` and `[content]` held.
+  - Run before the freeze, it would have evaluated the reference size as the final configuration, because the two sections were then equal. 8.3-i would then have refused the real final configuration.
+  - Nothing was run. The test commands now take each role's validation hash (`--expect`) and refuse anything else before any evaluation.
+  - They also refuse a checkpoint file whose digest differs from its validation record's.
 - **Smoke run of the decoder notebook.** The notebooks' smoke run stopped at `m2_04`.
   - The smoke overlay's codebook has 8 codes a level, which leaves collision groups of up to 393 items in the stand-in data.
   - The overlay inherited the fixed 144 collision codes of 8.8-i. The second round of fixes introduced that fixed size, and the smoke run had not been repeated after it.
