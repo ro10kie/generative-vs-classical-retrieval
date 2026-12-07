@@ -82,10 +82,10 @@
     "gpu": "NVIDIA H100 80GB HBM3",
     "cuda": "13.2"
   },
-  "code_digest": "9fc04a4077e7d290",
-  "commit": "50d8a2c",
-  "dirty": true,
-  "written_at": "2026-12-07T18:31:30+00:00",
+  "code_digest": "ef34b179418c3053",
+  "commit": "32899f3",
+  "dirty": false,
+  "written_at": "2026-12-07T18:46:38+00:00",
   "seed": null,
   "config_source": [
     "configs/m2.toml",
