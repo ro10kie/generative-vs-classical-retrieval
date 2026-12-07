@@ -197,6 +197,16 @@ def build_tables(df: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataF
     return interactions, items, users
 
 
+def site_matches(count: int, site_k: float | None) -> bool:
+    """Whether a count rounds to the site's figure: to one decimal of a thousand, or of a
+    million when the site writes millions (gvcr.m2.published.SITE_5CORE_K)."""
+    if site_k is None:
+        return False
+    if site_k >= 1000:
+        return round(count / 1e6, 1) == round(site_k / 1000, 1)
+    return round(count / 1000, 1) == site_k
+
+
 def site_comparison(category: str, df: pl.DataFrame) -> dict:
     """Counts of the files next to the site's 5-core table (thousands, one decimal)."""
     counts = {
@@ -210,7 +220,7 @@ def site_comparison(category: str, df: pl.DataFrame) -> dict:
         name: {
             "count": n,
             "site_k": site.get(name),
-            "matches": site.get(name) is not None and round(n / 1000, 1) == site[name],
+            "matches": site_matches(n, site.get(name)),
         }
         for name, n in counts.items()
     }

@@ -6,8 +6,10 @@ docs/design.md.
 
 from __future__ import annotations
 
-# The dataset site's 5-core tables (amazon-reviews-2023.github.io, read 2026-12-06), in
-# thousands, rounded to one decimal as the site gives them.
+# The dataset site's 5-core tables (amazon-reviews-2023.github.io, read 2026-12-06; the
+# Home_and_Kitchen rows on 2026-12-07 from data_processing/5core.html), in thousands. The site
+# rounds to one decimal: below a million in thousands (814.6K), from a million on in millions
+# (28.2M, here 28200.0), so a count of a million or more is compared in millions.
 SITE_5CORE_K = {
     "Video_Games": {
         "users": 94.8,
@@ -16,6 +18,14 @@ SITE_5CORE_K = {
         "train": 736.8,
         "valid": 34.5,
         "test": 43.2,
+    },
+    "Home_and_Kitchen": {
+        "users": 2900.0,
+        "items": 763.6,
+        "interactions": 28200.0,
+        "train": 21400.0,
+        "valid": 3300.0,
+        "test": 3600.0,
     },
 }
 

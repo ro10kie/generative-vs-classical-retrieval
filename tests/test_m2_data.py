@@ -219,3 +219,13 @@ def test_download_verification_rejects_a_changed_file(tmp_path):
         verify(path, PinnedFile("f.csv", 4, good.sha256))
     with pytest.raises(ValueError, match="sha256"):
         verify(path, PinnedFile("f.csv", 3, hashlib.sha256(b"abd").hexdigest()))
+
+
+def test_site_counts_are_compared_at_the_precision_the_site_writes():
+    from gvcr.m2.data import site_matches
+
+    assert site_matches(814_586, 814.6) and not site_matches(814_686, 814.6)
+    # the site writes 28.2M: a count that rounds to 28.2 million matches
+    assert site_matches(28_160_000, 28200.0) and site_matches(28_240_000, 28200.0)
+    assert not site_matches(28_260_000, 28200.0) and not site_matches(28_140_000, 28200.0)
+    assert not site_matches(10, None)
