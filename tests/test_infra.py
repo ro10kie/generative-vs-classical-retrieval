@@ -198,6 +198,20 @@ def test_overrides_reject_malformed_and_unknown_keys():
     assert cfg["eval"]["setting"] == "strict"
 
 
+def test_the_content_towers_correction_is_an_optional_key():
+    from gvcr.m2.runs import rung_config
+
+    plain = load_config("configs/m2.toml")
+    assert "logq" not in plain["content"]  # left out: the correction per sampler, the old hash
+    changed = load_config("configs/m2.toml", overrides={"content": {"logq": "mixture"}})
+    assert changed["content"]["logq"] == "mixture"
+    assert rung_config(changed, "content")[0] != rung_config(plain, "content")[0]
+    with pytest.raises(KeyError, match="content.logQ"):
+        load_config("configs/m2.toml", overrides={"content": {"logQ": "mixture"}})
+    with pytest.raises(KeyError, match="sasrec.logq"):  # the key belongs to one section
+        load_config("configs/m2.toml", overrides={"sasrec": {"logq": "mixture"}})
+
+
 @pytest.mark.parametrize("value", ["False", "True", "1", "0"])
 def test_a_switch_takes_true_or_false_and_off_is_left_out(value):
     from gvcr.config import parse_overrides
