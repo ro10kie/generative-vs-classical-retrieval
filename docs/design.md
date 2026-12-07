@@ -956,4 +956,19 @@ Decided after the timing runs (2026-12-07):
 - The content two-tower is unchanged.
 - Beyond (a), and because the comparison is with tuned classical methods: popularity's window (its days grid) and then co-visitation (`[covisit_grid] home`, 8 settings) are chosen again on the tenth, by NDCG@10.
 
+Outcome of that choice (2026-12-07, on the tenth, by NDCG@10; records tagged `-tenth` in `results/m2/valid/`):
+
+- Popularity: the last 365 days (.00287), against .00278 for 30 days, .00272 for Video_Games' 90 and .00172 for all training rows.
+- Co-visitation, with that popularity list: the best of `home` was window 20, recency decay 0.3 and 200 neighbours (.00407, against .00369 for Video_Games' configuration). It lay on the grid's edge, so 4 more settings were tried (`home2`).
+- The chosen co-visitation configuration is window 20, recency decay 0.6 and 500 neighbours (.00427). With 200 neighbours it scores .00427 as well, and recency 1.0 scores .00341.
+
+On all validation cases the two score:
+
+| Rung | NDCG@10 | Recall@50 |
+|---|---|---|
+| Popularity | .00291 | .01557 |
+| Co-visitation | .00411 | .01509 |
+
+Co-visitation's Recall@50 stays a little below popularity's.
+
 The order: the data on Modal, with its counts; the history cap and the tokenizer's sizes confirmed; a timing run of each neural rung on the tenth; the checkpoint's limit confirmed again with the owner, together with Modal's current ceiling (CLAUDE.md); then the runs.
