@@ -873,6 +873,24 @@ Checked on Video_Games in a folder of its own on the volume (`scripts/m2_check_r
 
 By the size of the files, a Home_and_Kitchen test row holds about 22 history items on average (8.3-b), so the cap cuts many more cases than on Video_Games. The count is made after the conversion, with no prediction involved (8.3-i, step 1). The cap is confirmed with that count in hand.
 
+Counted (2026-12-07; `scripts/m2_history_lengths.py`, `results/m2/dataset/Home_and_Kitchen-history-lengths.json`). A case's whole history is its user's earlier rows:
+
+| Period | Cases | Mean / median length | Cut at 20: cases; history items left out | Cut at 50: cases; history items left out |
+|---|---|---|---|---|
+| Training examples | 18,589,998 | 8.4 / 4 | 6.9%; 25.3% | 1.6%; 13.5% |
+| Validation | 3,187,540 | 14.5 / 6 | 12.4%; 41.4% | 3.6%; 27.9% |
+| Test | 3,505,061 | 22.4 / 8 | 23.6%; 52.8% | 9.4%; 32.9% |
+
+On Video_Games (`results/m2/dataset/Video_Games-history-lengths.json`) a cap of 20 cuts 7.5%, 8.5% and 8.1% of the training examples, validation and test cases, and a cap of 50 cuts 1.9% of each.
+
+Recommendation with the count in hand: 20.
+
+- Every rung reads the same cut history, so the cut favours no rung.
+- It is Video_Games' setting and that of the published numbers.
+- A cap of 50 would multiply the decoder's cost per case within a checkpoint whose decoder runs are already capped.
+
+What the cut costs each rung is not measured here.
+
 **8.9-c SASRec's loss at 763.6K items.**
 
 - **(a) Full softmax over the items with a training row, as on Video_Games (recommended).** It is the same objective as the Video_Games rung, and the one that puts SASRec ahead in the comparisons of 8.5 (arXiv 2611.40864, and 2508.14910 Table 2). The logits and their gradient fit on an 80 GB H100. If memory or time requires, the loss is computed over chunks of the catalogue, with the same result.
@@ -894,5 +912,24 @@ By the size of the files, a Home_and_Kitchen test row holds about 22 history ite
   - SASRec keeps its frozen configuration.
 - (b) As (a), and in addition one stage per rung, with seed 0 on the tenth, over the settings that moved validation most on Video_Games: SASRec's weight decay, the content two-tower's batch size and temperature, and the decoder's width. That is about 6 to 9 more runs.
 - (c) The whole tuning of Video_Games again. Several times the checkpoint's limit.
+
+Counted for the tokenizer (2026-12-07; `scripts/m2_genret.py codes`, `results/m2/codes/`), on the validation catalogue's 706,100 items, three levels:
+
+| Codebook, seed | Items sharing their first three codes | Largest group | Items in groups of 20 or more |
+|---|---|---|---|
+| 144, seed 0 | 81.7% | 569 | 26.0% |
+| 256, seed 0 | 66.5% | 508 | 12.4% |
+| 256, seed 1 | 65.9% | 528 | 11.8% |
+| 256, seed 2 | 66.3% | 421 | 12.6% |
+| Video_Games, 144, seed 0 | 45.0% | 33 | 1.2% |
+
+144 codes a level do not fit. By the rule of (a), the codebook becomes 256 and the collision position grows. Proposed: 1,024 collision codes, which hold every seed's largest group (528) with room. The cost is only a larger output at the last position.
+
+The code space stays far more crowded than Video_Games':
+
+- a tenth of the items sit in groups of 20 or more;
+- inside a group, the collision code follows the item index and carries nothing from the text.
+
+A fourth level of codes would shrink the groups. It would cost a fifth token per item (histories of 100 tokens, five decoding steps), and it would depart from the three levels of Video_Games and of SpecGR, so it is not proposed. The error analysis before freezing counts the misses at the collision code (8.8-h), as on Video_Games.
 
 The order: the data on Modal, with its counts; the history cap and the tokenizer's sizes confirmed; a timing run of each neural rung on the tenth; the checkpoint's limit confirmed again with the owner, together with Modal's current ceiling (CLAUDE.md); then the runs.
