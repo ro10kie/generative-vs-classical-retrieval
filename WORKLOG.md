@@ -2,6 +2,42 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-07 (milestone 2, checkpoint 3: three diagnostics after the review)
+
+All on validation cases; nothing here reads a test period. Tables and commands: `docs/design.md`, 8.10.
+
+**Tried.**
+- The untrained text-neighbour list as a recorded reference: the catalogue ranked by the cosine of the frozen text vectors with the last history item, on both categories, with its breakdown (`scripts/m2_baselines.py valid text_neighbours --slices [--modal]`).
+- Each category's decoder (seed 0) scored with 50, 100 and 200 beams (`scripts/m2_check_beams.py`).
+- The content two-tower's objective with a setting for its correction (`logq`, `gvcr.m2.content`): left out, the objective as frozen; `"mixture"`, the form of Yang et al.'s equation 5; `"none"`, no correction; `n_uniform = 0`, the batch's distinct targets as the only candidates.
+  - Four variants against the frozen objective: the mixture, the full softmax alone, in-batch candidates alone with the correction and without it.
+  - Video_Games: 3 seeds each to their early stop. Home_and_Kitchen: seed 0, two passes each. Then each variant's seed 0 by the target's training rows (`scripts/m2_content.py slices --modal --set ...`).
+- Tests of the objective: every variant against a candidate-by-candidate computation, its gradient against finite differences, single precision at shares near 1e-7, no random draw without uniform candidates. Eight deliberate faults put into the loss each make a test fail.
+
+**Found.**
+- **The untrained list** reaches about the same Recall@50 whatever the target's training rows: .056 to .064 on Video_Games, .008 to .010 on Home_and_Kitchen. The trained tower (seed 0) is ahead only on targets with 20 or more rows (Video_Games .221 against .063, Home_and_Kitchen .025 against .008); on targets with 1 to 4 rows it is behind (.024 against .057, .0001 against .0095).
+- **Beams.** On Video_Games 100 beams add 1.0% to Recall@50 and nothing to NDCG@10. On Home_and_Kitchen (the tenth) Recall@50 is .0153 with 50 beams, .0176 with 100 and .0186 with 200.
+- **The form of the correction does not matter.**
+  - Video_Games, NDCG@10 over 3 seeds: frozen .0209 ± .0006, mixture .0200 ± .0001, full softmax alone .0203 ± .0006, in-batch candidates alone with the correction .0195 ± .0004.
+  - Home_and_Kitchen after two passes (seed 0): mixture .0027, full softmax alone .0027, in-batch alone with the correction .0024; the frozen objective's three seeds end at .0028 ± .0001.
+  - Each of them finds targets with 20 or more rows and few others, the full softmax included (Home_and_Kitchen: .0214 to .0253 with 20 or more rows, at most .0005 in every other group).
+- **The mixture estimates the full softmax**: on Home_and_Kitchen the same training loss after each pass (12.44 and 12.24 nats against 12.43 and 12.24) in 251 s against 1,225 s.
+- **Without a correction the tower ranks without popularity.** Recall@50 is about the same in every group. On Video_Games it is above the untrained list in every group (.068 to .092) and far below the frozen objective over all cases (NDCG@10 .0121 ± .0004). On Home_and_Kitchen, with 1,023 in-batch candidates and two passes, it is below the untrained list (.003 to .004).
+- **On Home_and_Kitchen the tower's full-softmax loss (12.24 nats after two passes) is above SASRec's (11.85)** and above the entropy of the training targets (11.92, the ad hoc count of the entry below). A model with an embedding per item holds an item's popularity in it; this tower has to compute it from the item's text.
+- **The sources do not agree on the positive.** Yi et al. (2019) and TensorFlow's note correct it like any candidate. Yang et al. leave it uncorrected and give no scale for the count they subtract from the negatives. Khrylchenko et al. (arXiv 2507.09331v2, section 3.2) write that leaving it uncorrected does not follow from Bengio and Senécal's derivation, and propose another loss (not run).
+
+**Failed.**
+- **The expectation behind the third diagnostic.** The comparison was run expecting that the objective's departure from its sources (8.10, finding 3) explained part of the tower's weakness on rare targets. It does not: the full softmax, which samples nothing, shows the same weakness on both categories.
+- **The first tests of the new setting** compared values in double precision only. They passed with the positive's gradient cut, with a count that fails in single precision at shares below 1e-7, and with double-precision logits in training; none of these faults was in the code. The tests now cover them.
+- **The setting as first written** accepted the default written out, under a second configuration hash, and accepted a correction together with `in_batch = false`, where it did nothing. Both are refused now.
+
+**Technical decisions.**
+- `logq` is left out for the frozen objective, its only spelling, so one objective has one configuration hash.
+- The mixture's count is the number of times an item is expected in the whole candidate list. With the positive uncorrected, that is the scale under which the corrected negatives estimate the full softmax's sum.
+- Video_Games' frozen content configuration stays as it is: no variant is above it on validation, and its test period is not evaluated again.
+
+**Next.** The tuning protocol for Home_and_Kitchen, laid out in `docs/design.md` before any run. For the content two-tower its open point is no longer the correction: it is whether popularity is learned from the text or supplied to the score, and how an objective without a correction is trained at this size.
+
 ## 2026-12-07 (milestone 2, checkpoint 3: Home_and_Kitchen's data and first runs; a review of milestone 2)
 
 **Tried.**
