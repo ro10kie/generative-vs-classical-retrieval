@@ -1,0 +1,40 @@
+{
+  "experiment": "m2_embeddings",
+  "category": "Home_and_Kitchen",
+  "encoder": "sentence-t5-base",
+  "max_seq_length": 256,
+  "items": 763636,
+  "dimensions": 768,
+  "empty_texts": 2,
+  "tokens_mean": 307.93514187387706,
+  "tokens_median": 287.0,
+  "texts_cut_at_max_seq_length": 427106,
+  "norms_min_max": [
+    0.9999998211860657,
+    1.0000001192092896
+  ],
+  "vectors_sha256_16": "eb0658807877dc3b",
+  "encoded_apart_by_first_period": true,
+  "device": "cuda",
+  "dtype": "torch.float32",
+  "seconds": 907.8,
+  "commit": "548aa16",
+  "dirty": false,
+  "written_at": "2026-12-07T16:27:11+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "x86_64 Linux 4.19.0-gvisor",
+    "processor": "",
+    "python": "3.12.10",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "matmul_precision": "highest"
+}
