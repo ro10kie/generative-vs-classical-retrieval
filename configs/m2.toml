@@ -180,25 +180,26 @@ finalists = [  # after the redo (8.8-i): the best single run, width 128 at batch
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
 
-[genret]                          # tuned on validation (8.8-d, 8.8-h); its freezing of 2026-12-06
-                                  # was undone by the tuning's redo (8.8-i): until frozen again,
-                                  # the reference size
+[genret]                          # tuned on validation (8.8-d, 8.8-h); frozen again on 2026-12-07
+                                  # after the tuning's redo (8.8-i), by the finalists' rule: within
+                                  # .0008 of the best mean validation NDCG@10 over three seeds, with
+                                  # the same parameters and fewer training hours
 collision_codes = 144
 levels = 3
 codebook = 144
 kmeans_iter = 100
-width = 64
+width = 128
 layers = 4
 heads = 4
 head_dim = 64
 ff = 1024
 dropout = 0.1
-lr = 0.001
-warmup = 10000
+lr = 0.002                        # with batches of 1,024: stage a's probe (8.8-h)
+warmup = 2500
 weight_decay = 0.05
-batch_size = 256
-max_steps = 200000
-eval_every = 10000
+batch_size = 1024
+max_steps = 50000
+eval_every = 2500
 patience = 5
 beams = 50
 eval_chunk = 1024
@@ -206,10 +207,10 @@ matmul_precision = "high"
 seeds = [0, 1, 2]
 gpu = "H100"
 
-[content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes,
-                                  # learning rate and batch size (6.1-d; 6.2: about 5,200 positions);
-                                  # its freezing of 2026-12-06 was undone by the tuning's redo
-                                  # (8.8-i): until frozen again, M1's configuration
+[content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes and
+                                  # learning rate (6.1-d); frozen again on 2026-12-07 after the
+                                  # tuning's redo (8.8-i): batches of 1,024, the best mean
+                                  # validation NDCG@10 over three seeds (M1's: 5,120)
 logq_items = "trained"            # logQ's shares over the items with a training row (8.8-i)
 dim = 128                         # tower output, cosine scores
 hidden = 256                      # the query tower's GRU
@@ -218,7 +219,7 @@ temperature = 0.05
 n_uniform = 32768                 # more than the items with a training row: every such item once
 in_batch = true                   # false: the full softmax alone, no in-batch candidates (8.8-f)
 lr = 0.001                        # Adam
-batch_size = 5120                 # training examples per batch
+batch_size = 1024                 # training examples per batch
 max_epochs = 100                  # passes over the training examples, at most
 patience = 5                      # passes without a better validation NDCG@10
 matmul_precision = "high"         # TF32 matrix products
@@ -226,7 +227,9 @@ seeds = [0, 1, 2]
 gpu = "H100"
 
 [content_tuning]                  # variants on top of [content] (8.8-f); scripts/m2_content.py
-                                  # valid --stage <name> --seeds 0 1 2. Results in WORKLOG.md
+                                  # valid --stage <name> --seeds 0 1 2. Results in WORKLOG.md.
+                                  # The redo's stages ran on top of M1's configuration (batches of
+                                  # 5,120): add --set batch_size=5120 to run them again
 a = [{in_batch = false}]          # the full softmax alone
 b = [  # one at a time from [content] (M1's objective, better than stage a's variant), 3 seeds
   {temperature = 0.03},
