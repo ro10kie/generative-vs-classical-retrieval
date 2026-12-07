@@ -2,7 +2,7 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
-## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning stage a)
+## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning)
 
 **Tried.**
 - Encoded every item's text (SpecGR's fields and cleaning, `docs/design.md` 8.8-a) with sentence-t5-base at Hugging Face commit `fc5d462`, in float32, on the laptop CPU.
@@ -11,7 +11,8 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - The reference-size configuration (SpecGR's TIGER sizes for Video_Games), 3 seeds on H100s.
 - An error analysis of a trained decoder on validation (`scripts/m2_genret.py slices`): how many of the target's leading codes the list reaches, recall by the size of the target's collision group, and the rank the model gives the target's first code before decoding.
 - Tuning stage a (8.8-h, seed 0): width 128 and 256, and a probe of batches of 1,024 at width 64 (learning rate 0.002, 2,500 warm-up steps, 50,000 steps, an evaluation every 2,500).
-- A variant of the content two-tower's objective, the full softmax alone (`in_batch = false`, 8.8-f); not yet run.
+- Tuning stage b (seed 0, with the probe's batch settings): width 128 at depths 4, 2 and 6, and width 256 with dropout 0.2.
+- The content two-tower with M1's objective and with the full softmax alone (`in_batch = false`, 8.8-f), 3 seeds each; then its stage b, seven settings varied one at a time from M1's objective, 3 seeds each.
 
 **Found.**
 - Tokenizer, 3 levels of 144 codes (seed 0): 17,406 distinct prefixes for 25,612 items; 12,053 items (47%) share their first three codes with another; the largest group has 55. With 256 codes 34% and 37, with 64 codes 74% and 102. Only 353 items have a text vector identical to another item's: the sharing comes from the k-means levels, not from duplicate text.
@@ -21,6 +22,9 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - Error analysis of the reference size (seed 0, `results/m2/slices/genret-ed41d308a5-seed0.json`). Of the seen cases missed at K = 50, 49.7% have no listed item with the target's first code, 32.2% share only the first code, 13.4% the first two, and 4.6% the first three, a miss at the collision code. Where no listed item has the target's first code, the model ranks that code 11th to 30th in 41.7% of the cases and lower in 47.8%, while the 50 listed items span a median of 13 first codes: these misses come from the model's ranking, not from the beam's pruning. On seen cases Recall@50 rises with the size of the target's collision group: .119 for targets alone in their group, .142 for groups of 2 to 4, .170 for 5 to 19, .217 for 20 or more.
 - Stage a, seed 0 (NDCG@10; Recall@50 and NDCG@50 on seen cases): width 128 .0224, .1492, .0504; width 256 .0217, .1415, .0484, best at step 130,000 and stopped by patience at 180,000 while its training loss kept falling (1.81 to 1.64); the batch probe .0207, .1387, .0466; the reference size's seed 0 .0200, .1393, .0462. The probe ran in 33 minutes against 53 to 58: a step of 1,024 examples costs about twice a step of 256, and the 20 evaluations take the same time.
 - Width 128 misses in the same way as the reference size (48.5% of the seen misses at the first code, 4.5% at the collision code); its gains are largest on targets with 5 to 19 training rows (Recall@50 .032 to .051) and on histories of 10 or more items.
+- Stage b, seed 0 (NDCG@10; Recall@50 on seen cases): width 128 at depth 4 .0220, .1475; at depth 2 .0215, .1407; at depth 6 .0218, .1429, best at step 30,000 and stopped by patience at 42,500; width 256 with dropout 0.2 .0223, .1472, against .0217 for width 256 with dropout 0.1 in stage a. The four lie within .0008 of each other, and of width 128 with batches of 256 (.0224). The error analysis of width 128 and of width 256 shows stage a's misses unchanged: 48% to 49% of the seen misses at the first code, 4.5% to 4.8% at the collision code.
+- The content two-tower (NDCG@10, 3 seeds): M1's objective .0201 ± .0006, the full softmax alone .0191 ± .0002; on unseen cases Recall@50 .0583 and .0558, against a random line of .0457. In its stage b, temperature 0.1 is best (.0209 ± .0005, unseen Recall@50 .0669), then batches of 1,024 (.0204 ± .0008); temperature 0.03, the learning rates 0.0003 and 0.003, and outputs of 256 and of 64 lie between .0193 and .0198. A run takes 45 to 150 seconds on an H100.
+- By the target's training rows (Recall@50, seed 0 of each): the content two-tower finds .051 of the unseen targets and .023 of those with 1 to 4 rows, where the decoder finds .001 and .006 and SASRec none; the decoder at width 128 is ahead on targets with 5 to 19 rows (.051 against .050) and 20 or more (.235 against .217; SASRec .233).
 
 **Failed.**
 - The first reading of the reference curves took the best step at the end of the schedule as a sign that more steps would help, and proposed 400,000 steps. The curves are flat over the last 20,000 to 30,000 steps; the proposal was dropped (8.8-h).
@@ -30,9 +34,9 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 
 **Technical decisions** (`docs/design.md`, 8.8-f and 8.8-h; `configs/m2.toml`).
 - Tuning order: width, depth, then dropout, learning rate and weight decay; the codebook stage only if the misses happen at the collision code. The batch probe met its rule (.0207 against at least .0192): later stages use batches of 1,024 with the probe's learning rate, warm-up, steps and evaluations.
-- The content two-tower: M1's sizes, learning rate and positions per batch (5,120 examples), an item tower with one hidden layer of 512, the best pass by validation NDCG@10 with a patience of 5; its full-softmax variant is run next to M1's objective, both with 3 seeds.
+- The content two-tower: M1's sizes, learning rate and positions per batch (5,120 examples), an item tower with one hidden layer of 512, the best pass by validation NDCG@10 with a patience of 5. M1's objective is kept over the full softmax alone.
 
-**Next.** Stage b: width 128 at depths 2, 4 and 6 with the probe's batch settings; the content two-tower's two objectives with 3 seeds each.
+**Next.** The decoder's final configuration among stage b's closest candidates, with seeds 1 and 2; the content two-tower's temperature above 0.1; the error analysis of both before freezing.
 
 ## 2026-12-06 (milestone 2, checkpoint 1: Video_Games data, harness, popularity, co-visitation, SASRec)
 
