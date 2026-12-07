@@ -12,6 +12,7 @@ history column, and measures how far the order of ASINs follows when an item fir
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
@@ -126,18 +127,28 @@ def item_order(items: pl.DataFrame) -> dict:
     }
 
 
-def prepare(cfg: dict, force: bool = False) -> dict:
+def prepare(cfg: dict, force: bool = False, log: Callable[[str], None] | None = None) -> dict:
+    """Convert and check the configured category, count its cases and item text, and write the
+    record (<results_dir>/dataset/<category>.json). `log(what)` records a read of the test
+    period for counts (8.3-i, step 1); by default it is appended to the held-out log. A run on
+    Modal passes a list's `append` instead, and its caller appends the reads to the local log
+    (gvcr.m2.modal_app.prepare_data)."""
+    if log is None:
+
+        def log(what: str) -> None:
+            log_count_read(cfg, what)
+
     paths = M2Paths.from_config(cfg)
     conversion = make_smoke_data(cfg, force) if cfg.get("smoke") else convert(cfg, force)
     # The test period is read for counts without any prediction (8.3-i, step 1), and logged.
     ds = load_dataset(cfg, allow_heldout=True)
     cap = int(cfg["eval"]["history_cap"])
     counts = case_counts(ds, cap)
-    log_count_read(cfg, "case counts: cases, unseen share, cut, same-timestamp (8.3-b, 8.3-g)")
+    log("case counts: cases, unseen share, cut, same-timestamp (8.3-b, 8.3-g)")
     # The smoke stand-in has no split files of its own to check against.
     histories = None if cfg.get("smoke") else history_check(paths, ds, cap)
     if histories is not None:
-        log_count_read(cfg, "check: every case's history against the official history column")
+        log("check: every case's history against the official history column")
         require_histories_match(histories)
     # The smoke stand-in has no metadata of its own; its items are items of the real category.
     meta_dir = Path(cfg["smoke_data"]["source_data_dir"]) if cfg.get("smoke") else paths.data

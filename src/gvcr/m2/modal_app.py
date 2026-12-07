@@ -1,8 +1,11 @@
 """Modal front end of milestone 2: SASRec, generative-retriever and content two-tower training on
-a GPU (docs/design.md, 8.4 and 8.8).
+a GPU (docs/design.md, 8.4 and 8.8), and the data steps of a category that does not fit the
+laptop (8.9-a).
 
     uv run modal run src/gvcr/m2/modal_app.py::upload   # prints the upload command; run it once
-    uv run python scripts/m2_sasrec.py valid ...         # spawns `train_sasrec` below
+    uv run python scripts/m2_prepare.py --modal ...      # calls `prepare_data` below
+    uv run python scripts/m2_embed.py --modal ...        # calls `embed_data`
+    uv run python scripts/m2_sasrec.py valid ...         # spawns `train_sasrec`
     uv run python scripts/m2_genret.py valid ...         # spawns `train_genret`
     uv run python scripts/m2_content.py valid ...        # spawns `train_content`
 
@@ -36,8 +39,57 @@ volume = modal.Volume.from_name(VOLUME, create_if_missing=True, version=2)
 app = modal.App(APP_NAME, image=image)
 
 
-def remote_overrides(overrides: dict) -> dict:
-    return {**overrides, "paths": {"data_dir": REMOTE_M2, "results_dir": f"{REMOTE_M2}/results"}}
+def remote_overrides(overrides: dict, subdir: str = "") -> dict:
+    """The configuration's folders pointed at the volume; `subdir`, a folder of its own there
+    (a check that must not touch what training reads)."""
+    data = f"{REMOTE_M2}/{subdir}" if subdir else REMOTE_M2
+    return {**overrides, "paths": {"data_dir": data, "results_dir": f"{data}/results"}}
+
+
+@app.function(cpu=16.0, memory=131072, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def prepare_data(config: str, overrides: dict, subdir: str = "") -> dict:
+    """Download the category's pinned split and metadata files into the volume, then convert,
+    check and count them (gvcr.m2.prepare.prepare), with memory the laptop lacks (8.9-a). Returns
+    the record, for the caller to write, and the reads of the test period for counts, for the
+    caller to log here (8.3-i)."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.download import download_category
+    from gvcr.m2.prepare import prepare
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides, subdir))
+    fetched = download_category(Path(cfg["paths"]["data_dir"]), cfg["data"]["category"])
+    volume.commit()
+    reads: list[str] = []
+    record = prepare(cfg, log=reads.append)
+    volume.commit()
+    return {"record": record, "test_period_reads": reads, "files": fetched}
+
+
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def embed_data(config: str, overrides: dict, subdir: str = "") -> dict:
+    """Encode every item's text on a GPU, in float32 without TF32 (gvcr.m2.text.embed_items),
+    into the volume, after `prepare_data`. Returns the record, for the caller to write."""
+    import os
+
+    import torch
+
+    from gvcr.config import load_config
+    from gvcr.m2.download import ENCODER, download_model
+    from gvcr.m2.text import embed_items
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides, subdir))
+    download_model(Path(cfg["paths"]["data_dir"]), ENCODER)
+    torch.set_float32_matmul_precision("highest")  # float32 products, as on the laptop CPU
+    torch.backends.cudnn.allow_tf32 = False
+    record = embed_items(cfg, device="cuda")
+    volume.commit()
+    return {**record, "gpu": torch.cuda.get_device_name(), "matmul_precision": "highest"}
 
 
 @app.function(gpu="H100", cpu=2.0, memory=8192, timeout=TIMEOUT_S, volumes={REMOTE: volume})

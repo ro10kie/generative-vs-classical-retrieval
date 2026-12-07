@@ -101,3 +101,45 @@ def run_valid(
     if failed:
         raise RuntimeError(f"{len(failed)} of {len(calls)} runs failed: {failed}")
     return paths
+
+
+def prepare_remote(config: str, subdir: str = "") -> dict:
+    """The data preparation of the configured category in a Modal CPU container (docs/design.md,
+    8.9-a; gvcr.m2.modal_app.prepare_data). Every read of the test period for counts is logged
+    here (8.3-i); the record is written here, except for a check run in a folder of its own on
+    the volume (`subdir`), which only returns it."""
+    from gvcr.m2.heldout import log_count_read
+    from gvcr.m2.modal_app import app, prepare_data
+    from gvcr.provenance import write_result
+
+    cfg = load_config(config)
+    cfg["_git"] = git_state()  # the commit it ran at, whatever changes while it runs
+    where = f" (Modal, /m2/{subdir})" if subdir else " (Modal)"
+    try:
+        with app.run():
+            out = prepare_data.remote(config, {"_git": cfg["_git"]}, subdir)
+    except Exception:
+        log_count_read(cfg, f"preparation failed{where}; it may have read the test period first")
+        raise
+    for what in out["test_period_reads"]:
+        log_count_read(cfg, what + where)
+    if not subdir:
+        name = f"{cfg['data']['category']}.json"
+        write_result(Path(cfg["paths"]["results_dir"]) / "dataset" / name, out["record"])
+    return out
+
+
+def embed_remote(config: str, subdir: str = "") -> dict:
+    """The item text vectors of the configured category on a Modal GPU, after `prepare_remote`
+    (gvcr.m2.modal_app.embed_data). The record is written here, except for a check run in a
+    folder of its own (`subdir`)."""
+    from gvcr.m2.modal_app import app, embed_data
+    from gvcr.provenance import write_result
+
+    cfg = load_config(config)
+    with app.run():
+        record = embed_data.remote(config, {"_git": git_state()}, subdir)
+    if not subdir:
+        name = f"{cfg['data']['category']}.json"
+        write_result(Path(cfg["paths"]["results_dir"]) / "embeddings" / name, record)
+    return record

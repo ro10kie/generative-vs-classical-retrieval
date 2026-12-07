@@ -59,3 +59,21 @@ def test_prepare_refuses_histories_that_differ():
         require_histories_match({"valid": {**good["valid"], "mismatches": 1}})
     with pytest.raises(ValueError, match="differ"):
         require_histories_match({"valid": {**good["valid"], "matched": 2}})  # a dropped case
+
+
+def test_prepare_hands_its_reads_of_the_test_period_to_the_given_log(paths):
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.prepare import prepare
+
+    cfg, m2_paths = paths
+    m2_paths.meta_file.parent.mkdir(parents=True, exist_ok=True)
+    m2_paths.meta_file.write_text(
+        '{"parent_asin": "I000", "title": "t", "features": [], "description": [], "categories": []}\n'
+    )
+    reads = []
+    record = prepare(cfg, log=reads.append)
+    assert len(reads) == 2 and reads[0].startswith("case counts")
+    assert read_log(cfg) == []  # nothing appended to this log: the caller logs them
+    assert record["history_check"] is not None
+    prepare(cfg)  # by default each read goes to the held-out log
+    assert [e["what"] for e in read_log(cfg)] == reads
