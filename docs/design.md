@@ -857,6 +857,15 @@ If the timing run shows that the recommendations below do not fit the checkpoint
 
 Decided (2026-12-07): as Video_Games and M1 were run. The files are downloaded, converted, checked and counted on the laptop, which now has room for them. The text is encoded on the laptop CPU, the same path as Video_Games' vectors, in about 6 hours in the background. The tables and vectors are then uploaded to the volume. Training, and the evaluations during training, run on Modal GPUs. The test period is evaluated on a Modal GPU, as M1's test week was (4.5), since the laptop CPU would take two to three hours per seed and configuration. Result files and the held-out log are written here. A step that does not fit the laptop's 16 GB of memory runs in a Modal CPU container, as M1's click sequences and GBDT features did. Option (a) as written above, everything on Modal, is not taken: Video_Games' data path stays the one used.
 
+Revised (2026-12-07), before any of the category's data was converted: the data steps run on Modal after all, as in (a). The conversion and the history check read whole files. On Video_Games their peak memory is 0.7 GB for 0.11 GB of split files, which scales to about 22 GB for Home_and_Kitchen's 4.7 GB, beyond the laptop's 16 GB; making them read in parts would be new code that the Modal container does not need. Encoding 763.6K items on the laptop CPU would take about 6 hours. A first reading of the network, about 1 MB/s, was low because the readings ran at the same time as the download; the download, stopped then, ran at about 8 MB/s on its own, so the download time was not a reason. A Modal CPU container with 16 cores and 128 GiB downloads the pinned files into the volume and runs the same preparation code (`scripts/m2_prepare.py --modal`). A Modal GPU encodes the text in float32 without TF32 (`scripts/m2_embed.py --modal`). Records are written here, and each read of the test period for counts is logged here.
+
+Checked on Video_Games in a folder of its own on the volume (`scripts/m2_check_remote_data.py`, 2026-12-07):
+
+- every check and count of the record equals the laptop's, and so do the contents of the three tables;
+- the vectors encoded on an H100 differ from the laptop CPU's by at most 2.6e-7 (smallest cosine 0.99999988);
+- every one of the 25,612 items gets the same semantic ID from the decoder's tokenizer, seed 0;
+- the encoding took 33 s on the H100, against 708 s on the laptop CPU.
+
 **8.9-b The history cap (8.3-b, left open).**
 
 - **20 items, as on Video_Games and in SpecGR (recommended).** The rungs see the same input as on Video_Games. The decoder's encoder reads at most 80 codes per case.
