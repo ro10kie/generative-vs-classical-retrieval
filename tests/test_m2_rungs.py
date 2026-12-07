@@ -275,3 +275,22 @@ def test_a_finished_checkpoint_from_before_stretches_reports_none(data, tmp_path
     out = sasrec.train(SMALL, cfg["eval"], tr, ds, valid, 0, "cpu", path, pop, log=lambda _: None)
     assert out["segments"] is None and out["resumed_after_epoch"] == out["epochs"]
     assert out["checkpoint_sha256_16"]
+
+
+def test_sasrec_selecting_on_the_tenth_reports_all_validation_cases(data, tmp_path, monkeypatch):
+    from gvcr.m2 import runs
+    from gvcr.m2.harness import Cases, cases, load_dataset
+    from gvcr.m2.runs import train_sasrec_valid
+
+    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    cfg = _with_sasrec_sections(data["cfg"], final_epochs=2)
+    on_tenth = {**cfg, "eval": {**cfg["eval"], "select_on_tenth": True}}
+    out = train_sasrec_valid(on_tenth, "sasrec", 0, "cpu", tmp_path / "ck")
+    valid = cases(load_dataset(cfg), "valid", int(cfg["eval"]["history_cap"]))
+    assert out["metrics"]["all"]["cases"] == len(valid)
+    assert out["selection"]["metrics"]["all"]["cases"] == len(half(valid)) < len(valid)

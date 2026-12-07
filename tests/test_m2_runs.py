@@ -311,3 +311,29 @@ def test_neither_model_depends_on_an_item_first_seen_in_the_test_period(tmp_path
         for rung in ("g", "c"):
             assert w[rung]["metrics"] == base[rung]["metrics"], (later, rung)
             assert w[rung]["curve"] == base[rung]["curve"], (later, rung)
+
+
+@pytest.mark.parametrize("family", ["genret", "content"])
+def test_a_run_selecting_on_the_tenth_reports_all_validation_cases(
+    cfg, tmp_path, monkeypatch, family
+):
+    from gvcr.m2 import runs
+    from gvcr.m2.harness import Cases, cases
+
+    def half(cs):  # the fixture has too few users for a tenth: keep every other user
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    on_tenth = {**cfg, "eval": {**cfg["eval"], "select_on_tenth": True}}
+    train = {"genret": train_genret_valid, "content": train_content_valid}[family]
+    section = {"genret": "genret_reference", "content": "content"}[family]
+    out = train(on_tenth, section, 0, "cpu", tmp_path / "ck")
+    valid = cases(load_dataset(cfg), "valid", 3)
+    assert out["metrics"]["all"]["cases"] == len(valid)
+    assert out["selection"]["cases"] == len(half(valid)) < len(valid)
+    assert out["selection"]["metrics"]["all"]["cases"] == len(half(valid))
+    # without the setting, a run selects and reports on all cases, as before
+    plain = train(cfg, section, 0, "cpu", tmp_path / "plain")
+    assert "selection" not in plain and plain["metrics"]["all"]["cases"] == len(valid)

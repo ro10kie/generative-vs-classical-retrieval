@@ -339,3 +339,22 @@ def test_history_without_training_rows_none_some_all():
     assert groups["all"]["recall@1"] == 0.0 and groups["some"]["recall@1"] == 1.0
     assert out["history_length"]["cut"]["cases"] == 1  # full length 5 > cap 3
     assert out["target_training_rows"]["0"]["cases"] == 1
+
+
+def test_the_development_tenth_keeps_a_tenth_of_the_users_whole():
+    import numpy as np
+
+    from gvcr.m2.harness import Cases, development_tenth
+
+    rng = np.random.default_rng(0)
+    user = np.sort(rng.integers(0, 20_000, 100_000)).astype(np.int32)
+    n = len(user)
+    cs = Cases("valid", np.arange(n), user, np.zeros(n, np.int64), np.zeros(n, np.int32),
+               np.zeros((n, 3), np.int32), np.ones(n, np.int32), np.ones(n, np.int32))  # fmt: skip
+    tenth = development_tenth(cs)
+    kept = np.unique(tenth.user)
+    assert abs(len(kept) / len(np.unique(user)) - 0.1) < 0.01
+    # a user's cases are all kept or all left out
+    assert np.isin(user, kept).sum() == len(tenth)
+    assert np.array_equal(development_tenth(cs).row, tenth.row)  # fixed
+    assert not np.array_equal(kept, np.unique(user)[: len(kept)])  # not the first users

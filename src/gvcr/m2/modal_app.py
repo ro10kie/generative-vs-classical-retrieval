@@ -112,7 +112,7 @@ def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
     return {**stats, "collision_group_sizes": collision_groups(codes, catalogue(ds, "valid"))}
 
 
-@app.function(gpu="H100", cpu=2.0, memory=8192, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every
     epoch (gvcr.m2.runs.train_sasrec_valid). The GPU type is set by the caller with
@@ -130,7 +130,7 @@ def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     )
 
 
-@app.function(gpu="H100", cpu=4.0, memory=16384, timeout=6 * 3600, volumes={REMOTE: volume})
+@app.function(gpu="H100", cpu=4.0, memory=65536, timeout=6 * 3600, volumes={REMOTE: volume})
 def train_genret(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Fit one seed's tokenizer, train the decoder and select it on validation
     (gvcr.m2.runs.train_genret_valid); the GPU type is set by the caller."""
@@ -147,7 +147,7 @@ def train_genret(config: str, overrides: dict, section: str, seed: int) -> dict:
     )
 
 
-@app.function(gpu="H100", cpu=4.0, memory=16384, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+@app.function(gpu="H100", cpu=4.0, memory=32768, timeout=TIMEOUT_S, volumes={REMOTE: volume})
 def train_content(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of the content two-tower and select it on validation
     (gvcr.m2.runs.train_content_valid); the GPU type is set by the caller."""

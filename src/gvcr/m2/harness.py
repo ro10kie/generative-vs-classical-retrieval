@@ -151,6 +151,21 @@ def cases(ds: Dataset, period: str, cap: int) -> Cases:
     return _build_cases(ds, period, cap)
 
 
+def development_tenth(cs: Cases) -> Cases:
+    """The fixed tenth of a period's cases that runs on a large category select on (8.3-j,
+    8.9-d): the cases of the users whose index falls in one tenth under a multiplicative hash, so
+    not the first users by user_id. A user's cases are kept or left out together."""
+    h = (cs.user.astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
+    keep = (h % np.uint64(10)) == 0
+    if not keep.any():
+        raise ValueError("the tenth holds no case")
+    return Cases(
+        period=cs.period, row=cs.row[keep], user=cs.user[keep], ts=cs.ts[keep],
+        target=cs.target[keep], history=cs.history[keep], hist_len=cs.hist_len[keep],
+        full_len=cs.full_len[keep],
+    )  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Training:
     """What a rung is fitted on (8.3-c, 8.3-h): every training row, its empty-history rows

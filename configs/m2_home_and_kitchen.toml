@@ -8,6 +8,10 @@ extends = "configs/m2.toml"
 [data]
 category = "Home_and_Kitchen"
 
+[eval]
+select_on_tenth = true            # runs select on the fixed tenth of the validation cases and are
+                                  # scored on all of them once (8.3-j, 8.9-d)
+
 [genret]                          # Video_Games' frozen configuration, with the tokenizer sizes the
                                   # scale forces (8.9-e, decided 2026-12-07): 144 codes a level leave
                                   # collision groups of up to 569 items; with 256, up to 528

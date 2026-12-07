@@ -70,7 +70,9 @@ def run_valid(
     # What the containers run is this checkout as it is now: its commit and the digest of its
     # code go into every record, however long the runs take and whatever changes meanwhile.
     state, digest = git_state(), code_digest(*RECORD_CODE)
-    with app.run():
+    # Detached: if this process ends, the runs finish and keep their checkpoints on the volume;
+    # launching the same runs again then writes their records from the finished checkpoints.
+    with app.run(detach=True):
         calls = []
         for variant, seed, cfg in jobs:
             fn = remote.with_options(gpu=gpu or cfg[section]["gpu"])

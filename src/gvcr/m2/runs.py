@@ -26,11 +26,13 @@ from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.data import M2Paths
 from gvcr.m2.download import ENCODER, REPO, REVISION
 from gvcr.m2.harness import (
+    Cases,
     HeldoutAccessError,
     _block,
     _labels,
     cases,
     catalogue,
+    development_tenth,
     error_slices,
     evaluate,
     load_dataset,
@@ -252,6 +254,38 @@ def write_codes_record(cfg: dict, section: str, seed: int, stats: dict) -> Path:
     return write_result(Path(cfg["paths"]["results_dir"]) / "codes" / name, record)
 
 
+def selection_cases(ev: dict, valid: Cases) -> Cases:
+    """The validation cases a run selects its best epoch or step on: all of them, or with
+    [eval] select_on_tenth the fixed tenth of 8.3-j (8.9-d)."""
+    return development_tenth(valid) if ev.get("select_on_tenth") else valid
+
+
+def _scored_on_all(out: dict, selected_on: int, metrics: dict) -> dict:
+    """A run that selected on the tenth: the kept model's metrics on all validation cases become
+    its metrics, the ones it selected on are kept apart (8.9-d)."""
+    return {
+        **out,
+        "metrics": metrics,
+        "selection": {"on": "tenth", "cases": selected_on, "metrics": out["metrics"]},
+    }
+
+
+def _genret_valid_scorer(model, codes: np.ndarray, ds, beams: int, device: str):
+    """A trained decoder's lists for validation cases: beam search over the validation
+    catalogue's trie, as in training's own evaluation."""
+    trie = Trie.build(codes, np.flatnonzero(catalogue(ds, "valid")), model.s.sizes).to(device)
+    codes_t = torch.from_numpy(codes).to(device)
+
+    @torch.no_grad()
+    def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+        n = torch.from_numpy(hist_len.astype(np.int64)).to(device)
+        hc = genret_train.history_codes(codes_t, history)
+        items, scores = beam_search(model, hc, n, trie, beams)
+        return as_scores(items, scores, ds.n_items)
+
+    return score
+
+
 def train_genret_valid(
     cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
 ) -> dict:
@@ -261,19 +295,28 @@ def train_genret_valid(
     cap = int(ev["history_cap"])
     ds = load_dataset(cfg)
     codes, tokenizer_stats = genret_codes(cfg, section, seed, ds)
+    valid = cases(ds, "valid", cap)
+    select = selection_cases(ev, valid)
+    path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = genret_train.train(
         cfg[section],
         ev,
         codes,
         training(ds, cap).examples,
         ds,
-        cases(ds, "valid", cap),
+        select,
         np.flatnonzero(catalogue(ds, "valid")),
         seed,
         device,
-        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        path,
         after_checkpoint,
     )
+    if select is not valid:
+        model, saved = genret_train.load_best(path, device)
+        score = _genret_valid_scorer(model, saved, ds, int(cfg[section]["beams"]), device)
+        out = _scored_on_all(out, len(select), evaluate(
+            score, ds, valid, [int(k) for k in ev["ks"]], int(cfg[section]["eval_chunk"]), device
+        ))  # fmt: skip
     return {
         "section": section,
         "checkpoint": checkpoint_name(cfg, section, seed),
@@ -291,18 +334,29 @@ def train_content_valid(
     ev = cfg["eval"]
     cap = int(ev["history_cap"])
     ds = load_dataset(cfg)
+    vectors = load_embeddings(cfg)
+    valid = cases(ds, "valid", cap)
+    select = selection_cases(ev, valid)
+    path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = content.train(
         cfg[section],
         ev,
-        load_embeddings(cfg),
+        vectors,
         training(ds, cap),
         ds,
-        cases(ds, "valid", cap),
+        select,
         seed,
         device,
-        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        path,
         after_checkpoint,
     )
+    if select is not valid:
+        model = content.load_best(cfg[section], path, device, vectors)
+        text = torch.from_numpy(vectors.astype(np.float32)).to(device)
+        out = _scored_on_all(out, len(select), evaluate(
+            content.scorer(model, text, device), ds, valid, [int(k) for k in ev["ks"]],
+            int(ev["case_chunk"]), device,
+        ))  # fmt: skip
     return {
         "section": section,
         "checkpoint": checkpoint_name(cfg, section, seed),
@@ -320,18 +374,27 @@ def train_sasrec_valid(
     cap = int(ev["history_cap"])
     ds = load_dataset(cfg)
     tr = training(ds, cap)
+    valid = cases(ds, "valid", cap)
+    select = selection_cases(ev, valid)
+    path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     out = sasrec.train(
         cfg[section],
         ev,
         tr,
         ds,
-        cases(ds, "valid", cap),
+        select,
         seed,
         device,
-        Path(checkpoint_dir) / checkpoint_name(cfg, section, seed),
+        path,
         _popularity(cfg, tr),
         after_checkpoint,
     )
+    if select is not valid:
+        model, vocab = sasrec.load_best(cfg[section], ev, tr, path, device)
+        fn = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
+        out = _scored_on_all(out, len(select), evaluate(
+            fn, ds, valid, [int(k) for k in ev["ks"]], int(ev["case_chunk"]), device
+        ))  # fmt: skip
     return {
         "section": section,
         "checkpoint": checkpoint_name(cfg, section, seed),
