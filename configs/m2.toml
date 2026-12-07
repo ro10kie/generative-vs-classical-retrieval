@@ -170,8 +170,12 @@ b = [  # stage a's best width (128) at depths 4, 2 and 6, and width 256 with mor
   {width = 128, layers = 6, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
-finalists = [  # stage b's two strongest, within .0008 of each other; run with --seeds 1 2 and
-               # chosen on the mean of three seeds, the smaller if within .0008 (8.8-h)
+finalists = [  # after the redo (8.8-i): the best single run, width 128 at batches of 256 (stage
+               # a), more than .0008 above stage b's best, and stage b's two strongest; run with
+               # --seeds 1 2 and chosen on the mean of three seeds; within .0008 of the best mean,
+               # fewer parameters, then fewer training hours. The first tuning's finalists were
+               # stage b's two strongest only (8.8-h)
+  {width = 128},
   {width = 128, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
   {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
