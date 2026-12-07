@@ -113,3 +113,15 @@ def test_a_checkpoint_refuses_other_text_vectors(setup):
                   tmp / "b.pt", **quiet)  # fmt: skip
     with pytest.raises(RuntimeError, match="other text vectors"):  # nor resume on them
         content.train(C, cfg["eval"], text + 1, tr, ds, valid, 0, "cpu", tmp / "b.pt", **quiet)
+
+
+def test_training_uses_the_shares_over_trained_items(setup, monkeypatch):
+    cfg, ds, text, tmp = setup
+    calls = []
+    real = content.log_shares
+    monkeypatch.setattr(
+        content, "log_shares", lambda counts: calls.append(len(counts)) or real(counts)
+    )
+    content.train(dict(C, max_epochs=1), cfg["eval"], text, training(ds, 3), ds,
+                  cases(ds, "valid", 3), 0, "cpu", tmp / "c.pt", log=lambda _: None)  # fmt: skip
+    assert calls == [ds.n_items]

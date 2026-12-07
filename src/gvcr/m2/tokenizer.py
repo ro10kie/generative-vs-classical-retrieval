@@ -118,17 +118,27 @@ def semantic_ids(
     seed: int,
     max_iter: int = 100,
 ) -> tuple[np.ndarray, dict]:
-    """Every item's codes [n_items, levels + 1] and counts of how they fill the code space.
-    `fitted_on`: the items with a training row; `first_pass`: the validation catalogue."""
+    """Every item's codes [n_items, levels + 1] and counts of how the validation catalogue's
+    codes fill the code space (`code_stats`). `fitted_on`: the items with a training row;
+    `first_pass`: the validation catalogue."""
     if not first_pass[fitted_on].all():
         raise ValueError("every item fitted on must be in the first pass")
     tok = fit(vectors[fitted_on], levels, k, seed, max_iter)
     prefix = tok.assign(vectors)
     col = collision_codes(prefix, first_pass)
     codes = np.concatenate([prefix, col[:, None]], axis=1)
+    return codes, code_stats(codes, first_pass, k)
+
+
+def code_stats(codes: np.ndarray, items: np.ndarray, k: int) -> dict:
+    """How the codes of `items` (a mask: the validation catalogue, so that no statistic of a
+    record made before the test period counts items first seen in it, 8.8-i) fill the code
+    space."""
+    prefix, col = codes[items, :-1], codes[items, -1]
+    levels = prefix.shape[1]
     groups = np.unique(prefix, axis=0, return_counts=True)[1]
-    stats = {
-        "items": len(codes),
+    return {
+        "items": int(items.sum()),
         "levels": levels,
         "codebook_size": k,
         "codes_used_per_level": [len(np.unique(prefix[:, l])) for l in range(levels)],
@@ -137,4 +147,3 @@ def semantic_ids(
         "largest_group": int(groups.max()),
         "collision_code_max": int(col.max()),
     }
-    return codes, stats

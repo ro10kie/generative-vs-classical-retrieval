@@ -7,12 +7,11 @@ batches drawn from a shuffle of the examples that depends on (seed, pass) only. 
 the validation catalogue, and the harness scores them; the step with the best validation NDCG@10
 is kept, and training stops after `patience` evaluations without a better one, or at `max_steps`.
 
-The vocabulary (8.8-b, 8.8-i). Each of the first `levels` code positions has `codebook` codes. The
-collision position has the codes the validation catalogue needs (the first pass of the collision
-numbering) and one more, reserved: an item numbered later, first seen in the test period, whose
-collision code lies beyond them reads as the reserved code in a history and cannot be generated.
-So the model's shape, and with it its initialisation, does not depend on which items appear in the
-test period.
+The vocabulary (8.8-b, 8.8-i). Each of the first `levels` code positions has `codebook` codes, and
+the collision position a fixed `collision_codes` and one more, reserved: an item whose collision
+code lies beyond them (one numbered late in a large group) reads as the reserved code in a history
+and cannot be generated. The model's shape, and with it its initialisation, depends on the
+configuration only, not on which items exist. Every item of the validation catalogue must fit.
 
 A seed fixes the tokenizer's k-means and the decoder's initialisation and batches (8.8-c). The
 checkpoint, written after every evaluation, holds the semantic IDs, the model, the optimiser, the
@@ -39,14 +38,18 @@ TRAINING_CODE = ("m2/genret_train", "m2/genret", "m2/beam", "m2/harness", "m2/to
 
 
 def shape(c: dict, codes: np.ndarray, max_items: int, first_pass: np.ndarray) -> Shape:
-    """The model's shape: `codebook` codes at each of the first `levels` positions; at the
-    collision position the codes of the items of the first pass (the validation catalogue,
-    indices `first_pass`) and one reserved code."""
-    if c.get("collision_vocab") != "first_pass":
-        raise ValueError('collision_vocab must be "first_pass" (8.8-i)')
-    levels = int(c["levels"])
-    collision = int(codes[first_pass, levels].max()) + 1 + 1  # + the reserved code
-    sizes = (int(c["codebook"]),) * levels + (collision,)
+    """The model's shape: `codebook` codes at each of the first `levels` positions, and
+    `collision_codes` and one reserved code at the collision position. `codes` and `first_pass`
+    (the validation catalogue's items) only serve to check that every item of the catalogue
+    fits; they do not change the shape."""
+    if "collision_codes" not in c:
+        raise ValueError("collision_codes must be set (8.8-i)")
+    levels, collision = int(c["levels"]), int(c["collision_codes"])
+    needed = int(codes[first_pass, levels].max()) + 1
+    if needed > collision:
+        raise ValueError(f"the validation catalogue needs {needed} collision codes, "
+                         f"collision_codes is {collision}")  # fmt: skip
+    sizes = (int(c["codebook"]),) * levels + (collision + 1,)  # + the reserved code
     return Shape(sizes, int(c["width"]), int(c["layers"]), int(c["heads"]), int(c["head_dim"]),
                  int(c["ff"]), float(c["dropout"]), max_items)  # fmt: skip
 

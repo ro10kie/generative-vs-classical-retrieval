@@ -12,7 +12,7 @@ from gvcr.m2.genret_train import load_best, readable_codes, shape, train
 from gvcr.m2.harness import cases, catalogue, load_dataset, training
 from gvcr.m2.tokenizer import semantic_ids
 
-C = {"collision_vocab": "first_pass", "levels": 2, "codebook": 3, "width": 16, "layers": 1, "heads": 2, "head_dim": 8, "ff": 32,
+C = {"collision_codes": 16, "levels": 2, "codebook": 3, "width": 16, "layers": 1, "heads": 2, "head_dim": 8, "ff": 32,
      "dropout": 0.1, "lr": 0.01, "warmup": 2, "weight_decay": 0.0, "batch_size": 8,
      "max_steps": 12, "eval_every": 4, "patience": 5, "beams": 5, "eval_chunk": 4}  # fmt: skip
 
@@ -68,15 +68,15 @@ def test_a_checkpoint_with_other_semantic_ids_is_refused(setup):
 
 
 def test_the_model_does_not_depend_on_items_first_seen_later(setup):
-    """8.8-i: items numbered in the collision code's second pass, whatever their codes, change
-    neither the model's shape nor its initial weights; they read as the reserved code."""
+    """8.8-i: items numbered late, whatever their codes, change neither the model's shape nor
+    its initial weights; one beyond the collision codes reads as the reserved code."""
     args, _ = setup
     codes, first_pass = args[2], args[6]
     later = codes[:3].copy()
     later[:, -1] = codes[:, -1].max() + 40  # beyond every collision code the first pass needs
     more = np.concatenate([codes, later])
     a, b = shape(C, codes, 3, first_pass), shape(C, more, 3, first_pass)
-    assert a == b and a.sizes[-1] == codes[first_pass, -1].max() + 2  # + the reserved code
+    assert a == b and a.sizes[-1] == C["collision_codes"] + 1  # + the reserved code
     torch.manual_seed(0)
     wa = SemanticDecoder(a).state_dict()
     torch.manual_seed(0)
@@ -85,5 +85,8 @@ def test_the_model_does_not_depend_on_items_first_seen_later(setup):
     readable, beyond = readable_codes(more, b.sizes)
     assert beyond[-3:].all() and (readable[-3:, -1] == b.sizes[-1] - 1).all()
     assert not beyond[first_pass].any() and np.array_equal(readable[first_pass], codes[first_pass])
-    with pytest.raises(ValueError, match="collision_vocab"):
-        shape({k: v for k, v in C.items() if k != "collision_vocab"}, codes, 3, first_pass)
+    with pytest.raises(ValueError, match="collision_codes must be set"):
+        shape({k: v for k, v in C.items() if k != "collision_codes"}, codes, 3, first_pass)
+    too_few = int(codes[first_pass, -1].max())  # one fewer than the catalogue needs
+    with pytest.raises(ValueError, match="needs"):
+        shape(dict(C, collision_codes=too_few), codes, 3, first_pass)

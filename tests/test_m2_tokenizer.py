@@ -62,3 +62,12 @@ def test_semantic_ids_refuses_fitting_outside_the_first_pass():
     x = np.zeros((4, 2))
     with pytest.raises(ValueError):
         semantic_ids(x, np.array([1, 1, 0, 0], bool), np.array([1, 0, 1, 1], bool), 1, 1, 0)
+
+
+def test_code_stats_count_the_first_pass_only():
+    rng = np.random.default_rng(0)
+    vectors = rng.standard_normal((60, 4))
+    first = np.arange(60) < 40
+    codes, stats = semantic_ids(vectors, first.copy(), first, 2, 3, seed=0)
+    assert stats["items"] == 40
+    assert stats["collision_code_max"] == int(codes[first, -1].max())
