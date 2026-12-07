@@ -2,6 +2,93 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-07 (milestone 2, checkpoint 3: Home_and_Kitchen's data and first runs; a review of milestone 2)
+
+**Tried.**
+- Home_and_Kitchen's data steps on Modal (`docs/design.md` 8.9-a):
+  - the four pinned files downloaded, converted, checked and counted in a CPU container with 128 GiB (`scripts/m2_prepare.py --modal`);
+  - every item's text encoded with sentence-t5-base on an H100 in float32 (`scripts/m2_embed.py --modal`);
+  - each seed's tokenizer fitted in a CPU container, its semantic IDs kept on the volume for training (`scripts/m2_genret.py codes --modal`).
+- Before that, the same data path on Video_Games in a folder of its own on the volume, compared with the laptop's results (`scripts/m2_check_remote_data.py`).
+- Counts for the choices of 8.9: how long the cases' histories are and what caps of 20 and 50 cut (`scripts/m2_history_lengths.py`); how 144 and 256 codes a level fill the code space.
+- Timing runs of the three trained rungs (seed 0), and popularity and co-visitation with Video_Games' frozen configurations.
+- Popularity's window and co-visitation's settings chosen again on a fixed tenth of the validation cases (`scripts/m2_baselines.py valid ... --grid ... --modal`).
+- The three trained rungs with Video_Games' frozen configurations and the sizes the scale forces (8.9-e (a)), 3 seeds each on H100s, selecting on the tenth and scored on all validation cases:
+  - SASRec, at most 30 epochs with a patience of 3;
+  - the content two-tower;
+  - the generative retriever with 256 codes a level and 1,024 collision codes, 150,000 steps.
+- Diagnostics of 2 epochs, seed 0: SASRec without weight decay, and also with dropout 0.2; the content two-tower with every item with a training row as a candidate.
+- The error analysis of the content two-tower's seed 0 on all validation cases (`scripts/m2_content.py slices --modal`), and a check that the stored item vectors are the encodings of their items' text (`scripts/m2_check_vectors.py`).
+- A final test step scored on a Modal GPU, with its guards, log and results here (`scripts/m2_test_remote.py`). It was reviewed twice and has not been used: Home_and_Kitchen's test period has been read for counts only.
+- A review of milestone 2's design and finished work by two readers without context, and checks of what they raised.
+
+**Found.**
+- **Data.** 28,202,600 rows (21,389,082 training, 3,261,194 validation, 3,552,324 test), 2,920,001 users, 763,636 items; the counts match the site's 5-core table.
+  - Every check of 8.3-a passes on every row, and every case's history equals the official column.
+  - 638,377 items have a training row. The validation catalogue holds 706,100 items, 67,723 of them without a training row.
+  - 18,589,998 training examples; 3,187,540 validation cases, 14.9% with an unseen target; 3,505,061 test cases, 44.6%.
+  - All but 30 items have a title, 52% a description, 85% features. Items without a training row have a description less often: 24% against 57% (Video_Games: 27% against 79%).
+  - The conversion took about 7 minutes in the container. The encoding took 908 s on an H100; 56% of the texts are cut at 256 tokens.
+- **The Modal data path on Video_Games** gives the laptop's record and tables exactly. Its vectors differ from the laptop CPU's by at most 2.6e-7, and no item's semantic ID changes (seed 0).
+- **History lengths.** A test case's whole history holds 22.4 items on average (median 8); on Video_Games 9.5.
+
+  | Period | Cut at 20: cases; history items left out | Cut at 50 |
+  |---|---|---|
+  | Training examples | 6.9%; 25.3% | 1.6%; 13.5% |
+  | Validation | 12.4%; 41.4% | 3.6%; 27.9% |
+  | Test | 23.6%; 52.8% | 9.4%; 32.9% |
+
+- **Tokenizer** (validation catalogue, three levels). With 144 codes a level, 81.7% of the items share their first three codes with another and the largest group holds 569. With 256, 66% share and the largest groups hold 508, 528 and 421 (seeds 0 to 2); 12% of the items sit in groups of 20 or more. Video_Games with 144: 45.0%, 33 and 1.2%.
+- **Timing** (one H100): a SASRec epoch 372 s; a content two-tower epoch 125 s; the decoder about 30 steps a second at batches of 1,024, and about 5,500 validation cases decoded a second (inferred from a run of 2,000 steps with two evaluations).
+- **Baselines** (all 3,187,540 validation cases; NDCG@10, Recall@50).
+  - With Video_Games' configurations: popularity .0027, .0151; co-visitation .0036, .0111.
+  - Chosen again on the tenth: popularity over 365 days; co-visitation with window 20, recency decay 0.6 and 200 neighbours. On all cases: popularity .0029, .0156; co-visitation .0041, .0149.
+- **The trained rungs with Video_Games' configurations** (all validation cases, mean ± standard deviation over 3 seeds):
+
+  | Rung | NDCG@10 | Recall@50 | Seen Recall@50 | Unseen Recall@50 |
+  |---|---|---|---|---|
+  | SASRec | .0027 ± .0001 | .0142 ± .0001 | .0166 | 0 |
+  | Content two-tower | .0028 ± .0001 | .0142 ± .0014 | .0166 | .0003 |
+  | Generative retriever | .0033 ± .0000 | .0153 ± .0002 | .0180 | .0001 |
+
+  None is above co-visitation, and only the generative retriever is above popularity in NDCG@10.
+- **None of the three fits its training data past the targets' unigram.**
+  - SASRec's training loss stays at 11.85 nats from its second epoch; the entropy of the training targets is 11.92 (an ad hoc count, not a recorded result).
+  - The decoder's last training loss is 3.13 nats a code, 12.5 an item. Its validation NDCG@10 on the tenth still rises when its schedule ends (.0023 at step 10,000, .0033 at 150,000), and every seed's best step is its last.
+  - The content two-tower's loss falls from 8.24 to 7.88 over 18 epochs while its validation NDCG@10 stays between .0021 and .0028.
+- **SASRec's diagnostics** (2 epochs, seed 0). Without weight decay the loss reaches 11.56 (NDCG@10 .0028). With dropout 0.2 as well it reaches 11.42, and NDCG@10 .0033 and Recall@50 .0180, above popularity, still rising between the two epochs.
+- **The content two-tower** finds almost only popular targets.
+  - Recall@50 by the target's training rows (seed 0): .0004 with none, .0001 with 1 to 4, .0002 with 5 to 19, .0253 with 20 or more. On unseen targets it is below the random line (.0007).
+  - With every item with a training row as a candidate, as on Video_Games, nothing changes (loss 8.04 after 2 epochs, NDCG@10 .0026).
+  - The stored vectors are right: 50 items encoded again, one at a time, have a cosine of at least .9999998 with their stored rows.
+  - Its three seeds stop after 18, 7 and 6 epochs with their best at 13, 2 and 1, while the loss falls every epoch: on the tenth, NDCG@10 moves by about a tenth of its value between epochs, and a patience of 5 follows that noise.
+- **From the review, each checked against the result files.**
+  - README's milestone-2 numbers and the frozen selections on Video_Games agree with the result files and the stated rules. No path was found by which a test-period row or item reaches training, a tokenizer, selection or a validation number.
+  - On Video_Games' validation cases, ranking the catalogue by the cosine of the frozen text vectors with the last history item, with no training, gives a Recall@50 of .0559 on unseen targets, .0568 and .0639 on targets with 1 to 4 and 5 to 19 training rows, and .0629 with 20 or more (an ad hoc run through the harness, not a recorded result). The trained content two-tower's seed 0: .0539, .0237, .0428 and .2210. The tower adds nothing on unseen targets and loses on rare seen ones; its gain is on popular targets.
+  - The content two-tower's objective, taken from M1's two-tower, corrects in-batch candidates by log(P·p), uniform ones by log(K/N), and the positive by log(P·p) alone. The derivation of sampled softmax (TensorFlow's "What is Candidate Sampling") corrects every candidate by its probability under the whole sampler. Mixed negative sampling (Yang et al., WWW 2020 companion, equation 5) corrects negatives by the mixture of the two samplers and leaves the positive uncorrected. What the difference costs is not measured.
+  - Tuning on Video_Games covered 23 SASRec configurations, 13 content configurations with 3 seeds each, and 8 decoder configurations. For the decoder, the learning rate on its own, the weight decay, the codebook size and the beam width were never varied. SASRec and the content two-tower take the best mean of three seeds; the decoder took the cheaper configuration within .0008.
+  - Video_Games' validation slices (seed 0, Recall@50): where every history item has a training row, SASRec .1073 and the decoder .1053; where some have none, .0954 and .1100.
+
+**Failed.**
+- **Video_Games' configurations on Home_and_Kitchen.** 8.9-e (a) assumed they would carry over and tested nothing before the three-seed runs. The numbers above are what that assumption gives; they are not the ladder's results.
+- **Three seeds at once.** Every trained rung ran its three seeds before seed 0 had shown that the configuration learns.
+- **Two tokenizer fits at once on the laptop** took 13 to 14 GB each and stopped the machine's work; they now run in Modal containers, and a seed's codes are kept.
+- **The network reading.** A speed of about 1 MB/s was read while the download it competed with was running; alone the download ran at about 8 MB/s.
+- **Runs that died with their caller.** The first encoding stopped when the local process ended; launches are now detached. A download in a container failed on a reset connection; a file is now tried up to five times.
+- **Records from an uncommitted configuration.** The first baseline searches and final baseline runs were launched before their configuration was committed. They were run again, and every launch now refuses a dirty tree.
+- **The tenth.** It was first chosen by a hash of the user's index, which numbers the users of all three periods; it is now chosen by the user's own id, and the baseline searches were run again.
+- **The remote test step as first written** lost its scores if its caller stopped, and then allowed a second read of the test period. After two reviews the launch and its call are logged before the scoring, a launch without an outcome blocks any other, and a resume records the kept scores.
+- **A commit with a failing test** (`342806c`): the command chain did not stop at the failure. Fixed in `cea7e14`; commits now run only after the suite passes.
+- **A statement that was not true.** 8.5's table said codebooks of 64 and 256 had been tried on validation; they were not (8.8-h, stage d).
+
+**Technical decisions** (`docs/design.md` 8.9).
+- Home_and_Kitchen's data steps, tokenizer fits, training and scoring run on Modal; the laptop holds results and a copy of the tables.
+- The history cap stays at 20. The tokenizer has 256 codes a level and 1,024 collision codes.
+- Runs select on a fixed tenth of the validation cases, by the user's id, and are scored on all of them.
+- 8.9-e (a) is withdrawn: every trained rung is tuned on Home_and_Kitchen itself, under a protocol laid out before more runs.
+
+**Next.** The untrained text-neighbour list as a recorded reference on both categories' validation cases; a comparison of the content two-tower's objective (as it is, in-batch candidates alone with and without logQ, the mixture correction, the full softmax alone); the decoder scored with more beams; then the tuning protocol for Home_and_Kitchen.
+
 ## 2026-12-06 to 2026-12-07 (milestone 2, checkpoint 2: the tuning's redo)
 
 **Tried.**
