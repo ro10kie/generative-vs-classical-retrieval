@@ -26,6 +26,23 @@ def test_smoke_overlay_and_overrides():
     assert cfg["_source"] == ["configs/m1.toml", "configs/m1_smoke.toml", "overrides"]
 
 
+def test_a_file_that_extends_another_holds_only_what_differs(tmp_path):
+    base = load_config("configs/m2.toml")
+    home = load_config("configs/m2_home_and_kitchen.toml")
+    assert home["data"] == {"category": "Home_and_Kitchen"} and "extends" not in home
+    assert home["_source"] == ["configs/m2.toml", "configs/m2_home_and_kitchen.toml"]
+    for section in ("split", "eval", "sasrec", "genret", "content"):
+        assert home[section] == base[section]
+    from gvcr.m2.runs import rung_config
+
+    # the category is part of every rung's hash: no name is shared with Video_Games
+    assert rung_config(home, "genret")[0] != rung_config(base, "genret")[0]
+    chain = tmp_path / "chain.toml"
+    chain.write_text('extends = "configs/m2_home_and_kitchen.toml"\n')
+    with pytest.raises(ValueError, match="one level"):
+        load_config(chain)
+
+
 def test_config_hash_ignores_key_order():
     assert config_hash({"a": 1, "b": 2}) == config_hash({"b": 2, "a": 1})
     assert config_hash({"a": 1}) != config_hash({"a": 2})

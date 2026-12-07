@@ -1,0 +1,9 @@
+# Milestone 2, checkpoint 3: Home_and_Kitchen (docs/design.md, 8.9). Read on top of
+# configs/m2.toml (gvcr.config.load_config, `extends`): this file holds only what differs.
+# Every hash of a rung's configuration includes the category, so no result or checkpoint of
+# Home_and_Kitchen shares a name with one of Video_Games.
+
+extends = "configs/m2.toml"
+
+[data]
+category = "Home_and_Kitchen"

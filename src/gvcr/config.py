@@ -37,12 +37,21 @@ def _merge(base: dict, overlay: dict) -> dict:
 
 def load_config(path: str | Path, smoke: bool = False, overrides: dict | None = None) -> dict:
     """Read a configuration; with `smoke`, merge its smoke overlay on top; then `overrides`.
+    A file whose top-level key `extends` names another configuration file holds only what
+    differs from it: that file is read first and this one merged on top.
 
     The returned dict records where it came from under the key `_source`.
     """
     path = Path(path)
     cfg = tomllib.loads(path.read_text())
     sources = [path.as_posix()]
+    base = cfg.pop("extends", None)
+    if base is not None:
+        parent = tomllib.loads(Path(base).read_text())
+        if "extends" in parent:
+            raise ValueError(f"{base} extends another file itself: one level only")
+        cfg = _merge(parent, cfg)
+        sources = [Path(base).as_posix(), *sources]
     if smoke:
         overlay = Path(SMOKE_OVERLAY[path.as_posix()])
         cfg = _merge(cfg, tomllib.loads(overlay.read_text()))
