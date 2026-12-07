@@ -11,10 +11,13 @@ import argparse
 
 from gvcr.config import load_config
 from gvcr.m2.text import describe, embed_items
+from gvcr.provenance import git_state
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--device", default="cpu")
 args = parser.parse_args()
 
-print(describe(embed_items(load_config(args.config), device=args.device)))
+cfg = load_config(args.config)
+cfg["_git"] = git_state()  # the commit it ran at, whatever changes while it runs
+print(describe(embed_items(cfg, device=args.device)))

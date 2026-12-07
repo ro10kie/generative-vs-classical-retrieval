@@ -71,13 +71,31 @@ def embeddings_path(paths: M2Paths) -> Path:
     return paths.processed / "item_text_emb.npy"
 
 
+def encode_by_period(encode, texts: list[str], first_period: np.ndarray) -> np.ndarray:
+    """Vectors of `texts`, each period's items (by their first period) encoded in calls of their
+    own (8.8-i): an encoder pads a batch to its longest text, which moves a vector in its last
+    float32 digits, so an item's vector must not depend on items first seen in a later period.
+    `encode(list of texts) -> array` encodes one group."""
+    parts = {}
+    for p in np.unique(first_period):
+        idx = np.flatnonzero(first_period == p)
+        parts[int(p)] = (idx, np.asarray(encode([texts[i] for i in idx]), dtype=np.float32))
+    dim = next(iter(parts.values()))[1].shape[1]
+    out = np.empty((len(texts), dim), dtype=np.float32)
+    for idx, vectors in parts.values():
+        out[idx] = vectors
+    return out
+
+
 def embed_items(cfg: dict, device: str = "cpu", batch_size: int = 64) -> dict:
-    """Build every item's text, encode it, store the vectors, and write a record of how
-    (<results_dir>/embeddings/<category>.json: encoder, text lengths, the vectors' digest)."""
+    """Build every item's text, encode it, each period's items apart (`encode_by_period`), store
+    the vectors, and write a record of how (<results_dir>/embeddings/<category>.json: encoder,
+    text lengths, the vectors' digest)."""
     from sentence_transformers import SentenceTransformer
 
     paths = M2Paths.from_config(cfg)
-    texts = item_texts(paths.meta_file, pl.read_parquet(paths.items))
+    items = pl.read_parquet(paths.items).sort("item")
+    texts = item_texts(paths.meta_file, items)
     import torch
 
     # float32 explicitly: the checkpoint's configuration names float16, which recent versions of
@@ -87,11 +105,14 @@ def embed_items(cfg: dict, device: str = "cpu", batch_size: int = 64) -> dict:
     )
     tokens = model.tokenizer(texts, add_special_tokens=True)["input_ids"]
     t0 = time.time()
-    vectors = model.encode(
-        texts, batch_size=batch_size, convert_to_numpy=True, show_progress_bar=False
-    )
+
+    def encode(group: list[str]) -> np.ndarray:
+        return model.encode(
+            group, batch_size=batch_size, convert_to_numpy=True, show_progress_bar=False
+        )
+
+    vectors = encode_by_period(encode, texts, items["first_period"].to_numpy())
     seconds = time.time() - t0
-    vectors = vectors.astype(np.float32)
     np.save(embeddings_path(paths), vectors)
     lengths = np.array([len(t) for t in tokens])
     record = {
@@ -108,6 +129,7 @@ def embed_items(cfg: dict, device: str = "cpu", batch_size: int = 64) -> dict:
         "norms_min_max": [float(np.linalg.norm(vectors, axis=1).min()),
                           float(np.linalg.norm(vectors, axis=1).max())],
         "vectors_sha256_16": hashlib.sha256(vectors.tobytes()).hexdigest()[:16],
+        "encoded_apart_by_first_period": True,
         "device": device,
         "dtype": str(next(model.parameters()).dtype),
         "seconds": round(seconds, 1),
