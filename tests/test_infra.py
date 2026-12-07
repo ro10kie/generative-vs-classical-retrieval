@@ -224,3 +224,14 @@ def test_a_switch_in_the_configuration_file_is_checked_too(tmp_path, value):
     else:
         with pytest.raises(ValueError, match="switch"):
             load_config(path)
+
+
+def test_a_smoke_run_of_home_and_kitchen_uses_the_stand_in_and_results_of_its_own():
+    home = load_config("configs/m2_home_and_kitchen.toml", smoke=True)
+    assert home["data"]["category"] == "Video_Games"  # Video_Games' stand-in
+    assert home["paths"] == {"data_dir": "data/m2/smoke", "results_dir": "results/smoke/m2_home"}
+    assert home["eval"]["select_on_tenth"] and home["genret"]["max_steps"] == 6  # tiny models
+    assert home["_source"][-2:] == [
+        "configs/m2_smoke.toml",
+        "configs/m2_home_and_kitchen_smoke.toml",
+    ]

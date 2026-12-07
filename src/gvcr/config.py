@@ -12,9 +12,13 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-SMOKE_OVERLAY = {
-    "configs/m1.toml": "configs/m1_smoke.toml",
-    "configs/m2.toml": "configs/m2_smoke.toml",
+SMOKE_OVERLAY = {  # merged in this order on top of the configuration
+    "configs/m1.toml": ["configs/m1_smoke.toml"],
+    "configs/m2.toml": ["configs/m2_smoke.toml"],
+    "configs/m2_home_and_kitchen.toml": [
+        "configs/m2_smoke.toml",
+        "configs/m2_home_and_kitchen_smoke.toml",
+    ],
 }
 # Override paths that may be absent from the configuration file.
 OPTIONAL_KEYS = {("eval", "setting"), ("gbdt", "n_tower"), ("two_tower", "reject_session_targets")}
@@ -53,9 +57,10 @@ def load_config(path: str | Path, smoke: bool = False, overrides: dict | None = 
         cfg = _merge(parent, cfg)
         sources = [Path(base).as_posix(), *sources]
     if smoke:
-        overlay = Path(SMOKE_OVERLAY[path.as_posix()])
-        cfg = _merge(cfg, tomllib.loads(overlay.read_text()))
-        sources.append(overlay.as_posix())
+        for name in SMOKE_OVERLAY[path.as_posix()]:
+            overlay = Path(name)
+            cfg = _merge(cfg, tomllib.loads(overlay.read_text()))
+            sources.append(overlay.as_posix())
     if overrides:
         _check_keys(cfg, overrides)
         cfg = _merge(cfg, overrides)

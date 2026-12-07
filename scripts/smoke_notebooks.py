@@ -39,18 +39,21 @@ else:
     from gvcr.m2.smoke import make_smoke_data
 
     cfg = load_config("configs/m2.toml", smoke=True)
+    home = load_config("configs/m2_home_and_kitchen.toml", smoke=True)
     for leftover in (
         Path(cfg["paths"]["results_dir"]),
+        Path(home["paths"]["results_dir"]),
         Path(cfg["paths"]["data_dir"]) / "checkpoints",
     ):
         shutil.rmtree(leftover, ignore_errors=True)  # smoke outputs only (git-ignored)
     print("smoke data:", make_smoke_data(cfg))
     params = {"SMOKE": True, "ALLOW_HELDOUT": True}
-    from gvcr.m2.runs import content_test_plan, genret_test_plan
+    from gvcr.m2.runs import content_test_plan, final_test_plan, genret_test_plan
 
     expect = {
         "m2_04_generative_retriever.ipynb": genret_test_plan(cfg),
         "m2_05_content_two_tower.ipynb": content_test_plan(cfg),
+        "m2_06_home_and_kitchen.ipynb": final_test_plan(home),
     }
 
 failed = []

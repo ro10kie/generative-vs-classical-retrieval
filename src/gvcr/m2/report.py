@@ -17,6 +17,22 @@ def specgr_table(record: dict) -> pl.DataFrame:
     )  # fmt: skip
 
 
+def dataset_record(cfg: dict) -> dict:
+    """The configured category's data record (scripts/m2_prepare.py)."""
+    results = Path(cfg["paths"]["results_dir"])
+    return json.loads((results / "dataset" / f"{cfg['data']['category']}.json").read_text())
+
+
+def site_table(record: dict) -> pl.DataFrame:
+    """The files' counts next to the dataset site's 5-core table (gvcr.m2.data.site_comparison);
+    empty for the smoke stand-in, which has no site counts."""
+    site = record["conversion"].get("site_comparison") or {}
+    return pl.DataFrame(
+        [{"count": name, "ours": row["count"], "site_k": row["site_k"], "matches": row["matches"]}
+         for name, row in site.items()]
+    )  # fmt: skip
+
+
 def case_count_table(record: dict) -> pl.DataFrame:
     """Rows, cases and the counts of 8.3-b and 8.3-g per period."""
     return pl.DataFrame(
@@ -234,4 +250,14 @@ def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
         "m2-data": specgr_table(record),
         "m2-valid": valid_ladder(cfg),
         "m2-test": test_ladder(cfg),
+    }
+
+
+def m2_home_tables(cfg: dict) -> dict[str, pl.DataFrame]:
+    """The README's Home_and_Kitchen tables (docs/design.md, 8.9), by README block name: the
+    counts against the site's table, the ladder on validation, and its test evaluations."""
+    return {
+        "m2-home-data": site_table(dataset_record(cfg)),
+        "m2-home-valid": valid_ladder(cfg),
+        "m2-home-test": test_ladder(cfg),
     }

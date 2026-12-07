@@ -12,13 +12,10 @@ Writes <results_dir>/dataset/<category>-history-lengths.json. Logic: gvcr.m2.pre
 
 import argparse
 import json
-from pathlib import Path
 
 from gvcr.config import load_config
-from gvcr.m2.harness import load_dataset
-from gvcr.m2.heldout import log_count_read
-from gvcr.m2.prepare import history_lengths
-from gvcr.provenance import git_state, provenance, write_result
+from gvcr.m2.prepare import count_history_lengths
+from gvcr.provenance import git_state
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--config", default="configs/m2.toml")
@@ -27,12 +24,4 @@ args = parser.parse_args()
 
 cfg = load_config(args.config)
 cfg["_git"] = git_state()
-ds = load_dataset(cfg, allow_heldout=True)
-lengths = history_lengths(ds, tuple(args.caps))
-log_count_read(cfg, f"history lengths and what caps {args.caps} cut (8.3-b, 8.9-b)")
-category = cfg["data"]["category"]
-record = {"experiment": "m2_history_lengths", "category": category, "periods": lengths,
-          **provenance(cfg, seed=None)}  # fmt: skip
-path = Path(cfg["paths"]["results_dir"]) / "dataset" / f"{category}-history-lengths.json"
-write_result(path, record)
-print(json.dumps(lengths, indent=1))
+print(json.dumps(count_history_lengths(cfg, tuple(args.caps)), indent=1))

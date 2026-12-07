@@ -1,0 +1,11 @@
+# Smoke overlay for configs/m2_home_and_kitchen.toml, merged after configs/m2_smoke.toml: the same
+# tiny models on Video_Games' stand-in (data/m2/smoke), with Home_and_Kitchen's settings otherwise
+# (selection on the tenth, the tokenizer sizes, its grids), and results of their own: the
+# stand-in's held-out log in results/smoke/m2 already holds the other notebooks' evaluations.
+# Numbers from smoke runs are never reported.
+
+[paths]
+results_dir = "results/smoke/m2_home"
+
+[data]
+category = "Video_Games"

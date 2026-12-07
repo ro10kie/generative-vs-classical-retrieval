@@ -115,6 +115,22 @@ def history_lengths(ds: Dataset, caps: tuple[int, ...]) -> dict:
     return out
 
 
+def count_history_lengths(cfg: dict, caps: tuple[int, ...] = (20, 50)) -> dict:
+    """`history_lengths` of the configured category over all three periods (the test period is
+    read for counts, 8.3-i step 1, and the read is logged), written to
+    <results_dir>/dataset/<category>-history-lengths.json."""
+    ds = load_dataset(cfg, allow_heldout=True)
+    lengths = history_lengths(ds, tuple(caps))
+    log_count_read(cfg, f"history lengths and what caps {list(caps)} cut (8.3-b, 8.9-b)")
+    category = cfg["data"]["category"]
+    record = {"experiment": "m2_history_lengths", "category": category, "periods": lengths,
+              **provenance(cfg, seed=None)}  # fmt: skip
+    write_result(
+        Path(cfg["paths"]["results_dir"]) / "dataset" / f"{category}-history-lengths.json", record
+    )
+    return lengths
+
+
 def require_histories_match(out: dict) -> None:
     """Raise unless every case was matched to its row of the official files and every history
     equals the official one (the inner joins of history_check drop what they cannot match)."""
