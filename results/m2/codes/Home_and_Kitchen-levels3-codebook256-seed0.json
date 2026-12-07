@@ -1,0 +1,48 @@
+{
+  "experiment": "m2_codes",
+  "category": "Home_and_Kitchen",
+  "section": "genret",
+  "settings": {
+    "levels": 3,
+    "codebook": 256,
+    "kmeans_iter": 100
+  },
+  "seed": 0,
+  "codes": {
+    "items": 706100,
+    "levels": 3,
+    "codebook_size": 256,
+    "codes_used_per_level": [
+      256,
+      256,
+      256
+    ],
+    "distinct_prefixes": 343979,
+    "items_sharing_a_prefix": 469497,
+    "largest_group": 508,
+    "collision_code_max": 507,
+    "collision_group_sizes": {
+      "1": 0.3350842656847472,
+      "2-4": 0.29529811641410564,
+      "5-19": 0.2452797054241609,
+      "20-99": 0.10444696218665911,
+      "100+": 0.01989095029032715
+    }
+  },
+  "commit": "b39494d",
+  "dirty": false,
+  "written_at": "2026-12-07T17:37:28+00:00",
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
