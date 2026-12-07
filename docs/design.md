@@ -891,6 +891,8 @@ Recommendation with the count in hand: 20.
 
 What the cut costs each rung is not measured here.
 
+Decided (2026-12-07): 20.
+
 **8.9-c SASRec's loss at 763.6K items.**
 
 - **(a) Full softmax over the items with a training row, as on Video_Games (recommended).** It is the same objective as the Video_Games rung, and the one that puts SASRec ahead in the comparisons of 8.5 (arXiv 2611.40864, and 2508.14910 Table 2). The logits and their gradient fit on an 80 GB H100. If memory or time requires, the loss is computed over chunks of the catalogue, with the same result.
@@ -931,5 +933,7 @@ The code space stays far more crowded than Video_Games':
 - inside a group, the collision code follows the item index and carries nothing from the text.
 
 A fourth level of codes would shrink the groups. It would cost a fifth token per item (histories of 100 tokens, five decoding steps), and it would depart from the three levels of Video_Games and of SpecGR, so it is not proposed. The error analysis before freezing counts the misses at the collision code (8.8-h), as on Video_Games.
+
+Decided (2026-12-07): three levels of 256 codes and 1,024 collision codes (`configs/m2_home_and_kitchen.toml`).
 
 The order: the data on Modal, with its counts; the history cap and the tokenizer's sizes confirmed; a timing run of each neural rung on the tenth; the checkpoint's limit confirmed again with the owner, together with Modal's current ceiling (CLAUDE.md); then the runs.

@@ -7,3 +7,9 @@ extends = "configs/m2.toml"
 
 [data]
 category = "Home_and_Kitchen"
+
+[genret]                          # Video_Games' frozen configuration, with the tokenizer sizes the
+                                  # scale forces (8.9-e, decided 2026-12-07): 144 codes a level leave
+                                  # collision groups of up to 569 items; with 256, up to 528
+codebook = 256
+collision_codes = 1024
