@@ -299,10 +299,20 @@ def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[di
     """Write and log each rung of a launch's plan from its kept scores, skipping a rung this launch
     already recorded (a recording stopped part way); then log the launch done."""
     from gvcr.m2.heldout import begin_test, log_test_outcome, read_log, record_test
-    from gvcr.m2.runs import TEST_RUNG, rung_config
+    from gvcr.m2.runs import TEST_RUNG, UNTRAINED, rung_config
 
     if keep.get("launch_id") != launch_id or keep.get("plan") != plan:
         raise RuntimeError(f"the kept scores are not those of launch {launch_id} and its plan")
+    on_disk = {s: rung_config(cfg, s)[0] for s in plan}
+    if on_disk != plan:
+        raise RuntimeError(
+            f"the configuration here ({on_disk}) is not the one launch {launch_id} scored "
+            f"({plan}): record it from the launch's commit"
+        )
+    for section in plan:
+        seeds = {"-"} if section in UNTRAINED else {str(s) for s in cfg[section]["seeds"]}
+        if set(keep["sections"][section]["per_seed"]) != seeds:
+            raise RuntimeError(f"{section}: the kept scores are not of the configured seeds")
     recorded = {e["rung"] for e in read_log(cfg)
                 if e["kind"] == "test_evaluation" and e.get("launch_id") == launch_id}  # fmt: skip
     results = []
@@ -332,12 +342,14 @@ def test_remote(
     read: the flag; a clean commit; no earlier launch of the category without an outcome;
     `expect`, each section's validation hash (gvcr.m2.runs.final_test_plan); the protocol and the
     log for each rung; each listed seed's validation record. The launch is logged, then the call
-    that scores it on a Modal GPU (gvcr.m2.modal_app.test_scores, which first checks each
-    checkpoint against its record); the scores come back and each rung's result is written and
-    logged here, then the outcome. If this process stops while the scores are computed, the
-    launch stays without an outcome and `test_remote_resume` records the scores the call kept on
-    the volume. `smoke`: the stand-in, scored on this machine (its "test period" lies inside the
-    real training period)."""
+    that scores it on a Modal GPU (gvcr.m2.modal_app.test_scores, which first checks the plan and
+    each checkpoint against its record); the scores come back and each rung's result is written
+    and logged here, then the outcome "done". If anything stops this before the outcome, whether
+    this process, its connection or the scoring, the launch stays without an outcome, and
+    `test_remote_resume` decides: it records the scores the call kept on the volume, logs
+    "failed" if the call raised, or says that it still runs. `smoke`: the stand-in, scored on this
+    machine (its "test period" lies inside the real training period), where a failure of the
+    scoring is logged at once."""
     import datetime as dt
 
     from gvcr.m2.harness import HeldoutAccessError
@@ -381,31 +393,38 @@ def test_remote(
     category = cfg["data"]["category"]
     launch_id = f"{category}-{dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S')}"
     log_test_launch(cfg, plan, launch_id)
-    try:
-        if smoke:
-            ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
+    print(f"launch {launch_id} logged; if this stops before it is recorded: --resume {launch_id}")
+    if smoke:
+        ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
+        try:
             out = score_final_tests(cfg, list(plan), digests, ck, "cpu", allow_heldout=True)
-            keep = {"launch_id": launch_id, "plan": plan, "git": state, **out}
-        else:
-            from gvcr.m2.modal_app import app, test_scores
+        except Exception as e:  # scored here: the failure is known at once
+            log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
+            raise
+        keep = {"launch_id": launch_id, "plan": plan, "git": state, **out}
+    else:
+        from gvcr.m2.modal_app import app, test_scores
 
-            with app.run(detach=True):
-                call = test_scores.spawn(config, {"_git": state}, plan, digests, launch_id)
-                log_test_call(cfg, launch_id, call.object_id)
-                keep = wait_for(call)
-    except Exception as e:  # the scoring failed (stopping this process is not an Exception)
-        log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
-        raise
+        keep = None
+        with app.run(detach=True):
+            call = test_scores.spawn(config, {"_git": state}, plan, digests, launch_id)
+            log_test_call(cfg, launch_id, call.object_id)
+            keep = wait_for(call)
+        if keep is None:  # Modal ends the block quietly on an interruption
+            raise RuntimeError(f"launch {launch_id} was interrupted: --resume {launch_id}")
     return _record_launch(cfg, plan, keep, launch_id)
 
 
 def test_remote_resume(config: str, launch_id: str) -> list[dict]:
-    """Record a launch of the final test step whose caller stopped before it recorded the scores:
-    the scores its call kept on the volume (or, if the call is still running, the scores it
-    returns), with the launch's own commit; then its outcome. Nothing is read again."""
+    """Close a launch of the final test step that has no outcome, without reading the test period
+    again: record the scores its call kept on the volume, with the launch's own commit; or, if
+    there are none, ask the call: log "failed" if it raised, or say that it still runs. The
+    configuration here must be the one the launch scored."""
     import modal
 
-    from gvcr.m2.heldout import HeldoutAccessError, pending_launches, read_log
+    from gvcr.m2.heldout import HeldoutAccessError, log_test_outcome, pending_launches, read_log
+    from gvcr.m2.modal_app import app, kept_scores
+    from gvcr.m2.runs import rung_config
 
     cfg = load_config(config)
     launches = {e["launch_id"]: e for e in pending_launches(cfg)}
@@ -413,16 +432,59 @@ def test_remote_resume(config: str, launch_id: str) -> list[dict]:
         raise HeldoutAccessError(f"{launch_id} is not a launch of this category without an outcome")
     launch = launches[launch_id]
     cfg["_git"] = {"commit": launch["commit"], "dirty": launch["dirty"]}  # the launch's commit
-    from gvcr.m2.modal_app import app, kept_scores
-
+    plan = launch["plan"]
+    on_disk = {s: rung_config(cfg, s)[0] for s in plan}
+    if on_disk != plan:
+        raise RuntimeError(
+            f"the configuration here ({on_disk}) is not the one launch {launch_id} scored "
+            f"({plan}): resume from commit {launch['commit']}"
+        )
     with app.run():
         keep = kept_scores.remote(launch_id)
     if keep is None:
         calls = [e["call_id"] for e in read_log(cfg)
                  if e["kind"] == "test_call" and e["launch_id"] == launch_id]  # fmt: skip
         if not calls:
-            raise RuntimeError(f"{launch_id} kept no scores and logged no call: nothing to record")
-        keep = wait_for(modal.FunctionCall.from_id(calls[-1]))
+            raise RuntimeError(
+                f"{launch_id} kept no scores and logged no call: the call may never have started, "
+                "or may still be running. Check `uv run modal app list`; once nothing of it runs, "
+                f"close it with --close {launch_id} --reason TEXT"
+            )
+        call = modal.FunctionCall.from_id(calls[-1])
+        try:
+            keep = call.get(timeout=0)
+        except (modal.exception.OutputExpiredError, modal.exception.FunctionTimeoutError) as e:
+            log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
+            raise
+        except modal.exception.TimeoutError:
+            raise RuntimeError(f"the call of {launch_id} still runs: resume once it has ended")
+        except (modal.exception.ConnectionError, modal.exception.ServiceError,
+                modal.exception.InternalError):  # fmt: skip
+            raise  # nothing is known about the call: try again
+        except Exception as e:  # the call raised: its scoring failed
+            log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
+            raise
     if keep.get("git") != cfg["_git"]:
         raise RuntimeError(f"the kept scores of {launch_id} were made at another commit")
-    return _record_launch(cfg, launch["plan"], keep, launch_id)
+    return _record_launch(cfg, plan, keep, launch_id)
+
+
+def test_remote_close(config: str, launch_id: str, reason: str) -> None:
+    """Log "failed" for a launch that has no outcome, no call logged and no scores kept: its call
+    never started, or was stopped (check `uv run modal app list` first). A launch with a call or
+    kept scores is closed by `test_remote_resume` instead."""
+    from gvcr.m2.heldout import HeldoutAccessError, log_test_outcome, pending_launches, read_log
+    from gvcr.m2.modal_app import app, kept_scores
+
+    cfg = load_config(config)
+    launches = {e["launch_id"]: e for e in pending_launches(cfg)}
+    if launch_id not in launches:
+        raise HeldoutAccessError(f"{launch_id} is not a launch of this category without an outcome")
+    if not reason.strip():
+        raise ValueError("give the reason")
+    if any(e["kind"] == "test_call" and e["launch_id"] == launch_id for e in read_log(cfg)):
+        raise RuntimeError(f"{launch_id} logged a call: close it with --resume {launch_id}")
+    with app.run():
+        if kept_scores.remote(launch_id) is not None:
+            raise RuntimeError(f"{launch_id} kept scores: record them with --resume {launch_id}")
+    log_test_outcome(cfg, launch_id, "failed", f"closed by hand: {reason}")

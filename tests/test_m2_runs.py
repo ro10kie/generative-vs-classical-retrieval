@@ -359,34 +359,51 @@ def _every_rung(cfg, ck):
 
 
 class _FakeModal:
-    """The Modal side of the final test step, run here on the CPU: `test_scores` spawns a call
-    whose `get` scores (or raises `fail`), and keeps its scores for `kept_scores`."""
+    """The Modal side of the final test step, run here on the CPU. `test_scores.spawn` starts a
+    call that scores and keeps its scores for `kept_scores`, unless `fail` (an exception of the
+    scoring); `client_error`, if set, is what the caller's wait raises although the call went on;
+    `running`: the call has not ended."""
 
-    def __init__(self, every, ck, monkeypatch, fail=None):
+    def __init__(self, every, ck, monkeypatch, fail=None, client_error=None, running=False):
         import contextlib
+
+        import modal
 
         from gvcr.m2 import modal_app, runs
 
-        self.spawned, self.kept = [], {}
+        self.spawned, self.kept, self.calls = [], {}, {}
         fake = self
 
         class Call:
             def __init__(self, args):
                 self.args, self.object_id = args, f"fc-{len(fake.spawned)}"
+                self.waited = False
 
-            def get(self):
+            def _run(self):
                 if fail is not None:
                     raise fail
                 _, overrides, plan, digests, launch_id = self.args
-                out = runs.score_final_tests(every, list(plan), digests, ck, "cpu", True)
-                keep = {"launch_id": launch_id, "plan": plan, "git": overrides["_git"], **out}
-                fake.kept[launch_id] = keep
-                return keep
+                if launch_id not in fake.kept:
+                    out = runs.score_final_tests(every, list(plan), digests, ck, "cpu", True)
+                    fake.kept[launch_id] = {"launch_id": launch_id, "plan": plan,
+                                            "git": overrides["_git"], **out}  # fmt: skip
+                return fake.kept[launch_id]
+
+            def get(self, timeout=None):
+                if running:
+                    raise modal.exception.TimeoutError()
+                if client_error is not None and not self.waited:
+                    self.waited = True
+                    self._run()  # the call goes on and keeps its scores
+                    raise client_error
+                return self._run()
 
         class Scores:
             def spawn(self, *args):
                 fake.spawned.append(args)
-                return Call(args)
+                call = Call(args)
+                fake.calls[call.object_id] = call
+                return call
 
         class Kept:
             def remote(self, launch_id):
@@ -399,6 +416,7 @@ class _FakeModal:
         monkeypatch.setattr(modal_app, "test_scores", Scores())
         monkeypatch.setattr(modal_app, "kept_scores", Kept())
         monkeypatch.setattr(modal_app, "app", App())
+        monkeypatch.setattr(modal.FunctionCall, "from_id", lambda call_id: fake.calls[call_id])
 
 
 def _home_launch(monkeypatch, every):
@@ -485,7 +503,26 @@ def test_a_stopped_launch_is_resumed_from_its_kept_scores_and_never_read_again(
         launch.test_remote_resume("x", launch_id)  # already done
 
 
-def test_a_failed_scoring_is_logged_and_does_not_block_the_next_launch(cfg, tmp_path, monkeypatch):
+def test_a_client_error_leaves_the_launch_to_resume_not_failed(cfg, tmp_path, monkeypatch):
+    import modal
+
+    from gvcr.m2 import runs
+    from gvcr.m2.heldout import pending_launches, read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    _FakeModal(every, ck, monkeypatch, client_error=modal.exception.ServiceError("unavailable"))
+    launch = _home_launch(monkeypatch, every)
+    with pytest.raises(modal.exception.ServiceError):
+        launch.test_remote("x", plan, allow_heldout=True)
+    assert "test_outcome" not in [e["kind"] for e in read_log(every)]  # not "failed"
+    (pending,) = pending_launches(every)
+    assert len(launch.test_remote_resume("x", pending["launch_id"])) == 5  # from the kept scores
+    assert read_log(every)[-1]["outcome"] == "done"
+
+
+def test_a_failed_scoring_is_closed_by_resume_and_frees_the_next_launch(cfg, tmp_path, monkeypatch):
     from gvcr.m2 import runs
     from gvcr.m2.heldout import pending_launches, read_log
 
@@ -496,11 +533,66 @@ def test_a_failed_scoring_is_logged_and_does_not_block_the_next_launch(cfg, tmp_
     launch = _home_launch(monkeypatch, every)
     with pytest.raises(RuntimeError, match="refused"):
         launch.test_remote("x", plan, allow_heldout=True)
+    (pending,) = pending_launches(every)  # the caller never logs "failed" itself
+    with pytest.raises(RuntimeError, match="refused"):
+        launch.test_remote_resume("x", pending["launch_id"])
     outcome = read_log(every)[-1]
     assert (outcome["kind"], outcome["outcome"]) == ("test_outcome", "failed")
     assert "refused" in outcome["detail"] and pending_launches(every) == []
     _FakeModal(every, ck, monkeypatch)
     assert len(launch.test_remote("x", plan, allow_heldout=True)) == 5
+
+
+def test_resume_waits_for_a_running_call_and_refuses_another_configuration(
+    cfg, tmp_path, monkeypatch
+):
+    import modal
+
+    from gvcr.m2 import runs
+    from gvcr.m2.heldout import pending_launches, read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    fake = _FakeModal(every, ck, monkeypatch, running=True)
+    launch = _home_launch(monkeypatch, every)
+    with pytest.raises(modal.exception.TimeoutError):
+        launch.test_remote("x", plan, allow_heldout=True)  # the wait gives up: still running
+    (pending,) = pending_launches(every)
+    with pytest.raises(RuntimeError, match="still runs"):
+        launch.test_remote_resume("x", pending["launch_id"])
+    assert pending_launches(every)  # nothing logged
+    changed = {**every, "covisit": {**every["covisit"], "top_k": 7}}
+    monkeypatch.setattr(launch, "load_config", lambda config, **_: changed)
+    with pytest.raises(RuntimeError, match="not the one launch"):
+        launch.test_remote_resume("x", pending["launch_id"])
+    assert "test_evaluation" not in [e["kind"] for e in read_log(every)] and fake.kept == {}
+
+
+def test_a_launch_with_no_call_is_closed_by_hand_only(cfg, tmp_path, monkeypatch):
+    from gvcr.m2 import heldout, runs
+    from gvcr.m2.heldout import pending_launches
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    plan = runs.final_test_plan(every)
+    fake = _FakeModal(every, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, every)
+
+    def stopped(*_):  # stopped after the launch was logged, before the call was
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(heldout, "log_test_call", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        launch.test_remote("x", plan, allow_heldout=True)
+    (pending,) = pending_launches(every)
+    fake.kept.clear()  # in this case the call never ran
+    with pytest.raises(RuntimeError, match="logged no call"):
+        launch.test_remote_resume("x", pending["launch_id"])
+    with pytest.raises(ValueError, match="reason"):
+        launch.test_remote_close("x", pending["launch_id"], "")
+    launch.test_remote_close("x", pending["launch_id"], "spawn stopped; no app running")
+    assert pending_launches(every) == []
 
 
 def test_the_final_scoring_refuses_another_checkpoint_before_reading_the_test_period(

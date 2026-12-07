@@ -119,9 +119,9 @@ def count_history_lengths(cfg: dict, caps: tuple[int, ...] = (20, 50)) -> dict:
     """`history_lengths` of the configured category over all three periods (the test period is
     read for counts, 8.3-i step 1, and the read is logged), written to
     <results_dir>/dataset/<category>-history-lengths.json."""
+    log_count_read(cfg, f"history lengths and what caps {list(caps)} cut (8.3-b, 8.9-b)")
     ds = load_dataset(cfg, allow_heldout=True)
     lengths = history_lengths(ds, tuple(caps))
-    log_count_read(cfg, f"history lengths and what caps {list(caps)} cut (8.3-b, 8.9-b)")
     category = cfg["data"]["category"]
     record = {"experiment": "m2_history_lengths", "category": category, "periods": lengths,
               **provenance(cfg, seed=None)}  # fmt: skip

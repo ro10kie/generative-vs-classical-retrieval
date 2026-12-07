@@ -161,11 +161,13 @@ def test_scores(config: str, overrides: dict, plan: dict, digests: dict, launch_
     import os
 
     from gvcr.config import load_config
-    from gvcr.m2.runs import score_final_tests
+    from gvcr.m2.runs import final_test_plan, score_final_tests
 
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
+    if final_test_plan(cfg) != plan:  # before any read: the image holds the configuration planned
+        raise RuntimeError(f"the configuration here is not the plan {plan}")
     out = score_final_tests(
         cfg, list(plan), digests, Path(REMOTE_M2) / "checkpoints", "cuda", allow_heldout=True
     )
