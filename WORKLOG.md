@@ -77,7 +77,15 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 - The generative retriever's final configuration is width 128 at depth 4 with batches of 1,024 (`13a9051f7f`), by the rule fixed before its seeds 1 and 2 ran.
 - The content two-tower's final configuration is batches of 1,024 at temperature 0.05 (`ff8ebcd2df`).
 
-**Next.** Freeze both configurations, then evaluate the test period as the last step, every seed: the generative retriever's reference size and final configuration, and the content two-tower's final configuration. Then the results tables and the checkpoint's write-up.
+**Test-period evaluations** (2026-12-07, at commit `2129d82`, on the Apple M4 CPU, seeds 0 to 2, logged in `results/m2/heldout_log.jsonl`). Recall@50 and NDCG@50 over all 41,465 cases, then over the 16,463 seen and the 25,002 unseen cases:
+- generative retriever, reference size (SpecGR's TIGER sizes), configuration `5668cf12d0` (validation `090cc1c777`): .0572 ± .0012, .0191 ± .0005; seen .1436 ± .0029, .0480 ± .0013; unseen .0003, .0001.
+- generative retriever, final (width 128, batches of 1,024), configuration `07dda125af` (validation `13a9051f7f`): .0580 ± .0011, .0199 ± .0006; seen .1457 ± .0027, .0502 ± .0015; unseen .0002, .0000.
+- content two-tower (rung `two_tower`), final (batches of 1,024), configuration `3ad6c1097b` (validation `ff8ebcd2df`): .0821 ± .0024, .0256 ± .0008; seen .1414 ± .0030, .0469 ± .0010; unseen .0430 ± .0055, .0116 ± .0020.
+- Against SpecGR's TIGER (single numbers): on seen cases the final configuration is 1.0% below in Recall@50 and 3.2% above in NDCG@50, and the reference size 2.5% and 1.3% below. Checkpoint 2's floor (.1325 and .0437) is met.
+- On unseen cases the decoder lists the target in 4 to 9 cases of 25,002 per seed (SpecGR's TIGER: none). The content two-tower reaches .0430, against .0190 for a random list of unseen items, .0118 for UniSRec and .0765 for LIGER.
+- Over all cases the content two-tower is above the best row of SpecGR's Table 1 (SpecGR with an auxiliary drafter, .0778 and .0239); the differences listed in `docs/design.md` 8.5 apply.
+
+**Next.** The README's results tables and text for this checkpoint. Then checkpoint 3: Home_and_Kitchen, starting with a timing run.
 
 ## 2026-12-06 (milestone 2, checkpoint 2: text vectors, tokenizer, decoder, content tower; reference runs and tuning)
 
