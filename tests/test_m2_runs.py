@@ -13,6 +13,7 @@ from gvcr.m2.harness import load_dataset
 from gvcr.m2.runs import (
     checkpoint_name,
     code_depth,
+    content_slices,
     genret_slices,
     train_content_valid,
     train_genret_valid,
@@ -71,6 +72,14 @@ def test_the_content_tower_trains_and_writes_its_record(cfg, tmp_path):
     record = json.loads(path.read_text())
     assert path.name.startswith("content-") and record["rung"] == "content"
     assert record["config"]["content"]["dim"] == CONTENT["dim"] and "seeds" not in record["config"]
+
+
+def test_slices_of_a_trained_content_tower_agree_with_its_training_run(cfg, tmp_path):
+    out = train_content_valid(cfg, "content", 0, "cpu", tmp_path / "ck")
+    rec = content_slices(cfg, "content", 0, tmp_path / "ck", "cpu")
+    for k in ("ndcg@1", "recall@3"):
+        assert rec["metrics"]["all"][k] == pytest.approx(out["metrics"]["all"][k])
+    assert (tmp_path / "results" / "slices" / f"content-{rec['config_hash']}-seed0.json").exists()
 
 
 def test_a_launched_run_records_the_code_digest_it_was_launched_with(cfg, tmp_path):

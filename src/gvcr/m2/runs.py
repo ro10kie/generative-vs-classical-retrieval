@@ -356,6 +356,42 @@ def code_depth(listed: np.ndarray, codes: np.ndarray, target: np.ndarray) -> np.
     return shared.max(1)
 
 
+def content_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
+    """Error analysis of one trained seed of the content two-tower on the validation cases
+    (8.3-e), from its checkpoint, written to <results_dir>/slices/. Its metrics are those of the
+    training run's best pass, computed again here (on another device, they may differ in the
+    last digits)."""
+    ev = cfg["eval"]
+    cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
+    ds = load_dataset(cfg)
+    cs = cases(ds, "valid", cap)
+    name = checkpoint_name(cfg, section, seed)
+    path = Path(checkpoint_dir) / name
+    model = content.load_best(cfg[section], path, device)
+    text = torch.from_numpy(load_embeddings(cfg).astype(np.float32)).to(device)
+    out = evaluate(
+        content.scorer(model, text, device), ds, cs, ks, chunk, device, return_ranks=True
+    )
+    key, config = rung_config(cfg, section)
+    record = {
+        "experiment": "m2_valid_slices",
+        "rung": "content",
+        "period": "valid",
+        "config_hash": key,
+        "config": config,
+        "checkpoint": name,
+        "checkpoint_sha256_16": file_digest(path),
+        "metrics": {k: v for k, v in out.items() if k != "ranks"},
+        "slices": error_slices(out["ranks"], ds, cs, ks),
+        "hardware": hardware(device),
+        **provenance(cfg, seed=seed),
+    }
+    write_result(
+        Path(cfg["paths"]["results_dir"]) / "slices" / f"content-{key}-seed{seed}.json", record
+    )
+    return record
+
+
 @torch.no_grad()
 def first_code_rank(model, codes: np.ndarray, cs, device: str, chunk: int) -> np.ndarray:
     """For each case, the rank (1: the best) of the target's first code among all first codes, by

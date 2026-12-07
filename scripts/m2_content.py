@@ -1,39 +1,57 @@
-"""The content two-tower of milestone 2 (docs/design.md, 8.8-f): training with validation scoring.
+"""The content two-tower of milestone 2 (docs/design.md, 8.8-f): training with validation scoring,
+and error analysis.
 
     uv run python scripts/m2_content.py valid [--set KEY=VALUE] [--stage NAME | --variants JSON]
                                               [--seeds 0 1 2] [--gpu H100] [--smoke]
+    uv run python scripts/m2_content.py slices --seed 0 --checkpoints DIR [--set KEY=VALUE]
+                                               [--smoke]
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each trains the
 towers over the item text vectors and keeps the pass with the best validation NDCG@10. Result
 files are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --stage NAME
 runs the variants of [content_tuning] NAME on top of [content], seed 0 unless --seeds says
 otherwise; --variants '[{"dim": 64}, ...]' runs a list given here. Each variant goes on top of the
---set overrides; all run in parallel. Logic: gvcr.m2.runs, gvcr.m2.content.
+--set overrides; all run in parallel.
+slices: the error analysis of a trained seed on validation (8.3-e), on the local CPU, from a local
+checkpoint (copy it from the volume with
+`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+Logic: gvcr.m2.runs, gvcr.m2.content.
 """
 
 import argparse
 import json
+from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.launch import run_valid
+from gvcr.m2.runs import content_slices
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid"])
+parser.add_argument("mode", choices=["valid", "slices"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of [content]")
 parser.add_argument("--stage", default=None, help="a stage of [content_tuning]")
 parser.add_argument("--variants", default=None, help="a JSON list of overrides")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
+parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
+parser.add_argument("--checkpoints", type=Path, default=None, help="slices: a local folder")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
-listed = None
-if args.stage:
-    listed = load_config(args.config, smoke=args.smoke)["content_tuning"][args.stage]
-elif args.variants:
-    listed = json.loads(args.variants)
-variants = [fixed | v for v in listed] if listed else [fixed]
-seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
-run_valid(args.config, "content", variants, seeds, smoke=args.smoke, gpu=args.gpu)
+if args.mode == "slices":
+    cfg = load_config(
+        args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None
+    )
+    out = content_slices(cfg, "content", args.seed, args.checkpoints, "cpu")
+    print(out["config_hash"], json.dumps(out["metrics"]["all"]))
+else:
+    listed = None
+    if args.stage:
+        listed = load_config(args.config, smoke=args.smoke)["content_tuning"][args.stage]
+    elif args.variants:
+        listed = json.loads(args.variants)
+    variants = [fixed | v for v in listed] if listed else [fixed]
+    seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
+    run_valid(args.config, "content", variants, seeds, smoke=args.smoke, gpu=args.gpu)
