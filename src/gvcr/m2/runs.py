@@ -239,6 +239,19 @@ def collision_groups(codes: np.ndarray, items: np.ndarray) -> dict:
     }
 
 
+def write_codes_record(cfg: dict, section: str, seed: int, stats: dict) -> Path:
+    """How a seed's semantic IDs fill the code space (`genret_codes`' counts and
+    `collision_groups`), to <results_dir>/codes/."""
+    c = cfg[section]
+    settings = {k: c[k] for k in ("levels", "codebook", "kmeans_iter")}
+    category = cfg["data"]["category"]
+    name = f"{category}-levels{c['levels']}-codebook{c['codebook']}-seed{seed}.json"
+    record = {"experiment": "m2_codes", "category": category, "section": section,
+              "settings": settings, "seed": seed, "codes": stats,
+              **provenance(cfg, seed=seed)}  # fmt: skip
+    return write_result(Path(cfg["paths"]["results_dir"]) / "codes" / name, record)
+
+
 def train_genret_valid(
     cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
 ) -> dict:

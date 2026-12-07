@@ -33,8 +33,15 @@ import json
 from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
+from gvcr.m2.harness import catalogue, load_dataset
 from gvcr.m2.launch import codes_remote, run_valid
-from gvcr.m2.runs import genret_codes, genret_slices, run_genret_test
+from gvcr.m2.runs import (
+    collision_groups,
+    genret_codes,
+    genret_slices,
+    run_genret_test,
+    write_codes_record,
+)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["valid", "codes", "slices", "test"])
@@ -71,7 +78,11 @@ elif args.mode in ("codes", "slices"):
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
     )
     if args.mode == "codes":
-        print(json.dumps(genret_codes(cfg, args.section, args.seed)[1], indent=1))
+        ds = load_dataset(cfg)
+        codes, stats = genret_codes(cfg, args.section, args.seed, ds)
+        stats["collision_group_sizes"] = collision_groups(codes, catalogue(ds, "valid"))
+        print(write_codes_record(cfg, args.section, args.seed, stats))
+        print(json.dumps(stats, indent=1))
     else:
         out = genret_slices(cfg, args.section, args.seed, args.checkpoints, "cpu")
         print(out["config_hash"], json.dumps(out["metrics"]["all"]))
