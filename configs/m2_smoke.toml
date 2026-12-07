@@ -74,6 +74,7 @@ seeds = [0, 1]
 
 [genret_tuning]
 a = [{width = 8}]
+b = [{layers = 2}]
 
 [content]                         # tiny towers that train on the laptop CPU in seconds
 dim = 8

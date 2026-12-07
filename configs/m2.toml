@@ -160,6 +160,13 @@ a = [  # width; and a batch probe at width 64 with the reference size's examples
   {width = 256},
   {batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
 ]
+b = [  # stage a's best width (128) at depths 4, 2 and 6, and width 256 with more dropout (it
+       # overfitted in stage a), all with the probe's batch settings, which met their rule
+  {width = 128, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+  {width = 128, layers = 2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+  {width = 128, layers = 6, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+  {width = 256, dropout = 0.2, batch_size = 1024, lr = 0.002, warmup = 2500, max_steps = 50000, eval_every = 2500},
+]
 
 [genret]                          # tuned on validation (8.8-d); until frozen, the reference size
 levels = 3
