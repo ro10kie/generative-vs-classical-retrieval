@@ -92,6 +92,24 @@ def embed_data(config: str, overrides: dict, subdir: str = "") -> dict:
     return {**record, "gpu": torch.cuda.get_device_name(), "matmul_precision": "highest"}
 
 
+@app.function(cpu=16.0, memory=49152, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
+    """Fit one seed's tokenizer of a generative configuration on a CPU container and keep its
+    semantic IDs on the volume (gvcr.m2.runs.genret_codes), where that seed's training runs read
+    them. Returns how the validation catalogue's codes fill the code space."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import genret_codes
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    stats = genret_codes(cfg, section, seed)[1]
+    volume.commit()
+    return stats
+
+
 @app.function(gpu="H100", cpu=2.0, memory=8192, timeout=TIMEOUT_S, volumes={REMOTE: volume})
 def train_sasrec(config: str, overrides: dict, section: str, seed: int) -> dict:
     """Train one seed of a SASRec configuration and score the validation cases after every

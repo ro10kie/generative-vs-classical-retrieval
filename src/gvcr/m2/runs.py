@@ -6,6 +6,7 @@ validation results to <results_dir>/valid/, test-period results only through gvc
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from gvcr.m2.baselines import (
     popularity_scorer,
 )
 from gvcr.m2.beam import Trie, as_scores, beam_search
+from gvcr.m2.data import M2Paths
 from gvcr.m2.download import ENCODER, REPO, REVISION
 from gvcr.m2.harness import (
     HeldoutAccessError,
@@ -192,20 +194,36 @@ def checkpoint_name(cfg: dict, section: str, seed: int) -> str:
     return f"{family(section)}-{key}-seed{seed}.pt"
 
 
+def _digest(a: np.ndarray) -> str:
+    return hashlib.sha256(memoryview(np.ascontiguousarray(a))).hexdigest()[:16]
+
+
+def codes_path(cfg: dict, key: str) -> Path:
+    return M2Paths.from_config(cfg).processed / "semantic_ids" / f"{key}.npz"
+
+
 def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarray, dict]:
     """Every item's semantic ID from the seed's tokenizer, fitted on the items with a training
-    row; the validation catalogue is numbered first (8.8-b)."""
+    row; the validation catalogue is numbered first (8.8-b). Kept next to the vectors under a
+    key of everything they depend on (the vectors, which items are fitted on and numbered first,
+    the tokenizer's settings and seed, and its code), so a seed's tokenizer is fitted once: on
+    Home_and_Kitchen that takes long on a CPU (8.9-e)."""
     c = cfg[section]
     ds = ds or load_dataset(cfg)
-    return semantic_ids(
-        load_embeddings(cfg),
-        ds.item_seen,
-        catalogue(ds, "valid"),
-        int(c["levels"]),
-        int(c["codebook"]),
-        seed,
-        int(c["kmeans_iter"]),
-    )
+    vectors = load_embeddings(cfg)
+    fitted_on, first_pass = ds.item_seen, catalogue(ds, "valid")
+    settings = (int(c["levels"]), int(c["codebook"]), seed, int(c["kmeans_iter"]))
+    parts = (_digest(vectors), _digest(fitted_on), _digest(first_pass), settings)
+    path = codes_path(cfg, config_hash(*parts, code_digest("m2/tokenizer")))
+    if path.exists():
+        with np.load(path, allow_pickle=False) as z:
+            return z["codes"], json.loads(str(z["stats"]))
+    codes, stats = semantic_ids(vectors, fitted_on, first_pass, *settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.stem + ".part.npz")  # written whole, then moved in place
+    np.savez(part, codes=codes, stats=json.dumps(stats))
+    part.rename(path)
+    return codes, stats
 
 
 def train_genret_valid(

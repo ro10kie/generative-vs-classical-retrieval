@@ -5,6 +5,7 @@ training and validation scoring.
                                              [--stage NAME | --variants JSON] [--seeds 0 1 2]
                                              [--gpu L4] [--smoke]
     uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
+    uv run python scripts/m2_genret.py codes --modal --seeds 0 1 2 [--set KEY=VALUE] [--config ...]
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
     uv run python scripts/m2_genret.py test --checkpoints DIR --allow-heldout   # last step, once
@@ -14,7 +15,9 @@ valid: one Modal GPU container per seed (and per variant), all in parallel; each
 tokenizer, trains the decoder and keeps the step with the best validation NDCG@10. Result files
 are written here (gvcr.m2.launch). The smoke stand-in trains on the local CPU. --stage NAME runs
 the variants of [genret_tuning] NAME on top of [genret_reference], seed 0 unless --seeds says
-otherwise. codes: the seed's semantic IDs and how they fill the code space, on the local CPU.
+otherwise. codes: the seed's semantic IDs and how they fill the code space, on the local CPU;
+with --modal, each seed in a Modal CPU container, its semantic IDs kept on the volume for
+training (Home_and_Kitchen's tokenizer is too slow and too large for the laptop, 8.9-e).
 slices: the error analysis of a trained seed on validation (8.3-e, 8.8-h), on the local CPU,
 from a local checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
@@ -30,7 +33,7 @@ import json
 from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
-from gvcr.m2.launch import run_valid
+from gvcr.m2.launch import codes_remote, run_valid
 from gvcr.m2.runs import genret_codes, genret_slices, run_genret_test
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -43,6 +46,7 @@ parser.add_argument("--variants", default=None, help="valid: a JSON list of over
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="codes, slices: which seed")
 parser.add_argument("--gpu", default=None)
+parser.add_argument("--modal", action="store_true", help="codes: in Modal CPU containers")
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--expect", action="append", default=[], help="test: ROLE=HASH, each role")
@@ -59,6 +63,9 @@ if args.mode == "test":
         cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
     ):
         print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode == "codes" and args.modal:
+    for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
+        print(json.dumps(out, indent=1))
 elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None

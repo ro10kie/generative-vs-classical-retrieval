@@ -90,3 +90,29 @@ def test_the_model_does_not_depend_on_items_first_seen_later(setup):
     too_few = int(codes[first_pass, -1].max())  # one fewer than the catalogue needs
     with pytest.raises(ValueError, match="needs"):
         shape(dict(C, collision_codes=too_few), codes, 3, first_pass)
+
+
+def test_semantic_ids_are_kept_and_read_back(tmp_path, monkeypatch):
+    from gvcr.m2 import runs
+    from gvcr.m2.data import M2Paths
+    from gvcr.m2.text import embeddings_path
+
+    write_split_files(tmp_path / "data", official_lines(synthetic_sequences()))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=3)
+    convert(cfg)
+    n_items = load_dataset(cfg).n_items
+    vectors = np.random.default_rng(0).standard_normal((n_items, 4)).astype(np.float32)
+    np.save(embeddings_path(M2Paths.from_config(cfg)), vectors)
+    cfg = {**cfg, "genret_reference": {"levels": 2, "codebook": 3, "kmeans_iter": 20}}
+    calls = []
+    real = runs.semantic_ids
+    monkeypatch.setattr(runs, "semantic_ids", lambda *a: calls.append(a) or real(*a))
+    first, stats = runs.genret_codes(cfg, "genret_reference", 0)
+    again, stats_again = runs.genret_codes(cfg, "genret_reference", 0)
+    assert len(calls) == 1 and np.array_equal(first, again) and stats == stats_again
+    runs.genret_codes(cfg, "genret_reference", 1)  # another seed: fitted again
+    other = {**cfg, "genret_reference": {**cfg["genret_reference"], "codebook": 2}}
+    runs.genret_codes(other, "genret_reference", 0)  # another codebook: fitted again
+    np.save(embeddings_path(M2Paths.from_config(cfg)), vectors + 1)
+    runs.genret_codes(cfg, "genret_reference", 0)  # other vectors: fitted again
+    assert len(calls) == 4

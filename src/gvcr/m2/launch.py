@@ -147,3 +147,19 @@ def embed_remote(config: str, subdir: str = "") -> dict:
         name = f"{cfg['data']['category']}.json"
         write_result(Path(cfg["paths"]["results_dir"]) / "embeddings" / name, record)
     return record
+
+
+def codes_remote(config: str, section: str, seeds: list[int], variants: list[dict]) -> list[dict]:
+    """Each (variant, seed)'s semantic IDs in a Modal CPU container of its own, all in parallel,
+    kept on the volume for training (gvcr.m2.modal_app.fit_codes); returns the code-space counts
+    with the variant and seed."""
+    from gvcr.m2.modal_app import app, fit_codes
+
+    with app.run(detach=True):
+        calls = [
+            (variant, seed, fit_codes.spawn(config, {section: variant} if variant else {},
+                                            section, seed))
+            for variant in variants
+            for seed in seeds
+        ]  # fmt: skip
+        return [{"variant": v, "seed": s, **wait_for(call)} for v, s, call in calls]
