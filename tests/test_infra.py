@@ -33,7 +33,7 @@ def test_a_file_that_extends_another_holds_only_what_differs(tmp_path):
     assert home["_source"] == ["configs/m2.toml", "configs/m2_home_and_kitchen.toml"]
     for section in ("split", "sasrec", "content"):
         assert home[section] == base[section]
-    assert home["eval"] == {**base["eval"], "select_on_tenth": True}  # 8.9-d
+    assert home["eval"] == {**base["eval"], "select_on_tenth": True, "case_chunk": 1024}  # 8.9-d
     changed = {k for k in base["genret"] if home["genret"][k] != base["genret"][k]}
     assert changed == {"codebook", "collision_codes"}  # 8.9-e
     from gvcr.m2.runs import rung_config
