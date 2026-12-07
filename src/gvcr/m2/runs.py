@@ -572,15 +572,32 @@ GENRET_ROLE = {"genret_reference": "reference", "genret": "final"}
 
 def _require_finished(cfg: dict, section: str, checkpoint_dir: Path, finished) -> None:
     """Every seed of a section has a checkpoint whose training finished (8.3-i: every seed
-    together, or none); `finished(state, c)` says when a run of section c has."""
+    together, or none), and the file is the one its validation record describes (its digest);
+    `finished(state, c)` says when a run of section c has."""
     names = [checkpoint_name(cfg, section, int(s)) for s in cfg[section]["seeds"]]
     missing = [n for n in names if not (Path(checkpoint_dir) / n).exists()]
     if missing:
         raise FileNotFoundError(f"checkpoints missing: {missing}")
     for n in names:
-        state = torch.load(Path(checkpoint_dir) / n, map_location="cpu", weights_only=False)
+        path = Path(checkpoint_dir) / n
+        state = torch.load(path, map_location="cpu", weights_only=False)
         if not finished(state["state"], cfg[section]):
             raise RuntimeError(f"{n}: training did not finish")
+        record = Path(cfg["paths"]["results_dir"]) / "valid" / f"{Path(n).stem}.json"
+        if not record.exists():
+            raise FileNotFoundError(f"{n}: no validation record {record}")
+        if json.loads(record.read_text()).get("checkpoint_sha256_16") != file_digest(path):
+            raise RuntimeError(f"{n} is not the checkpoint its validation record describes")
+
+
+def _require_expected(planned: dict, expect: dict | None) -> None:
+    """The configurations about to be evaluated, by role, are those the caller named (their
+    validation hashes): a section not yet frozen is never evaluated by mistake, which 8.3-i
+    would leave no way to undo."""
+    if expect is not None and planned != expect:
+        raise ValueError(
+            f"about to evaluate {planned}, expected {expect}: freeze the sections first"
+        )
 
 
 def _decoder_finished(state: dict, c: dict) -> bool:
@@ -603,7 +620,11 @@ def genret_test_scorer(path: Path, beams: int, device: str):
 
 
 def run_genret_test(
-    cfg: dict, checkpoint_dir: Path, device: str = "cpu", allow_heldout: bool = False
+    cfg: dict,
+    checkpoint_dir: Path,
+    device: str = "cpu",
+    allow_heldout: bool = False,
+    expect: dict | None = None,
 ) -> list[dict]:
     """The generative retriever's last step (8.3-i, 8.8-g): the reference-size and the frozen
     configuration, each with all its seeds, on the test period, once each and together. The beam
@@ -613,13 +634,15 @@ def run_genret_test(
     evaluated in the same role at the same commit is skipped, so that a run stopped between the
     two can be completed; any other earlier evaluation is refused by the guard. Cases are decoded
     `eval_chunk` at a time. On the ladder the rung is "generative"; each result also names the
-    configuration's validation hash."""
+    configuration's validation hash. `expect`: the validation hash of each role to be evaluated
+    ({"reference": ..., "final": ...}); anything else is refused before any evaluation."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
     configs = {s: rung_config(cfg, s) for s in GENRET_SECTIONS}
     sections = list(GENRET_SECTIONS)
     if configs["genret_reference"][0] == configs["genret"][0]:
         sections = ["genret"]
+    _require_expected({GENRET_ROLE[s]: configs[s][0] for s in sections}, expect)
     test_keys = {s: config_hash("generative", configs[s][1]) for s in sections}
     category, commit = cfg["data"]["category"], current_git(cfg)["commit"]
     done = {(e["config_hash"], e["role"]) for e in standing_evaluations(cfg)
@@ -652,14 +675,20 @@ def run_genret_test(
 
 
 def run_content_test(
-    cfg: dict, checkpoint_dir: Path, device: str = "cpu", allow_heldout: bool = False
+    cfg: dict,
+    checkpoint_dir: Path,
+    device: str = "cpu",
+    allow_heldout: bool = False,
+    expect: dict | None = None,
 ) -> dict:
     """The content two-tower's last step (8.3-i, 8.8-g): the frozen configuration, all its seeds,
     on the test period, once. On the ladder the rung is "two_tower" (8.4); the result also names
-    the configuration's validation hash."""
+    the configuration's validation hash. `expect`: {"final": its validation hash}, as for
+    run_genret_test."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
     valid_key, config = rung_config(cfg, "content")
+    _require_expected({"final": valid_key}, expect)
     check_allowed(cfg, "two_tower", "final", config_hash("two_tower", config))
     _require_finished(cfg, "content", checkpoint_dir, _towers_finished)
     vectors = load_embeddings(cfg)

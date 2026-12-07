@@ -6,6 +6,7 @@ and error analysis.
     uv run python scripts/m2_content.py slices --seed 0 --checkpoints DIR [--set KEY=VALUE]
                                                [--smoke]
     uv run python scripts/m2_content.py test --checkpoints DIR --allow-heldout   # last step, once
+                                             --expect final=HASH
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each trains the
 towers over the item text vectors and keeps the pass with the best validation NDCG@10. Result
@@ -16,7 +17,8 @@ otherwise; --variants '[{"dim": 64}, ...]' runs a list given here. Each variant 
 slices: the error analysis of a trained seed on validation (8.3-e), on the local CPU, from a local
 checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
-test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU.
+test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU;
+--expect names its validation hash, and anything else is refused before any evaluation.
 Same as notebooks/m2_05_content_two_tower.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.content.
 """
@@ -39,14 +41,20 @@ parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
+parser.add_argument("--expect", action="append", default=[], help="test: final=HASH")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
 if args.mode == "test":
+    if args.allow_heldout and not args.expect:
+        parser.error("--allow-heldout needs --expect final=HASH")
+    expect = dict(e.split("=", 1) for e in args.expect) or None
     cfg = load_config(args.config, smoke=args.smoke)
-    result = run_content_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout)
+    result = run_content_test(
+        cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
+    )
     print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
 elif args.mode == "slices":
     cfg = load_config(

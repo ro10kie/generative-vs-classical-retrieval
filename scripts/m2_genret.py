@@ -8,6 +8,7 @@ training and validation scoring.
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
     uv run python scripts/m2_genret.py test --checkpoints DIR --allow-heldout   # last step, once
+                                            --expect reference=HASH --expect final=HASH
 
 valid: one Modal GPU container per seed (and per variant), all in parallel; each fits its seed's
 tokenizer, trains the decoder and keeps the step with the best validation NDCG@10. Result files
@@ -18,7 +19,9 @@ slices: the error analysis of a trained seed on validation (8.3-e, 8.8-h), on th
 from a local checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
-(8.3-i), on the local CPU. Same as notebooks/m2_04_generative_retriever.ipynb.
+(8.3-i), on the local CPU. --expect names the validation hash of each role to be evaluated;
+anything else is refused before any evaluation. Same as
+notebooks/m2_04_generative_retriever.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.genret_train.
 """
 
@@ -42,13 +45,19 @@ parser.add_argument("--seed", type=int, default=0, help="codes, slices: which se
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
+parser.add_argument("--expect", action="append", default=[], help="test: ROLE=HASH, each role")
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
 if args.mode == "test":
+    if args.allow_heldout and not args.expect:
+        parser.error("--allow-heldout needs --expect ROLE=HASH for each role to be evaluated")
+    expect = dict(e.split("=", 1) for e in args.expect) or None
     cfg = load_config(args.config, smoke=args.smoke)
-    for result in run_genret_test(cfg, args.checkpoints, allow_heldout=args.allow_heldout):
+    for result in run_genret_test(
+        cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
+    ):
         print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
 elif args.mode in ("codes", "slices"):
     cfg = load_config(

@@ -2,14 +2,17 @@
 the error analysis of a trained decoder, the content tower's runs, and the provenance a launched
 run records."""
 
+import hashlib
 import json
 
 import numpy as np
+import polars as pl
 import pytest
+import torch
 from m2_fixtures import m2_config, official_lines, synthetic_sequences, write_split_files
 
 from gvcr.m2.data import M2Paths, convert
-from gvcr.m2.harness import load_dataset
+from gvcr.m2.harness import catalogue, load_dataset
 from gvcr.m2.runs import (
     checkpoint_name,
     code_depth,
@@ -97,7 +100,9 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
 
     cfg = {**cfg, "genret": {**GENRET, "weight_decay": 0.01}}  # the final is not the reference
     ck = tmp_path / "ck"
-    train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
+    write_sasrec_valid(
+        cfg, "genret_reference", 0, train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
+    )
     with pytest.raises(FileNotFoundError, match="missing"):
         run_genret_test(cfg, ck, allow_heldout=True)
     short = {**cfg, "genret": {**cfg["genret"], "max_steps": 4}}
@@ -106,12 +111,29 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
     (ck / checkpoint_name(short, "genret", 0)).rename(final)
     with pytest.raises(RuntimeError, match="did not finish"):
         run_genret_test(cfg, ck, allow_heldout=True)
-    assert read_log(cfg) == []  # refused before any evaluation
     final.unlink()
-    train_genret_valid(cfg, "genret", 0, "cpu", ck)
+    out = train_genret_valid(cfg, "genret", 0, "cpu", ck)
+    with pytest.raises(FileNotFoundError, match="no validation record"):
+        run_genret_test(cfg, ck, allow_heldout=True)
+    record = write_sasrec_valid(cfg, "genret", 0, out)
+    saved = record.read_text()
+    record.write_text(saved.replace(out["checkpoint_sha256_16"], "0" * 16))
+    with pytest.raises(RuntimeError, match="validation record describes"):
+        run_genret_test(cfg, ck, allow_heldout=True)
+    record.write_text(saved)
     with pytest.raises(HeldoutAccessError):
         run_genret_test(cfg, ck)
-    results = run_genret_test(cfg, ck, allow_heldout=True)
+    keys = {"reference": checkpoint_name(cfg, "genret_reference", 0).split("-")[1],
+            "final": checkpoint_name(cfg, "genret", 0).split("-")[1]}  # fmt: skip
+    # Before the final configuration is frozen, [genret] still holds the reference size: the
+    # named expectation refuses it, as it refuses a missing role.
+    unfrozen = {**cfg, "genret": cfg["genret_reference"]}
+    with pytest.raises(ValueError, match="expected"):
+        run_genret_test(unfrozen, ck, allow_heldout=True, expect=keys)
+    with pytest.raises(ValueError, match="expected"):
+        run_genret_test(cfg, ck, allow_heldout=True, expect={"final": keys["final"]})
+    assert read_log(cfg) == []  # refused before any evaluation
+    results = run_genret_test(cfg, ck, allow_heldout=True, expect=keys)
     assert [r["role"] for r in results] == ["reference", "final"]
     entries = read_log(cfg)
     assert [e["rung"] for e in entries] == ["generative", "generative"]
@@ -124,7 +146,7 @@ def test_the_decoder_test_step_needs_finished_runs_and_logs_both_roles(cfg, tmp_
     assert entries[1]["checkpoints"]["0"]["items_beyond_the_model"] == int(beyond.sum())
     # Each configuration is evaluated once: a second run at the same commit skips both and logs
     # nothing; at another commit it is refused.
-    assert run_genret_test(cfg, ck, allow_heldout=True) == []
+    assert run_genret_test(cfg, ck, allow_heldout=True, expect=keys) == []
     assert len(read_log(cfg)) == 2
     later = {**cfg, "_git": {"commit": "fed4321", "dirty": False}}
     with pytest.raises(HeldoutAccessError, match="was evaluated"):
@@ -138,8 +160,15 @@ def test_the_content_test_step_logs_the_two_tower_rung(cfg, tmp_path):
     ck = tmp_path / "ck"
     with pytest.raises(FileNotFoundError, match="missing"):
         run_content_test(cfg, ck, allow_heldout=True)
-    train_content_valid(cfg, "content", 0, "cpu", ck)
-    result = run_content_test(cfg, ck, allow_heldout=True)
+    out = train_content_valid(cfg, "content", 0, "cpu", ck)
+    with pytest.raises(FileNotFoundError, match="no validation record"):
+        run_content_test(cfg, ck, allow_heldout=True)
+    write_sasrec_valid(cfg, "content", 0, out)
+    key = checkpoint_name(cfg, "content", 0).split("-")[1]
+    with pytest.raises(ValueError, match="expected"):
+        run_content_test(cfg, ck, allow_heldout=True, expect={"final": "0" * len(key)})
+    assert read_log(cfg) == []
+    result = run_content_test(cfg, ck, allow_heldout=True, expect={"final": key})
     assert (result["rung"], result["role"]) == ("two_tower", "final")
     entry = read_log(cfg)[-1]
     assert entry["valid_config_hash"] == checkpoint_name(cfg, "content", 0).split("-")[1]
@@ -166,3 +195,75 @@ def test_an_item_beyond_the_decoder_is_read_as_reserved_and_never_listed(cfg, tm
     scores = score(history, np.array([2, 1]))  # runs: the history reads it as reserved
     assert torch.isinf(scores[:, later]).all()  # every path is listed, but never this item
     assert torch.isfinite(scores).sum(dim=1).min() > 0
+
+
+def test_the_decoder_test_step_decodes_eval_chunk_cases_at_a_time(cfg, tmp_path, monkeypatch):
+    from gvcr.m2 import runs
+
+    small = {**GENRET, "eval_chunk": 2}  # fewer than [eval] case_chunk
+    cfg = {**cfg, "genret_reference": small, "genret": {**small, "weight_decay": 0.01}}
+    ck = tmp_path / "ck"
+    for section in ("genret_reference", "genret"):
+        write_sasrec_valid(cfg, section, 0, train_genret_valid(cfg, section, 0, "cpu", ck))
+    sizes, make = [], runs.genret_test_scorer
+
+    def spy(path, beams, device):
+        score, beyond = make(path, beams, device)
+
+        def counted(history, hist_len):
+            sizes.append(len(history))
+            return score(history, hist_len)
+
+        return counted, beyond
+
+    monkeypatch.setattr(runs, "genret_test_scorer", spy)
+    runs.run_genret_test(cfg, ck, allow_heldout=True)
+    assert max(sizes) == 2 < cfg["eval"]["case_chunk"]
+
+
+def _text_vector(asin: str) -> np.ndarray:
+    seed = int(hashlib.sha256(asin.encode()).hexdigest()[:8], 16)
+    return np.random.default_rng(seed).standard_normal(6)
+
+
+def _trained_world(root, later: str) -> dict:
+    """Both rungs trained on the synthetic split, with the item first seen in the test period
+    (N_TEST) as given: "present", "absent", or "changed" (it takes a training item's text, so
+    that it shares that item's prefix)."""
+    sequences = synthetic_sequences()
+    if later == "absent":
+        sequences = {u: [r for r in rows if r[0] != "N_TEST"] for u, rows in sequences.items()}
+    write_split_files(root / "data", official_lines(sequences))
+    cfg = m2_config(root / "data", root / "results", cap=3)
+    convert(cfg)
+    paths = M2Paths.from_config(cfg)
+    asins = pl.read_parquet(paths.items).sort("item")["parent_asin"].to_list()
+    vectors = np.stack([_text_vector(a) for a in asins])
+    if later == "changed":
+        vectors[asins.index("N_TEST")] = _text_vector("I000")
+    np.save(embeddings_path(paths), vectors.astype(np.float32))
+    cfg = {**cfg, "genret_reference": {**GENRET, "weight_decay": 0.01, "max_steps": 16},
+           "content": {**CONTENT, "max_epochs": 3}}  # fmt: skip
+    g = train_genret_valid(cfg, "genret_reference", 0, "cpu", root / "ck")
+    c = train_content_valid(cfg, "content", 0, "cpu", root / "ck")
+    gs = torch.load(root / "ck" / g["checkpoint"], weights_only=False)
+    cs = torch.load(root / "ck" / c["checkpoint"], weights_only=False)
+    valid = np.flatnonzero(catalogue(load_dataset(cfg), "valid"))
+    return {"g": g, "c": c, "gs": gs, "cs": cs,
+            "codes": {asins[i]: tuple(gs["codes"][i]) for i in valid}}  # fmt: skip
+
+
+def test_neither_model_depends_on_an_item_first_seen_in_the_test_period(tmp_path):
+    """8.3-d end to end: the decoder's shape, its weights, its validation catalogue's codes, and
+    both rungs' weights, curves and validation metrics are the same whether the later item is
+    there, is not, or has another text."""
+    base = _trained_world(tmp_path / "present", "present")
+    for later in ("absent", "changed"):
+        w = _trained_world(tmp_path / later, later)
+        assert w["gs"]["shape"] == base["gs"]["shape"] and w["codes"] == base["codes"]
+        for rung in ("gs", "cs"):
+            for name, tensor in base[rung]["state"]["best_state"].items():
+                assert torch.equal(tensor, w[rung]["state"]["best_state"][name]), (later, name)
+        for rung in ("g", "c"):
+            assert w[rung]["metrics"] == base[rung]["metrics"], (later, rung)
+            assert w[rung]["curve"] == base[rung]["curve"], (later, rung)
