@@ -1,0 +1,82 @@
+{
+  "experiment": "m2_history_lengths",
+  "category": "Home_and_Kitchen",
+  "periods": {
+    "train": {
+      "cases": 18589998,
+      "mean": 8.38676760481631,
+      "median": 4.0,
+      "p90": 16.0,
+      "p99": 68.0,
+      "max": 1801,
+      "cut": {
+        "20": {
+          "cases": 1276106,
+          "share_of_cases": 0.06864476262988302,
+          "share_of_history_items_left_out": 0.25286380456703633
+        },
+        "50": {
+          "cases": 291322,
+          "share_of_cases": 0.01567090001838623,
+          "share_of_history_items_left_out": 0.1348921361313896
+        }
+      }
+    },
+    "valid": {
+      "cases": 3187540,
+      "mean": 14.49251585862452,
+      "median": 6.0,
+      "p90": 24.0,
+      "p99": 162.0,
+      "max": 2162,
+      "cut": {
+        "20": {
+          "cases": 393988,
+          "share_of_cases": 0.12360252734083337,
+          "share_of_history_items_left_out": 0.41446183667257097
+        },
+        "50": {
+          "cases": 114909,
+          "share_of_cases": 0.036049429967937655,
+          "share_of_history_items_left_out": 0.2789676971384686
+        }
+      }
+    },
+    "test": {
+      "cases": 3505061,
+      "mean": 22.358612018449893,
+      "median": 8.0,
+      "p90": 48.0,
+      "p99": 215.0,
+      "max": 2393,
+      "cut": {
+        "20": {
+          "cases": 825519,
+          "share_of_cases": 0.2355220066070177,
+          "share_of_history_items_left_out": 0.5282307709651832
+        },
+        "50": {
+          "cases": 330034,
+          "share_of_cases": 0.09415927426084739,
+          "share_of_history_items_left_out": 0.32871151127064785
+        }
+      }
+    }
+  },
+  "commit": "10dcc13",
+  "dirty": false,
+  "written_at": "2026-12-07T15:50:35+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
