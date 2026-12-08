@@ -247,6 +247,8 @@ Unchanged by this outcome (as of 2026-12-03; see Adopted, below): the frozen con
 - The test week is not scored again (4.5): 0.4103 stays the rung's test-week number and belongs to the configuration frozen on 2026-12-02. The test-week command now refuses once the rung has a test-week result.
 - Computed again from the new models: the feature-delay study (6.3b), the HNSW comparison (6.3), the GBDT's two-tower candidate source on validation and in a Kaggle late submission (6.3b; a four-week seed-0 model, `f451f6b02e`), the serving export with its parity check, and the load test (6.4). The results of the configuration frozen on 2026-12-02 stay in their files and in `WORKLOG.md`.
 
+**6.1-g The correction's form against its sources (noted 2026-12-07; not changed).** The objective corrects an in-batch candidate, the true item included, by the in-batch sampler alone (the log of P·p), and a uniform negative by the uniform sampler alone (the log of K/N). The derivation of sampled softmax corrects every candidate by its expected count under the whole sampler (TensorFlow, "What is Candidate Sampling"); mixed negative sampling (Yang et al. 2020, equation 5) corrects every negative by the mixture of the two samplers and leaves the true item uncorrected. Milestone 2's content two-tower, which takes its objective from this one, was trained with the mixture's form and with the full softmax alone on two categories of Amazon Reviews 2023, and neither changed its validation results (8.10, third outcome). That is no test on OTTO: the items here are id embeddings and the data differ. The objective here was not run again; the frozen configuration and its numbers stay.
+
 ### 6.2 Negative sampling (decided 2026-12-01)
 
 - **Decided:** batches of 512 sessions (about 5,200 target positions on average, counted from the click sequences of the validation training weeks; this line said "about 10,000" until 2026-12-03, a figure that had not been counted); all in-batch positives as negatives; 8,192 uniform negatives shared by the batch (raised to 32,768 when the configuration was frozen, 6.1-d); a negative equal to the true next item is masked; logQ uses training click frequencies for in-batch negatives and the uniform rate for uniform ones; temperature fixed at 0.05.
@@ -558,6 +560,8 @@ What a rung may do with the knowledge that an item is new is a second choice:
 - **No rung uses whether an item has training rows, its first-interaction time or its place in the item order: not as a feature, not as a prior, and not as a rule that reserves places in a list (recommended).** A rung reaches unseen items only through what it computes from their content. The reason is the catalogue (8.3-d): in it, "new" marks the items that are about to be popular, which no real catalogue tells. The one exception gains nothing: the rule of 8.3-d that an item a rung cannot score goes below those it can.
 - Allowing such a rule, tuned on validation. Two rows of the published table have one (8.5): TIGER's prefix rule caps the share of unseen items in a list at a value tuned per dataset, and SpecGR's drafting has a draft size, tuned on validation, that sets how many unseen items can enter. A system that knows its listing dates could do the same. Here it would be rewarded far beyond what it could earn on a real catalogue, and the comparison between rungs would turn on it.
 
+Amended (2026-12-07; 8.11-e): a rung may add to its score a term computed from an item's number of training rows by one formula for every item. It may not give items without rows a term, a rule or places of their own, beyond the exception of 8.3-d. The reason above stays met: such a term can only lower a new item. The content two-tower's score on Home_and_Kitchen has such a term, and its list on content alone is reported next to it.
+
 **8.3-f Metrics.** A case has one target. Recall@K is the share of cases whose target is in the top K. NDCG@K is the mean over cases of 1/log2(1 + rank), counted as 0 when the target is not in the top K. Equal scores are ordered by the item's index in the catalogue table, so a ranking is the same on every run. A list shorter than K, as a beam search can return, is scored as it is.
 
 Two details of the harness that implement this (confirmed 2026-12-06 with the harness): items are numbered in the order of the SHA-256 of their `parent_asin`, not of the `parent_asin` itself, because ASINs were handed out roughly in the order products were listed (on Video_Games the rank correlation of ASIN order with an item's first interaction is 0.95), so their order would carry when an item appeared into every tie (8.3-e); and a rung marks an item it leaves out of its list with a score of -inf, so a target it leaves out is a miss at every K instead of taking a place after the list.
@@ -604,6 +608,8 @@ The first of these two rules holds for a pipeline fault found in any other way t
 
 Home_and_Kitchen has no published number and so no floor; only evaluations of kind 2 are made there.
 
+Added (2026-12-07; 8.11-e, 8.11-f): on Home_and_Kitchen two more reads are made with the final step, each once and logged like the others. The untrained text-neighbour list is evaluated as a reference line; it has no setting. The content two-tower's final models are also scored on content alone (β = 0), next to their tuned lists.
+
 **8.3-j Seeds, a development subsample, and noise.**
 
 - Three seeds for every neural rung; mean and standard deviation over seeds. What a seed covers for the generative rung (the tokenizer's k-means as well as the decoder, or the decoder alone) is decided with the tokenizer (8.7).
@@ -621,6 +627,8 @@ Home_and_Kitchen has no published number and so no floor; only evaluations of ki
 | Semantic-ID generative retriever | training rows | a tuple of codes computed from its text | only where decoding reaches the codes of an unseen item (8.5) |
 
 There is no re-ranking rung. M1's GBDT re-ranker sits after retrieval, and M2 compares retrievers.
+
+On Home_and_Kitchen the content two-tower's score adds a term from the popularity rung's counts, and its list on content alone is reported next to it (8.11-e, decided 2026-12-07). Whether it ranks an unseen item is then read from that second list.
 
 The rungs of checkpoint 1, as defaults. They are tuned on validation, and any of them can change without touching the protocol:
 
@@ -690,7 +698,7 @@ Expectations. Each is a guess, with its evidence, and none has been tested here:
 
 - Tuned SASRec on seen cases: a Recall@50 between .12 and .15. The published .0477 over all cases is .120 on seen cases if it finds no unseen target (.0477 / 0.397), and an id model cannot find one; TIGER and UniSRec reach .147 and .139 there; on other Amazon data a tuned SASRec is level with TIGER or well above it (below).
 - The generative retriever on unseen cases: below the random line of .019, from constrained decoding alone. TIGER with its prefix rule finds .0061 of them, and SpecGR's own finding is that a generative model mostly produces the items it was trained on. A trie that holds the unseen items' codes makes them reachable, but nothing in training raises their probability.
-- The content two-tower on unseen cases: above the generative retriever. Of the two text-based dense models in the table, one finds .0118 of them and the other .0514; only the second is above the random line.
+- The content two-tower on unseen cases: above the generative retriever. Of the two text-based dense models in the table, one finds .0118 of them and the other .0514; only the second is above the random line. On Home_and_Kitchen this expectation is about the tower's list on content alone (8.11-e, 2026-12-07).
 
 Other published points, as context and not as targets:
 
@@ -1060,7 +1068,7 @@ What changes:
 
 ### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
 
-*Status: laid out for decision; nothing in it has run. The recommended option of each choice is in bold.*
+*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The recommended option of each choice is in bold.*
 
 This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
 
