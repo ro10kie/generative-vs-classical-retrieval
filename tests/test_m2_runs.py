@@ -527,10 +527,18 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
              if by_hand(kept, w, b) != by_hand(kept, own, b)]  # fmt: skip
     assert apart  # the fixture tells widths apart somewhere, or the rest would say little
     width, beta = apart[-1]
+    told = []  # what the rule is asked with
+
+    def put_width(widths, tried, metric, then_by, not_apart):
+        told.append((metric, then_by, not_apart))
+        return width
+
     with monkeypatch.context() as put:
-        put.setattr(runs, "best_width", lambda *_: width)
+        put.setattr(runs, "best_width", put_width)
         put.setattr(runs, "best_beta", lambda *_: beta)
         wide = choose()
+        choose(not_apart=10.0)
+        assert told == [("ndcg@3", "recall@3", runs.NOT_APART), ("ndcg@3", "recall@3", 10.0)]
         # Which decoding feeds which list: at β = 0 the fixture's widths list the same first
         # items, so each scoring is marked with the width it decoded with.
         build, score = runs._genret_valid_scorer, runs.evaluate_offsets
