@@ -53,6 +53,7 @@ Validation only. The protocol, its choices and stage 0's tables: `docs/design.md
 - M1's two-tower is not run again for the form of its correction (6.1-g).
 - After stage 0 (8.11-i): every trained rung may add the popularity rung's window counts at scoring. For SASRec and the decoder, whose scores already hold the whole period's frequency, the term is β times the window's log share less the whole period's, with β chosen on the tenth and 0 included.
 - A content run keeps its 60 passes and its patience of 10. The pilot's record is row 2 of round A.
+- How the two rungs take the window's term (8.11-j): the decoder's listed items take it before they are ranked and cut to 50, with the search unchanged; every kept model of a round is compared at its best β on the tenth, and its own list is reported next to it; the difference of the log shares is kept, and 8.3-e's sentence on new items is reworded, since that term gives an item without rows its highest value.
 
 **Next.** Round A of the three rungs (`--round a`). The window's term for SASRec's and the decoder's scoring, laid out and built before round A's results are compared.
 
