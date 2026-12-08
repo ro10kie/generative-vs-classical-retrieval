@@ -71,11 +71,12 @@ pilot_layers = [  # before round B: one epoch with 4 layers at round A's best ro
 ]
 b = [  # 8.11-c, round B, at round A's best row (width 256, dropout 0.2, weight decay 1e-5): a
        # learning rate of 0.0005; dropout 0.1 and weight decay 1e-4, each one step further in the
-       # direction round A favoured. The row with 4 layers joins them with the number of epochs
-       # that fits the cap, once its epoch is timed
+       # direction round A favoured; 4 layers. An epoch with 4 layers takes 562 s on an H100
+       # (pilot_layers), so that row gets the 25 epochs that fit the cap of 4 hours
   {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 1e-5, lr = 0.0005},
   {hidden = 256, inner = 1024, dropout_hidden = 0.1, dropout_attn = 0.1, weight_decay = 1e-5},
   {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 1e-4},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 1e-5, layers = 4, max_epochs = 25},
 ]
 
 [rounds.genret]
