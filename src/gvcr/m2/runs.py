@@ -372,6 +372,16 @@ def content_prior(cfg: dict, section: str, tr) -> np.ndarray | None:
     return content.log_prior(window_counts(tr, days, start))
 
 
+def _reported_beta(cfg: dict, section: str, seed: int) -> float | None:
+    """The β a content tower with a prior is reported at when the section fixes it; None when
+    the run reports at its own best. Only seed 0 may: the others take the β that seed 0 kept
+    (`prior_beta`), so that one configuration's seeds share one β (8.11-e)."""
+    fixed = cfg[section].get("prior_beta")
+    if fixed is None and seed != 0:
+        raise ValueError(f"seed {seed} reports at the beta seed 0 kept: set prior_beta")
+    return None if fixed is None else float(fixed)
+
+
 def _content_scored(cfg: dict, section: str, path: Path, vectors, prior, ds, cs, device: str,
                     beta: float, return_ranks: bool = False) -> dict:  # fmt: skip
     """The cases' metrics for a tower that scored with a prior: its best pass at `beta`, scored
@@ -401,6 +411,7 @@ def train_content_valid(
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
     tr = training(ds, cap)
     prior = content_prior(cfg, section, tr)
+    fixed = None if prior is None else _reported_beta(cfg, section, seed)  # before any training
     out = content.train(
         cfg[section],
         ev,
@@ -416,7 +427,7 @@ def train_content_valid(
     )
     if prior is not None:
         kept = out["prior"]
-        beta = float(cfg[section].get("prior_beta", kept["best_beta"]))
+        beta = float(kept["best_beta"]) if fixed is None else fixed
         entry = kept["by_beta"][content.beta_key(beta)]
         out = {**out, "best_epoch": entry["best_epoch"], "metrics": entry["metrics"]}
         out["prior"] = {**kept, "beta": beta, "days": int(cfg["popularity"]["days"])}
@@ -564,7 +575,8 @@ def content_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, dev
         )
     else:  # at the β the run kept (or `prior_beta`), and on content alone (8.11-e)
         prior = content_prior(cfg, section, training(ds, cap))
-        beta = float(cfg[section].get("prior_beta", content.kept_beta(path)))
+        fixed = _reported_beta(cfg, section, seed)
+        beta = float(content.kept_beta(path)) if fixed is None else fixed
         args = (cfg, section, path, vectors, prior, ds, cs, device)
         out = _content_scored(*args, beta, return_ranks=True)
         zero = _content_scored(*args, 0.0, return_ranks=True)
@@ -1066,6 +1078,8 @@ def score_final_tests(
     precision it trained with."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    if "content" in sections:
+        _no_prior_on_the_test_period(cfg)
     for section in sections:
         if section in UNTRAINED:
             continue
@@ -1090,7 +1104,6 @@ def score_final_tests(
         if section in UNTRAINED:
             fns["-"] = _scorer(cfg, section, tr, device)
         if section == "content":
-            _no_prior_on_the_test_period(cfg)
             vectors = load_embeddings(cfg)
             text = torch.from_numpy(vectors.astype(np.float32)).to(device)
         for seed in [] if section in UNTRAINED else [int(s) for s in c["seeds"]]:

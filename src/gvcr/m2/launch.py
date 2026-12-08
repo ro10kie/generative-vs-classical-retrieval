@@ -394,6 +394,7 @@ def test_remote(
     from gvcr.m2.runs import (
         TEST_RUNG,
         UNTRAINED,
+        _no_prior_on_the_test_period,
         _require_expected,
         final_test_plan,
         rung_config,
@@ -414,6 +415,7 @@ def test_remote(
         )
     plan = final_test_plan(cfg)
     _require_expected(plan, expect)
+    _no_prior_on_the_test_period(cfg)  # before a launch is logged or a container starts
     extra = {"valid_config_hash": "", "checkpoints": {}, "launch_id": ""}  # each record's keys
     for section in plan:
         begin_test(cfg, TEST_RUNG[section], "final", rung_config(cfg, section)[1], True, extra)

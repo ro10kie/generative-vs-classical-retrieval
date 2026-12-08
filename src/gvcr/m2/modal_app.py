@@ -167,7 +167,9 @@ def prior_valid(
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
+    # The untrained list is scored as its own record is (gvcr.m2.modal_app.baseline_valid).
+    precision = "highest" if untrained else cfg[section].get("matmul_precision", "highest")
+    torch.set_float32_matmul_precision(str(precision))
     return prior_sweep(cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", betas,
                        untrained)  # fmt: skip
 

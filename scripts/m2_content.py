@@ -84,6 +84,8 @@ elif args.mode == "prior" and args.modal:
         )
     )
 elif args.mode == "prior":
+    if args.checkpoints is None and not args.untrained:
+        parser.error("prior needs --modal, --checkpoints DIR or --untrained")
     changed = {"content": fixed} if fixed else {}
     if args.days is not None:
         changed["popularity"] = {"days": args.days}

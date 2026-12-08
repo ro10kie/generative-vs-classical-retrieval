@@ -229,16 +229,30 @@ def target_ranks(
     not count. -inf marks an item that is not in the rung's list (one it cannot score, 8.3-d, or
     one a shorter list leaves out, 8.3-f): a target scored -inf gets MISS, a miss at every K.
     NaN and +inf are errors."""
+    return _ranks(scores, targets, in_catalogue, _checked_before(scores, targets, in_catalogue))
+
+
+def _checked_before(
+    scores: torch.Tensor, targets: torch.Tensor, in_catalogue: torch.Tensor
+) -> torch.Tensor:
+    """`target_ranks`' checks of its input, and [cases, items] True where a catalogue item has a
+    smaller index than the case's target: what a tie is broken by."""
     if scores.ndim != 2 or scores.shape[1] != in_catalogue.shape[0]:
         raise ValueError(f"scores {tuple(scores.shape)} for {in_catalogue.shape[0]} items")
     if torch.isnan(scores).any() or torch.isposinf(scores).any():
         raise ValueError("scores hold NaN or +inf")
     if not bool(in_catalogue[targets].all()):
         raise ValueError("a target is outside the period's catalogue")
-    target_score = scores.gather(1, targets[:, None].long())
     index = torch.arange(scores.shape[1], device=scores.device)[None, :]
+    return (index < targets[:, None]) & in_catalogue
+
+
+def _ranks(
+    scores: torch.Tensor, targets: torch.Tensor, in_catalogue: torch.Tensor, before: torch.Tensor
+) -> torch.Tensor:
+    target_score = scores.gather(1, targets[:, None].long())
     higher = (scores > target_score) & in_catalogue
-    tied_before = (scores == target_score) & (index < targets[:, None]) & in_catalogue
+    tied_before = (scores == target_score) & before
     rank = 1 + higher.sum(1) + tied_before.sum(1)
     return torch.where(torch.isneginf(target_score[:, 0]), MISS, rank)
 
@@ -273,9 +287,11 @@ def rank_cases_offsets(
 ) -> np.ndarray:
     """As `rank_cases`, once per row of `offsets` [n, n_items]: the target's rank when that row
     is added to every case's scores. A term that depends on the item alone then costs no second
-    scoring. Returns [n, cases]."""
+    scoring. The rows are finite, so the scores are checked once. Returns [n, cases]."""
     mask = torch.from_numpy(np.ascontiguousarray(in_catalogue)).to(device)
     offsets = torch.as_tensor(offsets, device=device)
+    if not bool(torch.isfinite(offsets).all()):
+        raise ValueError("offsets must be finite")
     ranks = np.empty((len(offsets), len(cs)), dtype=np.int64)
     for start in range(0, len(cs), chunk):
         part = slice(start, start + chunk)
@@ -283,9 +299,10 @@ def rank_cases_offsets(
         if not scores.is_floating_point():
             scores = scores.double()
         targets = torch.from_numpy(cs.target[part]).to(device)
+        before = _checked_before(scores, targets, mask)
         for i, row in enumerate(offsets):
             shifted = scores + row.to(scores.dtype)[None, :]
-            ranks[i, part] = target_ranks(shifted, targets, mask).cpu().numpy()
+            ranks[i, part] = _ranks(shifted, targets, mask, before).cpu().numpy()
     return ranks
 
 

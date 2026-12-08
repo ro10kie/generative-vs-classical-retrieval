@@ -134,6 +134,122 @@ def test_a_content_tower_with_a_prior_reports_its_beta_and_content_alone(cfg, tm
         run_content_test(with_prior, ck, allow_heldout=True, expect={"final": key})
 
 
+@pytest.mark.parametrize("tenth", [False, True])
+@pytest.mark.parametrize("fixed", [None, 4.0])
+def test_a_prior_that_changes_ranks_is_recorded_as_an_independent_scoring_gives_it(
+    cfg, tmp_path, monkeypatch, tenth, fixed
+):
+    """The window cuts the training rows, so the prior moves ranks and the betas keep different
+    passes. Every number of the record is set against a scoring written here."""
+    from gvcr.m2 import baselines, content, runs
+    from gvcr.m2.harness import Cases, cases, evaluate, training
+
+    monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
+    days, betas, ks = 450, [0, 0.25, 1, 4], [1, 3, 5]
+    section = dict(CONTENT, n_uniform=0, logq="none", max_epochs=6, patience=9, prior_betas=betas)
+    if fixed is not None:
+        section["prior_beta"] = fixed
+    ev = {**cfg["eval"], "ks": ks, "select": "ndcg@3"}
+    cfg = {**cfg, "eval": ev, "popularity": {"days": days}, "content": section}
+    ds = load_dataset(cfg)
+    vectors = np.load(embeddings_path(M2Paths.from_config(cfg)))
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    # The prior from the rows themselves: training rows of the last `days` before the cut-off.
+    start = cfg["split"]["valid_start_ms"]
+    in_window = (ds.period == 0) & (ds.ts >= start - days)
+    counts = np.bincount(ds.item[in_window], minlength=ds.n_items).astype(np.float64)
+    assert 0 < in_window.sum() < (ds.period == 0).sum() and (counts[~ds.item_seen] == 0).all()
+    prior = np.log((counts + 1) / (counts[counts > 0] + 1).sum())
+    assert np.array_equal(runs.content_prior(cfg, "content", tr), prior)
+    popularity = runs._popularity(cfg, tr)  # the popularity rung's own counts in that window
+    assert np.array_equal(np.where(np.isfinite(popularity), popularity, 0), counts)
+
+    def by_hand(weights, beta, cs):
+        model = content.ContentTwoTower(6, section)
+        model.load_state_dict(weights)
+        model.eval()
+
+        def fn(history, hist_len):
+            with torch.no_grad():
+                items = model.item_vectors(torch.from_numpy(vectors))
+                h = torch.from_numpy(np.where(history >= 0, history, 0))
+                q = model.queries(items[h], torch.from_numpy(hist_len.astype(np.int64)))
+                return q @ items.T + np.float32(beta * 0.05) * torch.from_numpy(prior).float()
+
+        return evaluate(fn, ds, cs, ks, 4)
+
+    def half(cs, *_):
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    if tenth:
+        cfg = {**cfg, "eval": {**ev, "select_on_tenth": True}}
+    selected_on = half(valid) if tenth else valid
+    ck = tmp_path / "ck"
+    out = train_content_valid(cfg, "content", 0, "cpu", ck)
+    state = torch.load(ck / out["checkpoint"], weights_only=False)["state"]
+    kept = state["by_beta"]
+    assert len({e["best_epoch"] for e in kept.values()}) > 1  # the betas do keep different passes
+    assert len({e["best"] for e in kept.values()}) > 1
+    beta = state["best_beta"] if fixed is None else fixed
+    entry, zero = kept[content.beta_key(beta)], kept["0"]
+    assert out["prior"]["beta"] == beta and out["prior"]["days"] == days
+    assert out["best_epoch"] == entry["best_epoch"]
+    assert out["metrics"] == by_hand(entry["best_state"], beta, valid)
+    assert out["content_alone"]["best_epoch"] == zero["best_epoch"]
+    assert out["content_alone"]["metrics"] == by_hand(zero["best_state"], 0.0, valid)
+    for key, e in out["prior"]["by_beta"].items():  # what the run selected on, beta by beta
+        assert e["metrics"] == by_hand(kept[key]["best_state"], float(key), selected_on)
+    if tenth:
+        assert out["selection"]["cases"] == len(selected_on) < len(valid)
+        assert out["selection"]["metrics"] == by_hand(entry["best_state"], beta, selected_on)
+        alone = out["content_alone"]["selection"]["metrics"]
+        assert alone == by_hand(zero["best_state"], 0.0, selected_on)
+    else:
+        assert "selection" not in out and "selection" not in out["content_alone"]
+    rec = content_slices(cfg, "content", 0, ck, "cpu")
+    assert rec["prior"]["beta"] == beta and rec["metrics"] == out["metrics"]
+    assert rec["content_alone"]["metrics"] == out["content_alone"]["metrics"]
+    json.dumps(out, default=str)  # the record serialises
+    # Another seed reports at the beta seed 0 kept: without it, it is refused before training.
+    if fixed is None:
+        with pytest.raises(ValueError, match="set prior_beta"):
+            train_content_valid(cfg, "content", 1, "cpu", ck)
+        with pytest.raises(ValueError, match="set prior_beta"):
+            content_slices(cfg, "content", 1, ck, "cpu")
+        assert not (ck / checkpoint_name(cfg, "content", 1)).exists()
+    # Nothing trained: a tower without a prior, swept in that window, and the untrained list.
+    plain = {**cfg, "content": {k: v for k, v in section.items() if not k.startswith("prior")}}
+    base = train_content_valid(plain, "content", 0, "cpu", tmp_path / "plain")
+    weights = torch.load(tmp_path / "plain" / base["checkpoint"], weights_only=False)["state"]
+    sweep = runs.prior_sweep(plain, "content", 0, tmp_path / "plain", "cpu", [0.0, 0.25, 4.0])
+    for b in (0.0, 0.25, 4.0):
+        row = sweep["by_beta"][content.beta_key(b)]["metrics"]
+        assert row == by_hand(weights["best_state"], b, valid)
+    untrained = runs.prior_sweep(plain, "content", 0, None, "cpu", [0.0, 4.0], untrained=True)
+    reference = runs.baseline_valid_payload(plain, runs.TEXT_NEIGHBOURS)["metrics"]
+    assert untrained["by_beta"]["0"]["metrics"] == reference != untrained["by_beta"]["4"]["metrics"]
+
+
+def test_the_final_test_step_refuses_a_prior_before_it_logs_or_scores(cfg, tmp_path, monkeypatch):
+    from gvcr.m2 import runs
+    from gvcr.m2.heldout import read_log
+
+    ck = tmp_path / "ck"
+    every = _every_rung(cfg, ck)
+    with_prior = {**every, "content": dict(every["content"], prior_betas=[0, 1])}
+    with pytest.raises(NotImplementedError, match="prior"):  # the scoring itself, first of all
+        runs.score_final_tests(with_prior, ["content"], {}, ck, "cpu", True)
+    fake = _FakeModal(with_prior, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, with_prior)
+    plan = runs.final_test_plan(with_prior)
+    with pytest.raises(NotImplementedError, match="prior"):  # and the launch, before its log
+        launch.test_remote("x", plan, allow_heldout=True)
+    assert read_log(with_prior) == [] and fake.spawned == []
+
+
 def test_a_launched_run_records_the_code_digest_it_was_launched_with(cfg, tmp_path):
     out = train_content_valid(cfg, "content", 0, "cpu", tmp_path / "ck")
     launched = write_sasrec_valid({**cfg, "_code_digest": "launched"}, "content", 0, out)

@@ -208,6 +208,37 @@ def test_every_variant_of_home_and_kitchens_rounds_is_a_valid_override():
             for variant in variants:  # a misspelt key is refused (gvcr.config)
                 cfg = load_config(path, overrides={rung: variant})
                 assert all(cfg[rung][k] == v for k, v in variant.items())
+                if rung == "content":  # and a value its module would refuse at the first pass
+                    from gvcr.m2 import content
+
+                    content.logq_mode(cfg[rung])
+                    content.prior_betas(cfg[rung])
+                if rung == "genret" and "dec_layers" in variant:
+                    assert 1 <= variant["dec_layers"] != cfg[rung]["layers"]
+
+
+def test_the_search_settings_are_optional_keys_and_the_skip_is_a_switch():
+    from gvcr.m2.runs import rung_config
+
+    path = "configs/m2.toml"
+    plain = load_config(path)
+    for rung, key, value in (("content", "prior_betas", [0, 1]), ("content", "query_skip", True),
+                             ("genret", "dec_layers", 8), ("sasrec", "matmul_precision", "high")):  # fmt: skip
+        assert key not in plain[rung]
+        changed = load_config(path, overrides={rung: {key: value}})
+        assert changed[rung][key] == value
+        assert rung_config(changed, rung)[0] != rung_config(plain, rung)[0]
+    # The beta a later seed reports at is a key, and no part of the configuration.
+    fixed = load_config(path, overrides={"content": {"prior_betas": [0, 1], "prior_beta": 1}})
+    grid = load_config(path, overrides={"content": {"prior_betas": [0, 1]}})
+    assert fixed["content"]["prior_beta"] == 1
+    assert rung_config(fixed, "content")[0] == rung_config(grid, "content")[0]
+    # Switched off, the skip leaves the configuration as it was; it takes booleans only.
+    off = load_config(path, overrides={"content": {"query_skip": False}})
+    assert "query_skip" not in off["content"]
+    assert rung_config(off, "content")[0] == rung_config(plain, "content")[0]
+    with pytest.raises(ValueError, match="switch"):
+        load_config(path, overrides={"content": {"query_skip": "yes"}})
 
 
 def test_the_content_towers_correction_is_an_optional_key():
