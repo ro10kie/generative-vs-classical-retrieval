@@ -1,0 +1,110 @@
+{
+  "experiment": "m2_valid",
+  "rung": "covisit",
+  "period": "valid",
+  "category": "Home_and_Kitchen",
+  "config_hash": "bbf3acdf44",
+  "config": {
+    "data": {
+      "category": "Home_and_Kitchen"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10",
+      "select_on_tenth": true
+    },
+    "popularity": {
+      "days": 365
+    },
+    "covisit": {
+      "window": 100,
+      "distance_decay": 1.0,
+      "recency_decay": 0.6,
+      "top_k": 200
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "metrics": {
+    "all": {
+      "cases": 315164,
+      "recall@10": 0.0069138607201330105,
+      "ndcg@10": 0.0039623180730883585,
+      "recall@50": 0.014925562564252263,
+      "ndcg@50": 0.005703589918021789
+    },
+    "seen": {
+      "cases": 269428,
+      "recall@10": 0.008087503897145062,
+      "ndcg@10": 0.004634930345720636,
+      "recall@50": 0.017459209881675253,
+      "ndcg@50": 0.006671786944650961
+    },
+    "unseen": {
+      "cases": 45736,
+      "recall@10": 0.0,
+      "ndcg@10": 0.0,
+      "recall@50": 0.0,
+      "ndcg@50": 0.0
+    },
+    "unseen_share": 0.14511809724460917,
+    "random_line": {
+      "unseen_items": 67723,
+      "all": {
+        "recall@10": 2.1428184995438648e-05,
+        "ndcg@10": 9.736023003430986e-06,
+        "recall@50": 0.00010714092497719325,
+        "ndcg@50": 2.7637500235733454e-05
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.00014766032219482302,
+        "ndcg@10": 6.70903435773422e-05,
+        "recall@50": 0.0007383016109741152,
+        "ndcg@50": 0.00019044833663404534
+      }
+    },
+    "catalogue_items": 706100
+  },
+  "hardware": {
+    "device": "cuda",
+    "machine": "x86_64 Linux",
+    "torch": "2.15.0+cu132",
+    "gpu": "NVIDIA H200",
+    "cuda": "13.2"
+  },
+  "cases_scored": "tenth",
+  "code_digest": "21fee0b67ac101b8",
+  "commit": "647179b",
+  "dirty": false,
+  "written_at": "2026-12-08T00:21:25+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

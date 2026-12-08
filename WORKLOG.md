@@ -2,6 +2,54 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-07 (milestone 2, checkpoint 3: the tuning protocol and its stage 0)
+
+Validation only. The protocol, its choices and stage 0's tables: `docs/design.md`, 8.11.
+
+**Tried.**
+- A tuning protocol for Home_and_Kitchen's three trained rungs, laid out with options, read against the repository's records, and changed before any run (8.11).
+- What it needs in the code:
+  - named rounds of variants on top of a rung's own section (`--round NAME`);
+  - SASRec's matrix-product precision as a setting;
+  - a depth for the decoder apart from the encoder's (`dec_layers`);
+  - for the content two-tower, a prior at scoring with a weight β, each β keeping its own best pass (`prior_betas`), and a query that adds the last history item's vector (`query_skip`);
+  - one scoring of the cases ranked for several item-only offsets (`gvcr.m2.harness.evaluate_offsets`).
+- Stage 0:
+  - co-visitation with windows of 50 and 100 at the chosen recency decay;
+  - one epoch of SASRec at widths 128 and 256, for their times;
+  - the error analysis of the first decoder's seed 0, the tokenizer fitted with four levels for three seeds, and 2,000 steps of four decoder variants, for their times;
+  - the uncorrected content towers of the entry below and the untrained text-neighbour list, scored with the popularity rung's counts as a prior at seven weights, with nothing trained; the same towers with the prior counted over all training rows;
+  - a content two-tower trained on relevance alone in batches of 16,384 with the prior at every weight after each pass (still training).
+
+**Found.**
+- **A short run does not rank configurations.** On Video_Games' 24 SASRec configurations the rank correlation between the best NDCG@10 of the first 3 epochs and the final value is −0.49, and +0.73 only at 30 epochs; the configuration that ends best is 15th after 3. For the decoder it is +0.48 at a quarter of the schedule. The protocol therefore trains every compared configuration in full, six a rung in two rounds (an ad hoc computation over `results/m2/valid/`).
+- **Co-visitation** is not better with a wider window: .00397 and .00396 on the tenth against .00398.
+- **SASRec** in TF32 takes 272 s an epoch at width 128 and 403 s at 256, less than the 372 s of width 64 without it. One epoch without weight decay gives NDCG@10 .0031 and .0030, above the first runs' final .0027.
+- **The first decoder misses at the first code.** Of the seen cases it misses, 75% have no listed item with the target's first code and 1.5% fail only at the collision code. Like the content tower it finds targets with 20 or more training rows (Recall@50 .0250) and hardly any other (.0003 at most).
+- **Four code levels** leave 30% of the items sharing their codes, against 66% for three, with groups of at most 214 items.
+- **The decoder's variants** take 13% (width 256), 22% (four levels) and 52% (a decoder of 8 layers) longer for 2,000 steps with two evaluations. Batches of 4,096 train about 1.4 times as many examples a second.
+- **A prior from the popularity rung's counts lifts the uncorrected content tower above every trained rung so far.**
+  - Video_Games, seed 0: NDCG@10 .0258 at β = 1, against .0209 ± .0006 for the frozen tower and .0214 for SASRec.
+  - Home_and_Kitchen, a tower of two passes with 1,023 candidates: .0038 and Recall@50 .0214, against .0028 for the corrected tower, .0029 and .0156 for popularity, .0041 and .0149 for co-visitation.
+  - The untrained text-neighbour list with the prior: .0183 and .0033.
+  - The best β is 1 in both, the value the training fits. At β = 1 the list finds no unseen target on Home_and_Kitchen and few on Video_Games (.0074 against .0723 at β = 0).
+- **Much of that is the window.** With the prior counted over all training rows the Video_Games tower reaches .0198, level with the corrected tower; the 90-day window adds the rest. On Home_and_Kitchen all rows give .0034 and the 365-day window .0038. SASRec, the decoder and the corrected tower learn an item's frequency over the whole training period and do not have this.
+- **The content pilot**, after 20 passes: .0044 on the tenth at β = 0.5, above co-visitation's .0040 there.
+
+**Failed.**
+- **The protocol's first draft** screened 8 configurations a rung on short runs and took 2 to the end. The records above say such a screen picks the wrong ones. It also had a decoder stage that its own patience and a time limit set only by the container's timeout would have cut, a prior counted over all training rows, which is the weakest popularity list, and a cost table whose low end alone was above what the usage ceiling leaves.
+- **The first tests of the prior at the level of a run** used a window that made the prior flat, so no β changed a rank and ten deliberate faults passed. The tests now use a window that cuts the training rows and set every recorded number against a scoring written in the test.
+- **The seeds' β.** As first written, a seed other than 0 reported at its own best β, so three seeds of one configuration could have mixed three weights. It is now refused without the β its seed 0 kept.
+
+**Technical decisions** (8.11, decided as recommended).
+- Selection by NDCG@10 over all validation cases; a difference below .0003 is not counted.
+- Six configurations a rung, trained in full in two rounds, under a cap of 4 H100-hours of training a run. For the decoder the cap sets the length and convergence is not claimed.
+- The content two-tower learns relevance alone and adds the popularity rung's counts at scoring; its list on content alone is reported next to it. 8.3-e is amended for a term computed from an item's count by one formula.
+- The untrained text-neighbour list is a reference line under both of Home_and_Kitchen's tables. What the history cap costs is not measured.
+- M1's two-tower is not run again for the form of its correction (6.1-g).
+
+**Next.** Whether the other trained rungs get the window's counts at scoring (8.11-i, open). The content pilot's record. Then round A of the three rungs.
+
 ## 2026-12-07 (milestone 2, checkpoint 3: three diagnostics after the review)
 
 All on validation cases; nothing here reads a test period. Tables and commands: `docs/design.md`, 8.10.

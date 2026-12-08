@@ -1210,7 +1210,7 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
   |---|---|
   | 1 | batches of 4,096 |
   | 2 | batches of 16,384 (stage 0's run) |
-  | 3 | 16,384; the query is the GRU's output plus the tower vector of the last history item |
+  | 3 | 16,384; the query is the GRU's output plus the tower vector of the last history item, the GRU's part starting at zero |
   | 4 | 16,384; towers twice as wide (output 256, GRU 512, item tower 1,024) |
 
   - Why row 3: the untrained list reads only the last history item and is ahead of every trained variant outside the targets with 20 or more rows.
@@ -1231,12 +1231,14 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
 
 **8.11-g What it needs in the code.** Every new setting is optional, so that a configuration without it keeps its hash and the first runs' checkpoints are found by name.
 
-- SASRec: TF32 products as a setting.
-- The decoder (core module): a depth for the decoder apart from the encoder's.
-- The beam search's scoring (core module): the beam width as a scoring setting, outside the name of a checkpoint, with lists cut to 50 items in the scores and in the error analysis alike.
-- The content tower (core module): the prior and β in its scoring, in the choice of the kept pass, in the error analysis and in both test paths; the query's sum with the last item's vector.
-- The harness: the untrained list as a read of the test period, with its entry in the held-out log, if 8.11-f (a) is confirmed.
-- Home_and_Kitchen's rounds are launched as lists of variants; the stage names of the scripts read Video_Games' reference sections.
+- Built (2026-12-07):
+  - SASRec: TF32 products as a setting.
+  - The decoder (core module): a depth for the decoder apart from the encoder's (`dec_layers`).
+  - The content tower (core module): the prior and β in its scoring (`prior_betas`), each β keeping its own best pass, a later seed reporting at the β its seed 0 kept (`prior_beta`), both lists in the error analysis; the query's sum with the last item's vector (`query_skip`).
+  - Home_and_Kitchen's rounds as named lists of variants (`[rounds.*]`, `--round NAME`).
+- Still to build, each before the step that needs it:
+  - The beam search's scoring (core module): the beam width as a scoring setting, outside the name of a checkpoint, with lists cut to 50 items in the scores and in the error analysis alike. Needed for the decoder's final configuration.
+  - The content tower's prior in the two test paths, which refuse a configuration with a prior until then, and the untrained list as a read of the test period with its entry in the held-out log. Needed for the final step.
 
 **8.11-h What it costs.** Estimates, from the first runs' times and bill (an H100 at about $5 an hour all told; a SASRec run $9 to $15, a decoder run of 150,000 steps $10 to $15 and of the cap about $22, a content run $3 to $7). Each stage's actual cost is reported with its results.
 
@@ -1254,3 +1256,60 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
 - Wall-clock, with a rung's runs side by side: stage 0 about an hour; rounds A and B three to four hours each; the final seeds about four and a half; the last steps about two and a half. About 15 hours of running, and the reports between.
 
 Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger catalogue is the point of the milestone); two seeds; a decoder trained for less than the cap in its final runs under option (a), since it is the rung furthest from fitting.
+
+
+**8.11-i Stage 0 (2026-12-07).** Validation only. Records: `results/m2/valid/`, `results/m2/slices/`, `results/m2/codes/`, `results/m2/prior/`. One run was still training when this was written: the content two-tower's pilot.
+
+- **Co-visitation's window** (the tenth, NDCG@10; `scripts/m2_baselines.py valid covisit --grid home3 --modal`): .00397 with a window of 50 and .00396 with 100, against .00398 for the chosen 20. The configuration stays, and so does the gate's bar.
+- **SASRec's times**, one epoch each in TF32 (`--round pilot`):
+
+  | Width | An epoch | 30 epochs | NDCG@10 and Recall@50 after one epoch, all validation cases |
+  |---|---|---|---|
+  | 128 | 272 s | 2.3 hours | .0031, .0171 |
+  | 256 | 403 s | 3.4 hours | .0030, .0166 |
+
+  Both widths fit the cap with 30 epochs, so round A runs as written. One epoch without weight decay is already above the first runs' final .0027.
+- **The first decoder's misses** (seed 0, all validation cases; `results/m2/slices/genret-56170c3a61-seed0.json`). Of the seen cases it misses, 75.1% have no listed item with the target's first code, 18.5% none with its first two, 4.9% none with its first three, and 1.5% hold the three and not the item. Where the first code is not listed, the model ranks it 31st or lower of 256 in 73% of the cases. By the target's training rows its Recall@50 is .0001, .0002, .0003 and .0250. It misses at the first code, where a list is decided, and hardly at the collision code. That speaks against expecting much of four levels (row 5), which shorten the collision groups; the row stays as fixed, and round B is read with this in mind.
+- **Four levels.** 30% of the validation catalogue's items share their first four codes, against 66% for three. The largest groups hold 214, 197 and 151 items (seeds 0 to 2), so the collision position gets 512 codes.
+- **The decoder's times**, 2,000 steps with two evaluations on the tenth (`--round pilot`, `pilot_depth`, `pilot_levels`):
+
+  | Shape | Seconds | Parameters | Steps under the cap (an estimate) |
+  |---|---|---|---|
+  | the first runs' | 182 | 4.2M | 300,000 |
+  | width 256, feed-forward 2,048 | 205 | 12.5M | 260,000 |
+  | four levels | 222 | 4.1M | 240,000 |
+  | a decoder of 8 layers | 277 | 6.3M | 200,000 |
+  | batches of 4,096 | 337, for four times the examples | 4.2M | |
+
+  Batches of 4,096 train about 1.4 times as many examples a second, below the 1.5 that 8.11-d asks: no run at that batch size. (An evaluation on the tenth takes about 51 s and a step of the first shape 40 ms, from the first runs' two records: 2,000 steps with 2 evaluations in 182 s, 150,000 with 15 in 6,803 s.)
+- **The prior, with nothing trained** (`scripts/m2_content.py prior --modal`; all validation cases; NDCG@10, Recall@50, and Recall@50 on unseen targets). The towers are the uncorrected ones of 8.10: Video_Games' seed 0 trained to its stop, Home_and_Kitchen's trained two passes with 1,023 candidates.
+
+  | β | Video_Games: tower | untrained list | Home_and_Kitchen: tower | untrained list |
+  |---|---|---|---|---|
+  | 0 | .0125, .0832, .0723 | .0100, .0606, .0561 | .0004, .0032, .0031 | .0018, .0086, .0093 |
+  | 0.25 | .0190, .1104, .0481 | .0150, .0878, .0284 | .0026, .0141, .0002 | .0033, .0161, .0007 |
+  | 0.5 | .0234, .1252, .0255 | .0178, .1030, .0080 | .0034, .0191, .0000 | .0032, .0169, .0000 |
+  | 0.75 | .0254, .1307, .0125 | .0182, .1067, .0018 | .0037, .0210, .0000 | .0031, .0175, .0000 |
+  | 1 | .0258, .1323, .0074 | .0183, .1010, .0000 | .0038, .0214, .0000 | .0031, .0178, .0000 |
+  | 1.5 | .0253, .1285, .0033 | .0176, .0924, .0000 | .0037, .0205, .0000 | .0032, .0178, .0000 |
+  | 2 | .0240, .1211, .0003 | .0169, .0867, .0000 | .0035, .0196, .0000 | .0032, .0175, .0000 |
+
+  - With the prior at β = 1 the uncorrected towers are above the corrected ones: .0258 against .0209 ± .0006 on Video_Games, where SASRec has .0214, and .0038 against .0028 on Home_and_Kitchen, where popularity has .0029 and co-visitation .0041. By the rule of 8.11-e the choice of (a) stands.
+  - The best β is 1 for both towers, the value the training fits.
+  - As stated in 8.11-e, the tuned list drops the unseen targets: at β = 1 their Recall@50 is .0074 on Video_Games and nothing on Home_and_Kitchen. The list at β = 0 keeps them.
+  - The untrained list with the prior, which has no trained parameter, reaches .0183 on Video_Games and .0033 on Home_and_Kitchen.
+- **How much of that is the window.** The same towers with the prior counted over all training rows (`--days 0`), each at its best β:
+
+  | | No prior | Prior over all training rows | Prior over the popularity rung's window | The corrected tower |
+  |---|---|---|---|---|
+  | Video_Games (window: 90 days) | .0125 | .0198 (β 0.5) | .0258 (β 1) | .0209 ± .0006 |
+  | Home_and_Kitchen (window: 365 days) | .0004 | .0034 (β 1) | .0038 (β 1) | .0028 |
+
+  - On Video_Games a prior over all training rows only brings the uncorrected tower level with the corrected one. What lifts it above is that the counts are recent. On Home_and_Kitchen the supplied counts help by themselves, and their recency adds to it.
+  - The corrected tower, SASRec and the decoder learn an item's frequency over the whole training period. The popularity rung's window is what tells that recent counts predict the next period better (.0030 against .0017 on the tenth for 365 days against all rows). A rung with the prior has that information and the other trained rungs do not.
+  - **Open, to be decided before round A's results are compared:** whether the other trained rungs get the same counts. Options:
+    - **(a) Every trained rung may add the window's counts at scoring (recommended).** For SASRec and the decoder, whose scores already hold the whole period's frequency, the term is β times the difference of the two log shares, the window's less the whole period's, with β chosen on the tenth for the kept model, 0 included. It costs no training. It needs code for the two rungs' validation and test scoring.
+    - (b) As decided so far: the content two-tower alone has the prior. The table above is reported next to its result, and the comparison with the other rungs is read with it.
+    - (c) The content two-tower's prior over all training rows. No trained rung then has the window; the popularity rung keeps it.
+- **The content two-tower's pilot** (`--round pilot`: relevance alone, batches of 16,384, the prior at seven βs after every pass). After 20 passes its best NDCG@10 on the tenth is .0044 at β = 0.5, above co-visitation's .0040 there, with the loss still falling slowly; a pass with its seven rankings takes about 1.9 minutes. Its record and its breakdown at β = 0 are added when it stops.
+- **What stage 0 changes in round A:** nothing. The three tables run as fixed. For the decoder's final configuration the steps under the cap are those of the table above.
