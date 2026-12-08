@@ -1055,5 +1055,194 @@ What changes:
   - **On Home_and_Kitchen the tower does not reach what popularity alone gives a model with an embedding per item.** The full softmax's training loss is 12.24 nats after two passes: below a uniform guess over the 638,377 items (13.37), above SASRec's 11.85 and above the entropy of the training targets (11.92, an ad hoc count; `WORKLOG.md`). The frozen objective's loss was still falling at its 18th pass (7.88 after 8.24 at the first) with a flat validation curve. A reading, not a tested statement: an item's text says little about how often the item is bought, SASRec holds that in the item's embedding, and this tower has to compute it from the text, which it manages for Video_Games' 22,976 trained items and not, in these passes, for 638,377.
   - **Without a correction the tower ranks without popularity.** Its recall is about the same in all four groups. On Video_Games it is above the untrained list in every group (.068 to .092 against .056 to .064) and far below the frozen objective over all cases, where 41% of the targets have 20 or more rows. On Home_and_Kitchen, with 1,023 in-batch candidates and two passes, it is at a third to two fifths of the untrained list.
   - **Not shown by these runs:** more than two passes or other seeds on Home_and_Kitchen for the variants; an uncorrected objective with more candidates; the positive corrected by the mixture's count (the TensorFlow note's form); Khrylchenko et al.'s loss.
-- **Open, to be laid out with options before the tuning runs**: the tuning protocol's stages and search spaces for Home_and_Kitchen; for the content two-tower, whether popularity is learned from the text or supplied to the score from the training counts, whether supplying it agrees with 8.3-e, and with which candidates, capacity and training length an objective without a correction is trained; whether the untrained list enters the tables as a reference line; whether selection on Home_and_Kitchen weighs seen and unseen cases differently; the code levels and the history cap as settings to test.
+- **Open, to be laid out with options before the tuning runs** (laid out in 8.11): the tuning protocol's stages and search spaces for Home_and_Kitchen; for the content two-tower, whether popularity is learned from the text or supplied to the score from the training counts, whether supplying it agrees with 8.3-e, and with which candidates, capacity and training length an objective without a correction is trained; whether the untrained list enters the tables as a reference line; whether selection on Home_and_Kitchen weighs seen and unseen cases differently; the code levels and the history cap as settings to test.
 - Video_Games' test period is not evaluated again (8.3-i): its numbers stay, the README's two sentences are reworded, and a changed objective is compared there on validation only.
+
+### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
+
+*Status: laid out for decision; nothing in it has run. The recommended option of each choice is in bold.*
+
+This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
+
+**Where the rungs stand** (all validation cases; 8.9-e, 8.10):
+
+| | NDCG@10 | Recall@50 | What the runs so far show |
+|---|---|---|---|
+| Popularity, 365 days | .0029 | .0156 | chosen on the tenth among 4 windows |
+| Co-visitation | .0041 | .0149 | chosen on the tenth among 12 settings |
+| Untrained text neighbours | .0018 | .0086 | no setting |
+| SASRec, Video_Games' configuration | .0027 ± .0001 | .0142 | with weight decay 3e-4 its loss stops at 11.85 nats from the second epoch; without it and with dropout 0.2 it reaches 11.42 in two epochs and NDCG@10 .0033, still rising |
+| Content two-tower, Video_Games' configuration | .0028 ± .0001 | .0142 | finds popular targets and few others under every form of its correction |
+| Generative retriever, Video_Games' sizes | .0033 ± .0000 | .0153 | NDCG@10 on the tenth between .0022 and .0026 for 70,000 steps, then rising to its last step of 150,000; 12.5 nats an item at the end; 4.2M parameters |
+
+**Published configurations on large catalogues**, as context and not as targets. None is on this split or this category, and the largest catalogues are 267K items (SASRec next to TIGER) and 674K (SASRec alone), against 764K here. Read 2026-12-07 from the HTML full texts and from repository files at the commits named; the values were not checked against the PDFs.
+
+- **SASRec.**
+  - arXiv 2508.14910 v1 (77.6K to 267.3K items; §4.4.3, App. C.1): widths 128 and 256, 2 to 6 layers, dropout 0.4, Adam at 5e-4 with warm-up and cosine decay, 80,000 steps. On its larger datasets the loss is sampled: 30,000 random negatives at temperature 0.05. Its size study has 4 layers of width 128 as the best on Beauty_and_Personal_Care (207.6K items).
+  - arXiv 2611.40864 (`reproduction/configs/beauty_setups.json` at `4b5f40b`; Amazon 2014 Beauty): width 128 or 256, 3 blocks, dropout 0.2, 5e-4, weight decay 0.
+  - arXiv 2306.04039 v1 (Books, 674.0K items; Table 9): width 64, 4 blocks, dropout 0.5, a sampled softmax with 128 negatives.
+  - None of the three names a weight decay above zero.
+- **Semantic-ID generators.**
+  - arXiv 2508.14910 v1 (§4.4.3, App. C.3): a T5-style model of width 128 at every catalogue size, whose decoder grows deeper with the catalogue (4 encoder and 8 decoder layers on Beauty_and_Personal_Care); AdamW at 5e-4, batches of 256, 80,000 steps; four code levels of 256 on its large categories. Its TIGER is far below its SASRec on all ten categories.
+  - arXiv 2610.32980 v2 (207.6K and 495.1K items; §4.1.3, §4.1.4, §4.2.3): its own decoder-only model with four levels of 2,048 codes, 8 layers of width 640 (69M parameters), dropout 0.3, at most 30,000 steps, 10 beams for selection and 100 for testing. At 100 beams, 38% of the targets' prefixes survive the first level.
+  - GRID (`configs/experiment/tiger_train_flat.yaml` at `2fe3475`; catalogues of about 18K items): 4 + 4 layers of width 128, three levels of 256 and a counter for duplicates, Adam at 0.001.
+  - The two large-catalogue sources differ by a factor of five in width.
+- **Text-based sequential models.** The dataset authors' UniSRec (`seq_rec_results/config/UniSRec.yaml` at `b18fdf5`; up to 179.1K items, on the split without the 5-core filter): a Transformer of 2 layers and width 300 over frozen text vectors through a mixture-of-experts adaptor, cross-entropy over all items on normalised vectors at temperature 0.07, no id embedding.
+
+**What a short run can tell.** The first draft of this protocol screened 8 configurations a rung on short runs and trained the best 2 in full. The records already in `results/m2/valid/` say that such a screen does not rank (an ad hoc computation over those records, not a recorded result):
+
+- **SASRec on Video_Games** (24 configurations, seed 0). The rank correlation between a configuration's best NDCG@10 in its first 3 epochs and its final value is −0.49. It is −0.25 after 10 epochs, +0.52 after 20 and +0.73 after 30; the median best epoch is 29. The configuration that ends best is 15th after 3 epochs. The fast starters are the weakly regularised runs, which end lowest.
+- **The decoder on Video_Games** (17 runs). At a quarter of the schedule the correlation is +0.48 and the run that ends best is 11th; at half, +0.67 and 8th.
+- **The decoder on Home_and_Kitchen.** At 50,000 steps its three seeds read .0026, .0026 and .0028: a short run ends inside the stretch where the first runs' curves are flat.
+- What carries over is the mechanism, not the numbers: Video_Games is small and its SASRec overfits within 3 to 17 epochs, and no record tests a short decoder run with a schedule of its own.
+
+So every configuration that is compared is trained in full, and that limits how many there are.
+
+**8.11-a Selection and noise.**
+
+- **(a) NDCG@10 over all validation cases, as on Video_Games (recommended).** Every stage's report shows seen and unseen cases next to it.
+- (b) Seen and unseen cases weighted by their shares of the test period (55% and 45%). Rejected: it steers the tuning by a count of the test period.
+- (c) Seen and unseen cases weighted equally. Rejected: the weight is arbitrary and is not the rule of Video_Games' rungs; unseen cases are 15% of the validation cases, so half of every choice would rest on them.
+
+What (a) costs is stated with the results: unseen targets are 14.9% of the validation cases and 44.6% of the test cases, so a configuration chosen under (a) leans to seen targets (8.10, finding 6).
+
+How it is applied:
+
+- Within a run, the pass or step is kept on the tenth (8.9-d). Configurations are compared by their kept models' NDCG@10 over all validation cases, which every run scores once at its end. The two agree to within .0001 for the trained runs so far; co-visitation reads .0040 on the tenth and .0041 on all cases.
+- A difference below .0003 is not counted as one, until the final configurations' seeds are in; from then on the threshold is twice the largest spread over seeds. Basis: the kept models' spread over seeds is at most .0001 so far, on runs that learned little, and a run's NDCG@10 moves by .0001 to .0003 from one evaluation to the next on a flat stretch.
+- Of configurations that do not differ, the one that trained in less time is carried on.
+
+**8.11-b Rounds, the same for every trained rung.**
+
+- **(a) Six configurations a rung, each trained in full, in two rounds (recommended).**
+  - *Stage 0, pilot.* What a rung's search has to know first (8.11-c to e). What each outcome changes is stated with it.
+  - *Round A.* The configurations fixed below, seed 0.
+  - *Round B.* Configurations around round A's best, by the rule stated for the rung, seed 0. Six in all with round A, plus the extra runs that the rung's rule names.
+  - *Final.* The best configuration of both rounds runs seeds 1 and 2. Its result is the mean and spread of three seeds.
+  - *Trained in full* means until NDCG@10 on the tenth has not improved for the rung's patience, under a cap of 4 H100-hours of training a run, the same for every rung. The cap is written into the configuration as a number of epochs or steps, from measured times. A cap that binds is reported.
+  - *The gate* is a stop, not a rule. After round B, a rung whose best configuration is not above popularity and co-visitation over all validation cases (.0029 and .0041) is reported before its final seeds run. The choice then is to extend its search or to freeze its best configuration, which runs three seeds like any final configuration. Under 8.11-e (b) the content two-tower's bar is the untrained text-neighbour list (.0018) instead.
+  - Then the error analysis of 8.3-e on each final configuration, the freeze, a review of the code that reads the test period, and the test period once (8.3-i).
+  - Each stage or round runs for the three rungs at once and is reported before the next starts.
+- (b) Four configurations a rung, and the decoder's final configuration at the length of its search runs. For SASRec and the content two-tower: the first three rows of round A and the first of round B. For the decoder: rows 1, 3, 4 and 5. About $100 to $150 less (8.11-h), with a search that covers fewer settings of each rung and a decoder that trains half as long.
+
+Rejected: screening on short runs (above); stages that differ from rung to rung, as on Video_Games (8.10, finding 2); a random search, which needs many more runs than six to do better than chosen ones; tuning on a sample of the training rows, because SASRec's fault in the first runs was a regularisation whose effect depends on the amount of data, and what a model can hold for 638K items is the open question for the other two.
+
+**8.11-c SASRec.**
+
+- Kept from Video_Games and not searched, each because it was not what failed and would cost a run of its own: the full softmax (8.9-c), Adam without a schedule, batches of 2,048, 2 heads, an inner size of four times the width.
+- Patience 6, at most 30 epochs. A patience of 3 follows the movement between evaluations. With the first runs' movement (a standard deviation of .00009 to .00013) and a steady gain of .0001 an epoch, it stops a run early in 8% to 41% of simulated runs, and at half that gain in 77% to 96%; a patience of 6 does so in none, and in 2% to 17% (a simulation with independent noise, not a recorded result).
+- Matrix products in TF32, as the other two rungs train.
+- Stage 0: one epoch each at widths 128 and 256, for their times. An epoch at width 64 takes 372 s. The logits do not grow with the width; the products that make them do. If 30 epochs do not fit the cap at a width, its runs get the number that fits.
+- Round A: half of the 2 × 2 × 2 grid over width, dropout and weight decay, with 2 layers and a learning rate of 0.001. Each setting's two values are compared over two runs each.
+
+  | Width | Dropout | Weight decay |
+  |---|---|---|
+  | 128 | 0.2 | 0 |
+  | 256 | 0.4 | 0 |
+  | 128 | 0.4 | 1e-5 |
+  | 256 | 0.2 | 1e-5 |
+
+  - Why weight decay stays in. The value that stopped the first runs, 3e-4, is Video_Games'. It is L2 inside Adam's gradient: the penalty on an item's embedding does not shrink with the catalogue, while the item's part of each step's gradient does. 1e-5 is that value divided by the ratio of the two catalogues. On Video_Games weight decay was the setting that moved SASRec most (.0194 without it, .0214 with the frozen configuration's).
+- Round B, at round A's best: a learning rate of 0.0005, the rate of two of the published configurations; 4 layers. One more run if a setting's two values differ by more than the threshold in round A: that setting one step further in the favoured direction (width 512; dropout 0.1 or 0.5; weight decay 1e-4).
+- If stage 0's times show that the full softmax cannot finish these runs under the cap, the sampled loss of 8.9-c (b) comes back as a choice, laid out before it is used.
+
+**8.11-d The generative retriever.** The first runs' configuration: three levels of 256 codes and 1,024 collision codes, 4 + 4 layers of width 128, dropout 0.1, AdamW at 0.002 with weight decay 0.05, batches of 1,024, a warm-up of 2,500 steps and a cosine decay to zero.
+
+- **Its length is set by the cap, and convergence is not claimed.**
+  - Video_Games' model made 79 passes. 79 passes here are about 13 hours of an H100 a run.
+  - The search's runs train 150,000 steps, about 8 passes and the first runs' length, at which the three seeds' kept models differ by .0001 at most.
+  - The final configuration trains for the cap: about 300,000 steps at the first runs' speed, fewer for a slower shape.
+  - No run stops early. Under a decay to zero the last evaluations differ by less than the movement between them, so the patience equals the number of evaluations.
+  - The rung's result is its result at 4 H100-hours of training a seed. Whether its curve was still rising, read from the final run against its 150,000-step run, is stated with it.
+  - An assumption, not tested: the order of the configurations at 150,000 steps is their order at the cap.
+- Stage 0:
+  - the error analysis of the first runs' seed 0 on all validation cases: at which code its misses happen and in collision groups of which size (`scripts/m2_genret.py slices --modal`). It is reported and changes no row;
+  - the tokenizer fitted with four levels for seeds 0 to 2. The collision position becomes the smallest power of two that is at least 1.5 times the largest group, as 1,024 is for three levels (8.9-e);
+  - 2,000 steps each of a decoder of 8 layers, of four levels, of width 256, and of batches of 4,096, for their times. Each shape's final length is set from its time. If batches of 4,096 train at least 1.5 times as many examples a second, round B gets one more run: its best configuration at batches of 4,096 for the same number of passes, with the rate scaled by the square root of the batch ratio.
+- Round A, optimisation and regularisation. The first runs, at 0.002 with both regularisers, are its reference:
+
+  | | Learning rate | Weight decay and dropout | Why |
+  |---|---|---|---|
+  | 1 | 0.001 | 0.05 and 0.1 | the first runs' validation rose only once their rate had decayed |
+  | 2 | 0.0005 | 0.05 and 0.1 | the published runs use 0.0005 to 0.001 |
+  | 3 | 0.001 | neither | the model does not fit its training data: 12.5 nats an item, above the 11.9 of the targets' counts (an ad hoc count, 8.10) |
+
+- Round B, shape, at round A's best:
+
+  | | Change | Why |
+  |---|---|---|
+  | 4 | a decoder of 8 layers | arXiv 2508.14910: the decoder deepens with the catalogue |
+  | 5 | four levels of 256 codes | both large-catalogue sources use four; here 66% of the items share their first three codes, and the collision code carries nothing from the text |
+  | 6 | width 256 with a feed-forward size of 2,048 | 4.2M parameters for 706K items; the two sources' widths are 128 and 640 |
+
+  One more run if round A's best rate is 0.0005, the lowest tried: 0.00025.
+- The beam width is chosen for the final configuration's seed 0 among 50, 100 and 200; a list always holds 50 items. By NDCG@10; widths that do not differ by the threshold are ordered by Recall@50. Each width's decoding time is reported with it. 200 is the widest tried, because three seeds of the test period take about 2 hours of an H100 at 200 beams; if it is chosen, that it lies on the edge is stated.
+- Not searched: the number of heads and their size, the codebook's size, how collisions are numbered (8.8-b), the warm-up.
+
+**8.11-e The content two-tower: where popularity comes from.** 8.10's third outcome leaves this as the rung's open point. With a correction the tower's lists are at the popularity rung's level (.0028 against .0029) and it finds no rare or unseen target. Without one it ranks without popularity. A reading, not a tested statement: an item's text says little about how often the item is bought.
+
+- **(a) The towers learn relevance alone; the score adds a prior from the popularity rung's counts; the list on content alone is reported next to it (recommended).**
+  - Training: in-batch candidates alone, no correction, in large batches. With the repository's loss this equals, apart from rounding, the corrected in-batch softmax of the score "cosine over temperature plus the item's log share": the correction and the prior cancel, so the towers are asked for little that a count can give. (Not for nothing: the batch's distinct targets are the candidates, so for the few most frequent items the towers still learn part of their popularity.)
+  - Scoring: cosine over temperature plus β times the log of the item's add-one share in the popularity rung's window. That window is 365 days; over all training rows the popularity list is the weakest of the four tried on the tenth (.0017 against .0030).
+  - β is a scoring setting. Every pass is scored on the tenth at β = 0, 0.25, 0.5, 0.75, 1, 1.5 and 2, and the pass and β with the best NDCG@10 are kept. β is fixed for a configuration from its seed 0.
+  - What it changes, stated plainly. β is chosen on validation cases that are 85% seen, so it will be large, and the tuned list will rank an unseen item below a seen one of equal relevance: at β = 1, by 3.0 nats against an item with 20 rows in the window, which is 0.15 in cosine at temperature 0.05. The rung of 8.4 that can rank an unseen item would then be tuned not to. That is why the same models' lists at β = 0 are reported next to it, on validation and on the test period: the expectation about unseen targets of 8.5 moves to that line.
+  - It amends 8.3-e (below) and adds a read of the test period (8.11-f).
+- (b) The same towers and training, scored on content alone. 8.3-e stays as it is written, and the rung keeps the place 8.4 gives it. A guess from Video_Games' breakdown, where this training reaches .068 to .092 in every group: the best trained rung on unseen targets, and below popularity over all validation cases, where a reader will ask why it was not combined with the counts.
+- (c) Popularity learned from the text, as now and as UniSRec does: a larger item tower and more passes, with the mixture correction, which gives the full softmax's loss in a fifth of its time. Nothing in the runs so far says it works here (18 passes, a flat validation curve), and no published run of it above 180K items was found. It would need a table of its own, laid out before its runs.
+- (d) An id embedding next to the text. Rejected: 8.3-e excludes an input that only trained items have, and the rung would become a second SASRec.
+
+*The amendment of 8.3-e that (a) needs.* 8.3-e says that no rung uses whether an item has training rows, "not as a feature, not as a prior", and that "a rung reaches unseen items only through what it computes from their content". Under (a) an unseen item's score holds a term computed from its count. The popularity rung and SASRec are not precedents: both give an item without rows no score at all, by the exception of 8.3-d. Proposed text, to be confirmed or refused: "A rung may add to its score a term computed from an item's number of training rows by one formula for every item. It may not give items without rows a term, a rule or places of their own, beyond the exception of 8.3-d." The reason 8.3-e gives stays met: such a term can only lower a new item.
+
+- Stage 0, under (a) or (b):
+  - no training: the uncorrected checkpoints of 8.10 on both categories, and the untrained text-neighbour list, scored with the prior at every β on validation. If the uncorrected towers with the prior are not above the corrected tower (.0028 on Home_and_Kitchen), the choice among (a), (b) and (c) is put again with those numbers;
+  - one run with batches of 16,384, to its stop. If at β = 0 it is below the untrained list in every group of training rows, as the run with 1,023 candidates was, round A is not run as written: the result is reported and the table laid out again.
+- Round A, relevance alone, at most 60 passes with a patience of 10:
+
+  | | Configuration |
+  |---|---|
+  | 1 | batches of 4,096 |
+  | 2 | batches of 16,384 (stage 0's run) |
+  | 3 | 16,384; the query is the GRU's output plus the tower vector of the last history item |
+  | 4 | 16,384; towers twice as wide (output 256, GRU 512, item tower 1,024) |
+
+  - Why row 3: the untrained list reads only the last history item and is ahead of every trained variant outside the targets with 20 or more rows.
+- Round B, at round A's best: temperature 0.1, the direction Video_Games' tuning favoured; a learning rate of 0.003, for a run that makes 1,135 steps a pass.
+- A patience of 5 followed the movement between passes in the first runs (`WORKLOG.md`, 2026-12-07), hence 10.
+- Not searched: the query tower's kind (M1's GRU), the text encoder, the own-user rule.
+
+**8.11-f Reference lines, the baselines, and what is not measured.**
+
+- The untrained text-neighbour list.
+  - **(a) A reference line under both of Home_and_Kitchen's tables, validation and test (recommended).** It has no setting, like the random line. Its test-period evaluation is one logged read, made with the final step. 8.3-i names two kinds of reads of a test period; this is a third and is confirmed here or not. Video_Games' test period stays closed (8.10), so its line is on validation only.
+  - (b) On validation only, for both categories.
+- Co-visitation's window. Its second search on the tenth followed the edge of the recency decay and not that of the window: the best of `home` had the larger window, 50, and `home2` kept 20 (8.9-e). Windows of 50 and 100 at the chosen recency decay are scored on the tenth before the gate is read, so that the bar the trained rungs are held to is itself tuned. A few minutes of a GPU.
+- The history cap stays 20 (8.9-b).
+  - **(a) What it costs is not measured, and is stated as a limit (recommended).** Every rung reads the same cut history. A measurement on one rung would say little about the others, costs a full run, and needs about 29 GB of host memory to build SASRec's inputs at a cap of 50 against the 32 GiB its container has.
+  - (b) Measured once: SASRec's final configuration at a cap of 50, seed 0, on validation. About $15.
+  - (c) The cap as a searched setting. Rejected: the decoder's attention costs about six times as much at 50 (8.9-b), and every rung would be tuned twice.
+
+**8.11-g What it needs in the code.** Every new setting is optional, so that a configuration without it keeps its hash and the first runs' checkpoints are found by name.
+
+- SASRec: TF32 products as a setting.
+- The decoder (core module): a depth for the decoder apart from the encoder's.
+- The beam search's scoring (core module): the beam width as a scoring setting, outside the name of a checkpoint, with lists cut to 50 items in the scores and in the error analysis alike.
+- The content tower (core module): the prior and β in its scoring, in the choice of the kept pass, in the error analysis and in both test paths; the query's sum with the last item's vector.
+- The harness: the untrained list as a read of the test period, with its entry in the held-out log, if 8.11-f (a) is confirmed.
+- Home_and_Kitchen's rounds are launched as lists of variants; the stage names of the scripts read Video_Games' reference sections.
+
+**8.11-h What it costs.** Estimates, from the first runs' times and bill (an H100 at about $5 an hour all told; a SASRec run $9 to $15, a decoder run of 150,000 steps $10 to $15 and of the cap about $22, a content run $3 to $7). Each stage's actual cost is reported with its results.
+
+| | Stage 0 | Round A | Round B | Final seeds | In all |
+|---|---|---|---|---|---|
+| SASRec | $4 | $36 to $60 | $18 to $45 | $18 to $30 | $76 to $139 |
+| Generative retriever | $8 | $32 | $39 to $58 | $68 | $147 to $166 |
+| Content two-tower | $5 | $9 to $21 | $6 to $14 | $6 to $14 | $26 to $54 |
+| Co-visitation's window, error analyses, the test period | | | | | about $25 |
+| | | | | | **$275 to $385** |
+
+- The low end is runs that stop early with no extra run; the high end has every extra run the rules allow.
+- The checkpoint has spent about $80 of its $150. With this protocol it ends between about $355 and $465.
+- Modal's own ceiling leaves about $175 (an estimate), and checkpoints 4 and 5 are planned at $110. Neither this protocol nor option (b) of 8.11-b ($170 to $225) fits under the ceiling together with those two. Stage 0 and round A cost about $95 to $130. The ceiling is read again before round B.
+- Wall-clock, with a rung's runs side by side: stage 0 about an hour; rounds A and B three to four hours each; the final seeds about four and a half; the last steps about two and a half. About 15 hours of running, and the reports between.
+
+Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger catalogue is the point of the milestone); two seeds; a decoder trained for less than the cap in its final runs under option (a), since it is the rung furthest from fitting.
