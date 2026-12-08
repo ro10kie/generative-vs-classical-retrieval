@@ -27,6 +27,7 @@ OPTIONAL_KEYS = {
     ("two_tower", "reject_session_targets"),
     ("content", "logq"),  # absent: the correction per sampler (gvcr.m2.content)
     ("sasrec", "matmul_precision"),  # absent: float32 products (gvcr.m2.sasrec)
+    ("genret", "dec_layers"),  # absent: as many decoder layers as encoder layers (gvcr.m2.genret)
 }
 # Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
 # capitalised True or False would arrive as a string). False is removed once the configuration is
