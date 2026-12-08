@@ -1068,7 +1068,7 @@ What changes:
 
 ### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
 
-*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. The recommended option of each choice is in bold.*
+*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. The recommended option of each choice is in bold.*
 
 This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
 
@@ -1118,14 +1118,19 @@ How it is applied:
 
 - Within a run, the pass or step is kept on the tenth (8.9-d). Configurations are compared by their kept models' NDCG@10 over all validation cases, which every run scores once at its end. The two agree to within .0001 for the trained runs so far; co-visitation reads .0040 on the tenth and .0041 on all cases.
 - A difference below .0003 is not counted as one, until the final configurations' seeds are in; from then on the threshold is twice the largest spread over seeds. Basis: the kept models' spread over seeds is at most .0001 so far, on runs that learned little, and a run's NDCG@10 moves by .0001 to .0003 from one evaluation to the next on a flat stretch.
-- Of configurations that do not differ, the one that trained in less time is carried on.
+- Of configurations that do not differ, one is carried on by this order (amended 2026-12-08, before round B's runs):
+  1. The rung's other reported list: the list on content alone for the content two-tower, the model's own list without the window's term for SASRec and the decoder. A configuration that is behind the best one there by the threshold or more is set aside.
+  2. Of those left, the one whose pass (an epoch; 10,000 steps) takes less time, where the times differ by more than a tenth.
+  3. Otherwise the one with the higher NDCG@10 over all validation cases.
+  - As first fixed: "the one that trained in less time is carried on". A run's training time depends on the pass at which its patience ends, and on a flat stretch that pass is set by the movement between evaluations, not by the configuration. Round A's content rows 3 and 4 showed it (8.11-k).
+  - Rejected as the measure of cost: the number of trained parameters. A decoder with four levels has fewer of them than one with three and takes a fifth longer a step (8.11-i).
 
 **8.11-b Rounds, the same for every trained rung.**
 
 - **(a) Six configurations a rung, each trained in full, in two rounds (recommended).**
   - *Stage 0, pilot.* What a rung's search has to know first (8.11-c to e). What each outcome changes is stated with it.
   - *Round A.* The configurations fixed below, seed 0.
-  - *Round B.* Configurations around round A's best, by the rule stated for the rung, seed 0. Six in all with round A, plus the extra runs that the rung's rule names.
+  - *Round B.* Configurations around round A's best, by the rule stated for the rung, seed 0. Six in all with round A, plus the extra runs that the rung's rule names. The content two-tower has eight: round A left two of its rows level, and round B runs at both (8.11-k).
   - *Final.* The best configuration of both rounds runs seeds 1 and 2. Its result is the mean and spread of three seeds.
   - *Trained in full* means until NDCG@10 on the tenth has not improved for the rung's patience, under a cap of 4 H100-hours of training a run, the same for every rung. The cap is written into the configuration as a number of epochs or steps, from measured times. A cap that binds is reported.
   - *The gate* is a stop, not a rule. After round B, a rung whose best configuration is not above popularity and co-visitation over all validation cases (.0029 and .0041) is reported before its final seeds run. The choice then is to extend its search or to freeze its best configuration, which runs three seeds like any final configuration. Under 8.11-e (b) the content two-tower's bar is the untrained text-neighbour list (.0018) instead.
@@ -1214,7 +1219,7 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
   | 4 | 16,384; towers twice as wide (output 256, GRU 512, item tower 1,024) |
 
   - Why row 3: the untrained list reads only the last history item and is ahead of every trained variant outside the targets with 20 or more rows.
-- Round B, at round A's best: temperature 0.1, the direction Video_Games' tuning favoured; a learning rate of 0.003, for a run that makes 1,135 steps a pass.
+- Round B, at round A's best: temperature 0.1, the direction Video_Games' tuning favoured; a learning rate of 0.003, for a run that makes 1,135 steps a pass. Round A's rows 3 and 4 are level, and each gets both changes: four runs (8.11-k).
 - A patience of 5 followed the movement between passes in the first runs (`WORKLOG.md`, 2026-12-07), hence 10.
 - Not searched: the query tower's kind (M1's GRU), the text encoder, the own-user rule.
 
@@ -1416,8 +1421,26 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - **What the rules of 8.11 give for round B.**
   - SASRec (8.11-c), at row 4: a learning rate of 0.0005; 4 layers; and one more run for each setting whose two values differ by more than the threshold, one step further: dropout 0.1, and weight decay 1e-4. Four runs. An epoch with 4 layers is timed first, so that its run gets the number of epochs that fits the cap.
   - The generative retriever (8.11-d), at row 3: a decoder of 8 layers; four levels of 256 codes; width 256 with a feed-forward size of 2,048. Three runs. No run at a lower rate, since the best rate is not the lowest tried.
-  - The content two-tower (8.11-e), at the row that is carried on: temperature 0.1; a learning rate of 0.003. Two runs.
-  - **Open, to be decided before round B: which content row is carried on.** The four do not differ, and 8.11-a then takes the one that trained in less time.
-    - **(a) Row 4, by the rule as it was fixed (recommended).** It trained 64 minutes, against 70 for row 3. It has three times the parameters of the others (2.4M against 0.8M) and vectors of 256 numbers, which the latency comparison of checkpoint 4 will carry.
-    - (b) Row 3. It is level with row 4 with the prior, the best on content alone in every group, and as small as the first runs' towers. It is 6 minutes behind only because its patience ran out later. Taking it is a choice made after the results, which the rule was fixed to avoid.
-    - (c) Both, each with round B's two changes. Four runs in place of two, and two more configurations than the six of 8.11-b.
+  - The content two-tower (8.11-e): temperature 0.1; a learning rate of 0.003. Each at both of its level rows, 3 and 4 (decided below): four runs.
+  - **Which content row is carried on: decided 2026-12-08, (c), both.** With the prior the four rows do not differ, and 8.11-a as it then stood took the one that had trained in less time, row 4. What the records say of rows 3 and 4, read for this decision:
+
+    | | Row 3 (the query plus the last item's vector) | Row 4 (towers twice as wide) |
+    |---|---|---|
+    | With the prior: NDCG@10, Recall@50 | .00460, .0245 | .00459, .0242 |
+    | On content alone: NDCG@10; Recall@50 on unseen targets | .00220; .0055 | .00199; .0048 |
+    | Mean of the passes from the 15th on, on the tenth: with the prior; on content alone | .00451; .00189 | .00457; .00189 |
+    | Trained parameters; numbers in an item's vector | 0.79M; 128 | 2.36M; 256 |
+    | Seconds a pass, in the same launch and code | 93 | 113 |
+    | Passes and minutes to its stop | 45, 70 | 34, 64 |
+
+    - With the prior the two rows are level in every group of the target's training rows and of the history's length: .0001 apart at most.
+    - Both curves are flat from about their 15th pass, inside the movement between passes (a standard deviation of .00005 to .00006 with the prior). Row 4's last improvement at any β came at pass 24 and row 3's at pass 35, so their patience ended 11 passes apart. The 6 minutes are where the stop fell; a pass of row 4 takes a fifth longer. (The means over passes are an ad hoc computation over the two records' curves, not a recorded result.)
+    - On content alone row 3's kept model is ahead in every group, by 7% to 26% in NDCG@10. Over all cases that is .0002, less than the threshold, and the two rows' passes have the same mean: row 3's kept pass is the highest of a curve that moves more between passes.
+    - (a) Row 4, by the rule as it stood. Nothing in the protocol changes. The rung is then tuned further on the configuration with three times the parameters, picked by where its stop fell.
+    - (b) Row 3, with the rule for configurations that do not differ amended (8.11-a): the quicker of two level configurations, a third of the other's size. Whether one of round B's changes suits the wide towers better is then not tried.
+    - **(c) Both rows, each with round B's two changes, and the rule of 8.11-a amended before the results (recommended).**
+      - Four runs in place of two: about $13 to $22 more and no more time.
+      - The two architectures are compared under three settings, and each of round B's changes over two runs, as each of SASRec's settings was in round A.
+      - It can show a difference of the threshold or more. If the rows are level under every setting it says so again, and the amended rule picks.
+      - The rung then has eight configurations, against the decoder's six and SASRec's eight. The extra runs are on the classical side, whose under-tuning is the fault this comparison has most to avoid; the counts are reported with the results.
+    - When this point was first laid out, (a) was the recommended option, because the rule was fixed before the runs. That weighs little here: the choice is between configurations that are level on the selection metric, so it cannot raise the number the rung reports; it gives no rung an advantage in the comparison; and it reads nothing of the test period.

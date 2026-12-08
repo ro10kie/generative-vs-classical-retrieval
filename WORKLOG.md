@@ -25,13 +25,16 @@ Validation only, seed 0. Tables and what the rules give for round B: `docs/desig
 - **The guess that the window's term would help SASRec.** It rested on the content two-tower, whose training leaves the item frequency out. For SASRec's one-epoch models every positive weight lowers NDCG@10, and for round A's models the term does nothing.
 - **The first version of the term's scoring job**, as a review found: it scored a checkpoint whose run had not finished; it wrote a record whose run had no validation record here, without the check against that record; a later seed's weight was typed and not read from its seed 0; and a refused record stopped the other variants from being collected. Each is now refused or read from the record, with a test (`check_window_scores`). As first written the term also sat in SASRec's module, which changed the digest an unfinished SASRec run is resumed under; it is in the run functions now, and that module is as it was.
 - **The reading of the content pilot's stop.** The entry below says a patience of 10 over seven weights will rarely stop a run. It stopped three of round A's three content runs, after 34, 45 and 58 passes.
+- **The rule for configurations that do not differ**, which took the one that had trained in less time. The content two-tower's rows 3 and 4 are level with the prior over all cases and in every group. The rule took row 4, with three times the parameters, for 6 minutes: on two flat curves its last improvement came at pass 24 and row 3's at pass 35, while a pass of it takes 113 s against 93 s. A run's training time says where its patience ended, not what the configuration costs.
 
 **Technical decisions** (8.11-j, decided as recommended).
 - The decoder's listed items take the term before they are ranked and cut to 50; the search is unchanged.
 - Every kept model of a round is compared at its best weight, with its own list next to it.
 - The difference of the two log shares is kept, and 8.3-e's sentence on new items is reworded: that term gives an item without rows the value of any item whose rows all lie in the window.
+- Configurations that do not differ are told apart by the rung's other reported list, then by the time of a pass, then by the value itself (8.11-a, amended before round B's runs).
+- The content two-tower's round B runs at both of its level rows, 3 and 4, so that the two architectures are compared under three settings: eight configurations for that rung (8.11-k).
 
-**Next.** Round B by the rules of 8.11: SASRec at its best row with a learning rate of 0.0005, with 4 layers, with dropout 0.1 and with weight decay 1e-4; the decoder at its best row with a decoder of 8 layers, with four levels and with width 256; the content two-tower with temperature 0.1 and with a learning rate of 0.003, at the row that is carried on (8.11-k, open). An epoch of SASRec with 4 layers is timed first.
+**Next.** Round B by the rules of 8.11: SASRec at its best row with a learning rate of 0.0005, with 4 layers, with dropout 0.1 and with weight decay 1e-4; the decoder at its best row with a decoder of 8 layers, with four levels and with width 256; the content two-tower with temperature 0.1 and with a learning rate of 0.003, at both of its level rows (8.11-k). An epoch of SASRec with 4 layers is timed first.
 
 ## 2026-12-07 (milestone 2, checkpoint 3: the tuning protocol and its stage 0)
 
