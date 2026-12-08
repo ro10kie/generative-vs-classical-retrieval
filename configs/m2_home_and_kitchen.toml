@@ -104,6 +104,10 @@ b = [  # 8.11-d, round B, shape, at round A's best row (0.001, neither regularis
   {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15, levels = 4, collision_codes = 512},
   {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15, width = 256, ff = 2048},
 ]
+pilot_width = [  # after round B (8.11-l): width 256 was the best shape and the widest tried; 2,000
+                 # steps of width 512, for its time
+  {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15, width = 512, ff = 4096, max_steps = 2000, eval_every = 1000},
+]
 
 [rounds.content]
 pilot = [  # stage 0 (8.11-e): relevance alone in batches of 16,384, to its stop, scored with the

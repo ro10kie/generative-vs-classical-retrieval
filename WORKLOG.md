@@ -26,7 +26,12 @@ Validation only, seed 0. Tables, the order that picks each rung's configuration,
 - **Every run stopped at once, and it went unnoticed for four hours.** All ten containers were stopped at 15:37 UTC (an account limit, lifted since). The launchers on the laptop wait for a run's result: they neither failed nor ended, so nothing reported it. The seven unfinished runs went on from their checkpoints at 20:07 UTC, after their apps were stopped by hand and launched again: the waiting calls did not start by themselves. Runs left to finish are now watched by a check that compares the running containers with the waiting launchers every five minutes (a script outside the repository).
 - **Co-visitation's record does not repeat exactly.** Scored again for its error analysis, it differs from its first record in one case of 3,187,540 (Recall@50 by 3e-7). Popularity repeats exactly. The cause was not looked for.
 
-**Next.** Two points are open (8.11-l): whether SASRec's best row is frozen or its search extended, and whether the decoder gets one more run at width 512 before its final configuration is chosen. Then the final seeds of each rung, the decoder's at the length the cap allows.
+**Technical decisions** (8.11-l, decided as recommended).
+- SASRec's best row is frozen and runs its seeds: no setting of the two rounds lifts it, and what it lacks against co-visitation is the targets with few training rows.
+- The decoder gets one more search run at width 512, timed first: width is the one change of its shape that counts, and 256 was the widest tried. The rung then has seven configurations, against eight for each of the other two.
+- The final seeds of SASRec and of the content two-tower run beside that run; the decoder's final runs wait for it.
+
+**Next.** 2,000 steps of the decoder at width 512 for its time, then its run. Seeds 1 and 2 of SASRec's round B row 2 and of the content two-tower's round A row 3. Then the decoder's final configuration and its seeds at the length the cap allows.
 
 ## 2026-12-08 (milestone 2, checkpoint 3: round A and the window's term)
 
