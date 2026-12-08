@@ -88,6 +88,42 @@ def test_decoding_with_a_cache_gives_the_same_logits():
     assert torch.allclose(torch.cat(steps, 1), full, atol=1e-5)
 
 
+def test_a_decoder_of_its_own_depth_decodes_the_same_with_a_cache():
+    """8.11-d: `dec_layers` gives the decoder another depth than the encoder's."""
+    import dataclasses
+
+    deep = dataclasses.replace(SMALL, dec_layers=3)
+    assert SMALL.decoder_layers == 2 and deep.decoder_layers == 3
+    torch.manual_seed(0)
+    model = SemanticDecoder(deep).eval()
+    assert len(model.encoder) == 2 and len(model.decoder) == 3
+    codes = torch.randint(0, 3, (4, 3, 4))
+    n_items = torch.tensor([3, 1, 2, 3])
+    target = torch.randint(0, 3, (4, 4))
+    full = model(codes, n_items, target)
+    ids, lev, keep = model.encoder_input(codes, n_items)
+    memory, mask = model.encode(ids, lev, keep)
+    kv = model.memory_kv(memory)
+    assert len(kv) == 3
+    dec_ids = torch.cat([torch.full((4, 1), 3), (target + torch.tensor(deep.offsets))[:, :-1]], 1)
+    caches, steps = None, []
+    for p in range(4):
+        logits, caches = model.decode(dec_ids[:, p : p + 1], p, kv, mask, caches)
+        steps.append(logits)
+    assert torch.allclose(torch.cat(steps, 1), full, atol=1e-5)
+
+
+def test_leaving_the_decoders_depth_out_builds_the_same_model():
+    import dataclasses
+
+    torch.manual_seed(0)
+    plain = SemanticDecoder(SMALL)
+    torch.manual_seed(0)
+    named = SemanticDecoder(dataclasses.replace(SMALL, dec_layers=SMALL.layers))
+    a, b = plain.state_dict(), named.state_dict()
+    assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
+
+
 def test_padding_after_the_history_changes_nothing():
     model, codes, n_items, target = _model_and_inputs()
     other = codes.clone()

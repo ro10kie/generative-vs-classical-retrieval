@@ -10,7 +10,8 @@ the target (teacher forcing, cross-entropy over the vocabulary).
 Layers. Pre-LayerNorm: x + Dropout(Attention(LN(x))), then x + Dropout(FF(LN(x))), with a final
 LN after each stack; ReLU feed-forward; learned absolute positions, plus in both stacks a learned
 embedding of each token's code position. Attention has `heads` heads of `head_dim`, which need not
-multiply to the model width (SpecGR's reference size: width 64, 4 heads of 64).
+multiply to the model width (SpecGR's reference size: width 64, 4 heads of 64). The two stacks
+have `layers` layers each, unless `dec_layers` gives the decoder another number (8.11-d).
 
 Cache. For decoding, each decoder layer keeps the keys and values of the steps so far (self-
 attention) and of the encoder's output (cross-attention, computed once per case); a step then
@@ -39,10 +40,15 @@ class Shape:
     ff: int
     dropout: float
     max_items: int  # history items read
+    dec_layers: int | None = None  # the decoder's layers, when they are not `layers` (8.11-d)
 
     @property
     def length(self) -> int:
         return len(self.sizes)
+
+    @property
+    def decoder_layers(self) -> int:
+        return self.layers if self.dec_layers is None else self.dec_layers
 
     @property
     def vocab(self) -> int:
@@ -136,7 +142,7 @@ class SemanticDecoder(nn.Module):
         self.dec_pos = nn.Embedding(s.length, s.width)
         self.level = nn.Embedding(s.length + 1, s.width)  # code position; the last row: special
         self.encoder = nn.ModuleList(EncoderLayer(s) for _ in range(s.layers))
-        self.decoder = nn.ModuleList(DecoderLayer(s) for _ in range(s.layers))
+        self.decoder = nn.ModuleList(DecoderLayer(s) for _ in range(s.decoder_layers))
         self.enc_norm, self.dec_norm = nn.LayerNorm(s.width), nn.LayerNorm(s.width)
         self.head = nn.Linear(s.width, s.vocab)
         self.drop = nn.Dropout(s.dropout)

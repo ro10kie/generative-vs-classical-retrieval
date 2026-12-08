@@ -92,6 +92,32 @@ def test_the_model_does_not_depend_on_items_first_seen_later(setup):
         shape(dict(C, collision_codes=too_few), codes, 3, first_pass)
 
 
+def test_the_decoders_depth_is_read_from_the_configuration(setup):
+    args, tmp = setup
+    codes, first_pass = args[2], args[6]
+    assert shape(C, codes, 3, first_pass).dec_layers is None  # left out: the encoder's
+    deep = shape(dict(C, dec_layers=3), codes, 3, first_pass)
+    assert deep.layers == 1 and deep.decoder_layers == 3
+    out = train(dict(C, dec_layers=3), *args[1:], tmp / "deep.pt", log=lambda _: None)
+    model, _ = load_best(tmp / "deep.pt", "cpu")
+    assert len(model.encoder) == 1 and len(model.decoder) == 3
+    assert out["parameters"] > train(*args, tmp / "flat.pt", log=lambda _: None)["parameters"]
+
+
+def test_a_shape_saved_before_the_decoders_depth_existed_still_loads():
+    """A checkpoint holds its Shape; one written before the field existed has no value for it."""
+    import pickle
+
+    from gvcr.m2.genret import Shape
+
+    old = Shape((3, 3, 17), 16, 1, 2, 8, 32, 0.1, 3)
+    state = dict(old.__dict__)
+    del state["dec_layers"]
+    restored = pickle.loads(pickle.dumps(old))
+    object.__setattr__(restored, "__dict__", state)  # as unpickled from an older file
+    assert restored.decoder_layers == 1 and restored == old
+
+
 def test_semantic_ids_are_kept_and_read_back(tmp_path, monkeypatch):
     from gvcr.m2 import runs
     from gvcr.m2.data import M2Paths

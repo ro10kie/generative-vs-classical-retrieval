@@ -50,8 +50,10 @@ def shape(c: dict, codes: np.ndarray, max_items: int, first_pass: np.ndarray) ->
         raise ValueError(f"the validation catalogue needs {needed} collision codes, "
                          f"collision_codes is {collision}")  # fmt: skip
     sizes = (int(c["codebook"]),) * levels + (collision + 1,)  # + the reserved code
+    dec_layers = c.get("dec_layers")  # left out: as many as the encoder's
     return Shape(sizes, int(c["width"]), int(c["layers"]), int(c["heads"]), int(c["head_dim"]),
-                 int(c["ff"]), float(c["dropout"]), max_items)  # fmt: skip
+                 int(c["ff"]), float(c["dropout"]), max_items,
+                 None if dec_layers is None else int(dec_layers))  # fmt: skip
 
 
 def readable_codes(codes: np.ndarray, sizes: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
