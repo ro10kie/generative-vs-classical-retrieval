@@ -24,16 +24,17 @@ Validation only, seed 0. Tables, the order that picks each rung's configuration,
 
 **Failed.**
 - **Every run stopped at once, and it went unnoticed for four hours.** All ten containers were stopped at 15:37 UTC (an account limit, lifted since). The launchers on the laptop wait for a run's result: they neither failed nor ended, so nothing reported it. The seven unfinished runs went on from their checkpoints at 20:07 UTC, after their apps were stopped by hand and launched again: the waiting calls did not start by themselves. Runs left to finish are now watched by a check that compares the running containers with the waiting launchers every five minutes (a script outside the repository).
-- **The plan to run the decoder at width 512 before its final seeds.** It took for granted that a wider final model could train longer than its search run. Timed over 2,000 steps, 10,000 steps of width 512 with their evaluation take 830 to 1,060 s against 532 s for width 256: under the cap of 4 hours it trains 130,000 to 170,000 steps, where width 256 trains 260,000. The run was given up after its timing.
+- **The plan to run the decoder at width 512 before its final seeds.** It took for granted that a wider final model could train longer than its search run. Timed over 2,000 steps, 10,000 steps of width 512 with their evaluation take 830 to 1,060 s against 532 s for width 256: under the cap of 4 hours it trains 130,000 to 170,000 steps, where width 256 trains 260,000. The run was given up as a candidate after its timing.
 - **Co-visitation's record does not repeat exactly.** Scored again for its error analysis, it differs from its first record in one case of 3,187,540 (Recall@50 by 3e-7). Popularity repeats exactly. The cause was not looked for.
 
 **Technical decisions** (8.11-l).
 - SASRec's best row is frozen and runs its seeds: no setting of the two rounds lifts it, and what it lacks against co-visitation is the targets with few training rows.
 - The decoder's final configuration is round B's row with width 256, trained 260,000 steps, which is what the cap of 4 hours holds. Its limit is stated with its result: width was the one change of shape that counted, and 256 is the widest decoder trained.
 - A wider decoder is left as future work: width 512 at the steps of width 256 takes about 8 H100-hours a seed, twice the cap every rung is held to.
+- One run at width 512 for 150,000 steps is made beside the final seeds, as a third point of the width comparison (128, 256 and 512 at the same steps). It is no candidate: the final configuration stays width 256.
 - The final seeds of the three rungs run side by side.
 
-**Next.** The final seeds: 1 and 2 of SASRec's round B row 2 and of the content two-tower's round A row 3; 0, 1 and 2 of the decoder at width 256 and 260,000 steps. Then the beam width and the window's weight for the decoder's seed 0, the error analysis of each final configuration, and the freeze.
+**Next.** The final seeds: 1 and 2 of SASRec's round B row 2 and of the content two-tower's round A row 3; 0, 1 and 2 of the decoder at width 256 and 260,000 steps; and the decoder's run at width 512. Then the beam width and the window's weight for the decoder's seed 0, the error analysis of each final configuration, and the freeze.
 
 ## 2026-12-08 (milestone 2, checkpoint 3: round A and the window's term)
 
