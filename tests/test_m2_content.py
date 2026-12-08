@@ -243,6 +243,113 @@ def test_training_refuses_a_wrong_correction_before_its_first_pass(setup):
     assert not (tmp / "x.pt").exists()
 
 
+def test_the_querys_skip_starts_from_the_last_history_item(batch):
+    _, text, history, lengths, *_ = batch
+    torch.manual_seed(0)
+    plain = content.ContentTwoTower(6, C).double()
+    torch.manual_seed(0)
+    skip = content.ContentTwoTower(6, dict(C, query_skip=True)).double()
+    assert plain.state_dict().keys() == skip.state_dict().keys()
+    same = {
+        k for k in plain.state_dict() if torch.equal(plain.state_dict()[k], skip.state_dict()[k])
+    }
+    assert set(plain.state_dict()) - same == {"out.weight", "out.bias"}  # only these start at 0
+    vectors = skip.item_vectors(text[history])
+    last = vectors[torch.arange(len(lengths)), lengths - 1]
+    assert torch.allclose(skip.queries(vectors, lengths), last)  # the untrained query
+    assert not torch.allclose(plain.queries(vectors, lengths), last)
+    value = content.loss(skip, *batch[1:], objective(None, 9), torch.Generator().manual_seed(5))
+    value.backward()
+    assert skip.out.weight.grad.abs().sum() > 0  # the GRU's part still learns
+
+
+def test_a_prior_is_scored_at_every_beta_and_each_keeps_its_best_pass(setup):
+    cfg, ds, text, tmp = setup
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    quiet = {"log": lambda _: None}
+    counts = np.bincount(tr.item, minlength=tr.n_items).astype(np.float64)
+    prior = content.log_prior(counts)
+    assert np.isclose(np.exp(prior).sum(), 1.0) and prior.argmin() == counts.argmin()
+    c = dict(C, max_epochs=4, patience=9)
+    with_prior = dict(c, prior_betas=[0, 1, 1e6])
+    plain = content.train(c, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "p.pt", **quiet)
+    out = content.train(with_prior, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "q.pt",
+                        prior=prior, **quiet)  # fmt: skip
+    kept = out["prior"]["by_beta"]
+    assert set(kept) == {"0", "1", "1e+06"} and out["prior"]["betas"] == [0.0, 1.0, 1e6]
+    # Scoring does not touch the training: at beta 0 the run is the run without a prior.
+    assert kept["0"]["best_epoch"] == plain["best_epoch"]
+    assert kept["0"]["metrics"] == plain["metrics"]
+    a = content.load_best(c, tmp / "p.pt", "cpu").state_dict()
+    b = content.load_best(with_prior, tmp / "q.pt", "cpu", beta=0.0).state_dict()
+    assert all(torch.equal(a[k], b[k]) for k in a)
+    # The run's own result is its best beta's, the smaller one on a tie.
+    select, ks = cfg["eval"]["select"], [int(k) for k in cfg["eval"]["ks"]]
+    best = max(kept, key=lambda k: (kept[k]["metrics"]["all"][select], -float(k)))
+    assert content.beta_key(out["prior"]["best_beta"]) == best
+    assert out["metrics"] == kept[best]["metrics"] and out["best_epoch"] == kept[best]["best_epoch"]
+    assert content.kept_beta(tmp / "q.pt") == out["prior"]["best_beta"]
+    assert content.kept_beta(tmp / "p.pt") is None
+    assert [set(p["by_beta"]) for p in out["curve"]] == [set(kept)] * 4
+    # A huge beta ranks by the prior alone.
+    from gvcr.m2.harness import evaluate
+
+    by_prior = evaluate(lambda h, n: np.tile(prior, (len(h), 1)), ds, valid, ks, 4)
+    assert kept["1e+06"]["metrics"]["all"] == by_prior["all"]
+    with pytest.raises(KeyError, match="kept no pass at beta"):
+        content.load_best(with_prior, tmp / "q.pt", "cpu", beta=0.5)
+
+
+def test_a_prior_needs_its_betas_and_a_run_resumes_exactly_with_one(setup):
+    cfg, ds, text, tmp = setup
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    quiet = {"log": lambda _: None}
+    prior = content.log_prior(np.bincount(tr.item, minlength=tr.n_items).astype(np.float64))
+    args = (cfg["eval"], text, tr, ds, valid, 0, "cpu")
+    for wrong in ([1, 2], [0, 0], [0, -1], []):  # 0 is always there; distinct; not negative
+        with pytest.raises(ValueError, match="prior_betas must hold 0"):
+            content.train(dict(C, prior_betas=wrong), *args, tmp / "x.pt", prior=prior, **quiet)
+    with pytest.raises(ValueError, match="prior_beta must be one of"):
+        content.prior_betas(dict(C, prior_betas=[0, 1], prior_beta=0.5))
+    with pytest.raises(ValueError, match="prior_beta needs prior_betas"):
+        content.prior_betas(dict(C, prior_beta=0.5))
+    c = dict(C, max_epochs=3, patience=9, prior_betas=[0, 0.5])
+    for missing in ({"prior": None}, {}):  # the betas without the prior
+        with pytest.raises(ValueError, match="go together"):
+            content.train(c, *args, tmp / "x.pt", **missing, **quiet)
+    with pytest.raises(ValueError, match="go together"):  # the prior without the betas
+        content.train(C, *args, tmp / "x.pt", prior=prior, **quiet)
+    assert not (tmp / "x.pt").exists()
+    straight = content.train(c, *args, tmp / "a.pt", prior=prior, **quiet)
+    content.train(dict(c, max_epochs=1), *args, tmp / "b.pt", prior=prior, **quiet)
+    resumed = content.train(c, *args, tmp / "b.pt", prior=prior, **quiet)
+    assert resumed["resumed_after_epoch"] == 1 and resumed["prior"] == straight["prior"]
+    for beta in (0.0, 0.5):
+        a = content.load_best(c, tmp / "a.pt", "cpu", beta=beta).state_dict()
+        b = content.load_best(c, tmp / "b.pt", "cpu", beta=beta).state_dict()
+        assert all(torch.equal(a[k], b[k]) for k in a)
+    content.train(dict(c, max_epochs=1), *args, tmp / "d.pt", prior=prior, **quiet)
+    with pytest.raises(RuntimeError, match="another prior"):  # nor resume with another prior
+        content.train(c, *args, tmp / "d.pt", prior=prior + 1.0, **quiet)
+
+
+def test_the_scorers_offset_is_the_prior_at_a_beta(batch):
+    model, text, history, lengths, *_ = batch
+    prior = torch.log(
+        torch.rand(len(text), dtype=torch.float64, generator=torch.Generator().manual_seed(1))
+    )
+    offsets = content.prior_offsets({"temperature": 0.5}, prior, [0.0, 2.0])
+    assert torch.equal(offsets[0], torch.zeros_like(prior))
+    assert torch.allclose(offsets[1], 2.0 * 0.5 * prior)
+    h, n = history.numpy(), lengths.numpy()
+    plain = content.scorer(model, text, "cpu")(h, n)
+    shifted = content.scorer(model, text, "cpu", offsets[1])(h, n)
+    assert torch.allclose(shifted, plain + offsets[1][None, :])
+    # cosine over temperature plus beta times the prior gives the same order
+    by_definition = plain / 0.5 + 2.0 * prior[None, :]
+    assert torch.equal(shifted.argsort(dim=1), by_definition.argsort(dim=1))
+
+
 def test_training_resumes_exactly(setup):
     cfg, ds, text, tmp = setup
     tr, valid = training(ds, 3), cases(ds, "valid", 3)

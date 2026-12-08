@@ -34,6 +34,19 @@ is expected in the list; a chance per draw would not give that. P counts the exa
 which overstates the in-batch chance by a factor of at most P / (P - 1). "none": no correction.
 With `n_uniform = 0` the batch's distinct targets are the only candidates.
 
+A prior at scoring (`prior_betas`, 8.11-e; left out: none). An item's score is then its cosine
+over the temperature plus β times a prior the caller gives: the log of the item's add-one share
+of the popularity rung's window, by one formula for every item (8.3-e as amended). The prior
+plays no part in the loss. It pairs with training on relevance alone (`n_uniform = 0`,
+`logq = "none"`): that loss is the corrected in-batch softmax of "cosine over temperature plus
+log share", so β = 1 is close to the model the training fits, and β = 0 is the tower on content
+alone. Every pass is scored at each β of `prior_betas` from one scoring of the cases, and each β
+keeps its own best pass.
+
+The query's skip (`query_skip`, 8.11-e; left out: off). The query is then the GRU's output plus
+the tower vector of the last history item, and the GRU's output layer starts at zero, so that
+the untrained tower lists the neighbours of that item.
+
 Training follows gvcr.m2.sasrec: Adam, an evaluation on the validation cases after every pass,
 the pass with the best validation NDCG@10 kept, a stop after `patience` passes without a better
 one, a checkpoint after every pass that records which training code trained which passes and the
@@ -53,7 +66,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from gvcr.m2.harness import Cases, Dataset, Training, evaluate
+from gvcr.m2.harness import Cases, Dataset, Training, evaluate, evaluate_offsets
 from gvcr.provenance import code_digest, file_digest
 
 TRAINING_CODE = ("m2/content", "m2/harness")
@@ -71,21 +84,62 @@ class ContentTwoTower(nn.Module):
         )
         self.gru = nn.GRU(dim, hidden, batch_first=True)
         self.out = nn.Linear(hidden, dim)
+        self.query_skip = bool(c.get("query_skip", False))
+        if self.query_skip:  # the query starts as the last history item's vector
+            nn.init.zeros_(self.out.weight)
+            nn.init.zeros_(self.out.bias)
 
     def item_vectors(self, text: torch.Tensor) -> torch.Tensor:
         return F.normalize(self.item_mlp(text), dim=-1)
 
     def queries(self, history_vectors: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
-        """history_vectors [b, cap, dim] left-aligned; the GRU's output after the last item."""
+        """history_vectors [b, cap, dim] left-aligned; the GRU's output after the last item,
+        with `query_skip` plus that item's vector."""
         h, _ = self.gru(history_vectors)
-        last = h[torch.arange(len(h), device=h.device), lengths - 1]
-        return F.normalize(self.out(last), dim=-1)
+        rows = torch.arange(len(h), device=h.device)
+        out = self.out(h[rows, lengths - 1])
+        if self.query_skip:
+            out = out + history_vectors[rows, lengths - 1]
+        return F.normalize(out, dim=-1)
 
 
 def log_shares(counts: np.ndarray) -> np.ndarray:
     """Log of each item's add-one share of the training rows, the shares summing to one over
     the items with a training row (counts > 0); other items get the same formula, unused."""
     return np.log((counts + 1.0) / (counts[counts > 0] + 1.0).sum())
+
+
+def log_prior(window_counts: np.ndarray) -> np.ndarray:
+    """The prior of 8.11-e: the log of each item's add-one share of the popularity rung's
+    window. One formula for every item; an item without a row in the window gets its lowest
+    value."""
+    return np.log((window_counts + 1.0) / (window_counts + 1.0).sum())
+
+
+def beta_key(beta: float) -> str:
+    return f"{float(beta):g}"
+
+
+def prior_betas(c: dict) -> list[float] | None:
+    """The βs a configuration scores with, checked; None without a prior. 0, the tower on
+    content alone, is always among them."""
+    if c.get("prior_betas") is None:
+        if c.get("prior_beta") is not None:
+            raise ValueError("prior_beta needs prior_betas")
+        return None
+    betas = [float(b) for b in c["prior_betas"]]
+    if 0.0 not in betas or min(betas) < 0 or len(set(betas)) != len(betas):
+        raise ValueError("prior_betas must hold 0 and distinct values that are not negative")
+    if c.get("prior_beta") is not None and float(c["prior_beta"]) not in betas:
+        raise ValueError("prior_beta must be one of prior_betas")
+    return betas
+
+
+def prior_offsets(c: dict, prior: torch.Tensor, betas: list[float]) -> torch.Tensor:
+    """[len(betas), n_items]: what each β adds to an item's cosine. Ranking by cosine over
+    temperature plus β times the prior is ranking by cosine plus β · temperature · prior."""
+    scale = torch.tensor(betas, dtype=prior.dtype, device=prior.device) * float(c["temperature"])
+    return scale[:, None] * prior[None, :]
 
 
 def text_digest(text: np.ndarray) -> str:
@@ -189,8 +243,11 @@ def loss(
     return F.cross_entropy(torch.cat(parts, dim=1), target)
 
 
-def scorer(model: ContentTwoTower, text: torch.Tensor, device: str) -> Callable:
-    """Cosine of each case's query with every item of the item table, for the harness."""
+def scorer(
+    model: ContentTwoTower, text: torch.Tensor, device: str, offset: torch.Tensor | None = None
+) -> Callable:
+    """Cosine of each case's query with every item of the item table, for the harness; plus
+    `offset` [n_items], one row of `prior_offsets`, when the score has a prior."""
 
     @torch.no_grad()
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
@@ -198,7 +255,8 @@ def scorer(model: ContentTwoTower, text: torch.Tensor, device: str) -> Callable:
         items = model.item_vectors(text)
         h = torch.from_numpy(np.where(history >= 0, history, 0)).to(device)
         n = torch.from_numpy(hist_len.astype(np.int64)).to(device)
-        return model.queries(items[h], n) @ items.T
+        cosine = model.queries(items[h], n) @ items.T
+        return cosine if offset is None else cosine + offset[None, :]
 
     return score
 
@@ -215,9 +273,15 @@ def train(
     checkpoint: Path,
     after_checkpoint: Callable[[], None] | None = None,
     log: Callable[[str], None] = print,
+    prior: np.ndarray | None = None,
 ) -> dict:
-    """Train one seed on the training examples and select on the validation cases."""
+    """Train one seed on the training examples and select on the validation cases. `prior`
+    [n_items] (`log_prior`) goes with c["prior_betas"]: every pass is then scored at each β, and
+    each β keeps its own best pass."""
     ks, chunk, select = [int(k) for k in ev["ks"]], int(ev["case_chunk"]), ev["select"]
+    betas = prior_betas(c)
+    if (betas is None) != (prior is None):
+        raise ValueError("a prior and prior_betas go together")
     torch.set_float32_matmul_precision(str(c.get("matmul_precision", "highest")))
     text = torch.from_numpy(text_np.astype(np.float32)).to(device)
     ex = tr.examples
@@ -232,6 +296,9 @@ def train(
     trained_items = torch.from_numpy(np.flatnonzero(counts > 0)).to(device)
     log_p = torch.from_numpy(log_shares(counts)).float().to(device)  # add-one, as M1's rates
     vectors = text_digest(text_np)
+    offsets = None
+    if betas is not None:
+        offsets = prior_offsets(c, torch.from_numpy(prior.astype(np.float32)).to(device), betas)
 
     torch.manual_seed(seed)
     model = ContentTwoTower(text.shape[1], c).to(device)
@@ -246,6 +313,8 @@ def train(
             raise RuntimeError(f"{checkpoint} was trained by other training code")
         if saved.get("text_digest") != vectors:
             raise RuntimeError(f"{checkpoint} was trained on other text vectors")
+        if betas is not None and saved.get("prior_digest") != text_digest(prior):
+            raise RuntimeError(f"{checkpoint} was selected with another prior")
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         torch.set_rng_state(saved["rng_cpu"])
@@ -274,18 +343,45 @@ def train(
             opt.step()
             total += value.detach() * len(idx)
         state["epoch"] += 1
-        metrics = evaluate(scorer(model, text, device), ds, valid, ks, chunk, device)
-        score = metrics["all"][select]
-        state["curve"].append({"epoch": state["epoch"], "loss": float(total) / n, select: score})
-        if score > state["best"]:
-            state.update(best=score, best_epoch=state["epoch"], bad=0, best_metrics=metrics)
-            state["best_state"] = {
-                k: v.detach().cpu().clone() for k, v in model.state_dict().items()
-            }
+        point = {"epoch": state["epoch"], "loss": float(total) / n}
+        if betas is None:
+            metrics = evaluate(scorer(model, text, device), ds, valid, ks, chunk, device)
+            score = metrics["all"][select]
+            improved = score > state["best"]
+            if improved:
+                state.update(best=score, best_epoch=state["epoch"], best_metrics=metrics)
+                state["best_state"] = {
+                    k: v.detach().cpu().clone() for k, v in model.state_dict().items()
+                }
         else:
-            state["bad"] += 1
+            # One scoring of the cases, ranked once per β; each β keeps its own best pass.
+            results = evaluate_offsets(
+                scorer(model, text, device), ds, valid, ks, chunk, offsets, device
+            )
+            scores = [m["all"][select] for m in results]
+            kept, snapshot = state.setdefault("by_beta", {}), None
+            for beta, metrics, value in zip(betas, results, scores, strict=True):
+                entry = kept.setdefault(beta_key(beta), {"best": -1.0})
+                if value > entry["best"]:
+                    if snapshot is None:
+                        snapshot = {
+                            k: v.detach().cpu().clone() for k, v in model.state_dict().items()
+                        }
+                    entry.update(best=value, best_epoch=state["epoch"], best_metrics=metrics,
+                                 best_state=snapshot)  # fmt: skip
+            improved = snapshot is not None
+            top = max(betas, key=lambda b: (kept[beta_key(b)]["best"], -b))  # ties: the smaller β
+            entry = kept[beta_key(top)]
+            state.update(best=entry["best"], best_epoch=entry["best_epoch"], best_beta=top,
+                         best_metrics=entry["best_metrics"], best_state=entry["best_state"])  # fmt: skip
+            score = max(scores)
+            point["beta"] = betas[scores.index(score)]
+            point["by_beta"] = {beta_key(b): v for b, v in zip(betas, scores, strict=True)}
+        state["bad"] = 0 if improved else state["bad"] + 1
+        state["curve"].append({**point, select: score})
         state["segments"][-1]["to_epoch"] = state["epoch"]
-        log(f"seed {seed} epoch {state['epoch']}: loss {float(total) / n:.4f} {select} {score:.4f}")
+        log(f"seed {seed} epoch {state['epoch']}: loss {float(total) / n:.4f} {select} {score:.4f}"
+            + (f" at beta {point['beta']:g}" if betas is not None else ""))  # fmt: skip
         tmp = checkpoint.with_name(checkpoint.name + ".tmp")
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
         torch.save(
@@ -297,18 +393,30 @@ def train(
                 "rng_cuda": torch.cuda.get_rng_state() if device == "cuda" else None,
                 "text_dim": text.shape[1],
                 "text_digest": vectors,
+                "prior_digest": None if prior is None else text_digest(prior),
             },
             tmp,
         )
         tmp.replace(checkpoint)
         if after_checkpoint:
             after_checkpoint()
+    with_prior = {}
+    if betas is not None:
+        with_prior["prior"] = {
+            "betas": betas,
+            "best_beta": state["best_beta"],
+            "by_beta": {
+                key: {"best_epoch": entry["best_epoch"], "metrics": entry["best_metrics"]}
+                for key, entry in state["by_beta"].items()
+            },
+        }
     return {
         "text_digest": vectors,
         "best_epoch": state["best_epoch"],
         "epochs": state["epoch"],
         "stopped": "patience" if state["bad"] >= int(c["patience"]) else "max_epochs",
         "metrics": state["best_metrics"],
+        **with_prior,
         "curve": state["curve"],
         "seconds_this_run": round(time.time() - t0, 1),
         "resumed_after_epoch": resumed_after,
@@ -319,13 +427,30 @@ def train(
 
 
 def load_best(
-    c: dict, checkpoint: Path, device: str, text: np.ndarray | None = None
+    c: dict,
+    checkpoint: Path,
+    device: str,
+    text: np.ndarray | None = None,
+    beta: float | None = None,
 ) -> ContentTwoTower:
     """The best pass's model; with `text`, the vectors it will score with, which must be the ones
-    it was trained on (checkpoints written before the digest was kept are not checked)."""
+    it was trained on (checkpoints written before the digest was kept are not checked). With
+    `beta`, the best pass at that β of a run that scored with a prior; without, the best pass
+    at its best β."""
     saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
     if text is not None and saved.get("text_digest") not in (None, text_digest(text)):
         raise RuntimeError(f"{checkpoint} was trained on other text vectors")
+    state = saved["state"]
+    if beta is not None:
+        if beta_key(beta) not in state.get("by_beta", {}):
+            raise KeyError(f"{checkpoint} kept no pass at beta {beta:g}")
+        state = state["by_beta"][beta_key(beta)]
     model = ContentTwoTower(int(saved["text_dim"]), c).to(device)
-    model.load_state_dict(saved["state"]["best_state"])
+    model.load_state_dict(state["best_state"])
     return model.eval()
+
+
+def kept_beta(checkpoint: Path) -> float | None:
+    """The β at which a run that scored with a prior did best on its selection cases; None for a
+    run without a prior."""
+    return torch.load(checkpoint, map_location="cpu", weights_only=False)["state"].get("best_beta")
