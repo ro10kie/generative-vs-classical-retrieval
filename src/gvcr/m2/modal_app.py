@@ -151,6 +151,27 @@ def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
     return fn[family(section)](cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda")
 
 
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def prior_valid(
+    config: str, overrides: dict, section: str, seed: int, betas: list[float], untrained: bool
+) -> dict:
+    """One list scored on all validation cases with the prior at every β (8.11-e, stage 0;
+    gvcr.m2.runs.prior_sweep). Returns the record; the caller writes it."""
+    import os
+
+    import torch
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import prior_sweep
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
+    return prior_sweep(cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", betas,
+                       untrained)  # fmt: skip
+
+
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
 def test_scores(config: str, overrides: dict, plan: dict, digests: dict, launch_id: str) -> dict:
     """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a

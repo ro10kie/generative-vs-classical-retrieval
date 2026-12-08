@@ -298,6 +298,30 @@ def slices_remote(
     return write_result(Path(cfg["paths"]["results_dir"]) / "slices" / name, record)
 
 
+def prior_remote(
+    config: str,
+    section: str,
+    seed: int,
+    betas: list[float],
+    untrained: bool = False,
+    variant: dict | None = None,
+) -> Path:
+    """A trained seed's list, or with `untrained` the text-neighbour list, scored on all
+    validation cases with the prior at every β on a Modal GPU (gvcr.m2.modal_app.prior_valid);
+    the record is written here, to <results_dir>/prior/."""
+    from gvcr.m2.modal_app import app, prior_valid
+    from gvcr.m2.runs import write_prior_sweep
+
+    changed = {section: variant} if variant else {}
+    cfg = load_config(config, overrides=changed or None)
+    state = clean_state()
+    with app.run(detach=True):
+        record = prior_valid.remote(
+            config, {"_git": state, **changed}, section, seed, betas, untrained
+        )
+    return write_prior_sweep(cfg, record)
+
+
 def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[dict]:
     """Write and log each rung of a launch's plan from its kept scores, skipping a rung this launch
     already recorded (a recording stopped part way); then log the launch done."""

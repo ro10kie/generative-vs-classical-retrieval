@@ -6,6 +6,8 @@ and error analysis.
     uv run python scripts/m2_content.py slices --seed 0 --checkpoints DIR [--set KEY=VALUE]
                                                [--smoke]
     uv run python scripts/m2_content.py slices --seed 0 --modal [--set KEY=VALUE]
+    uv run python scripts/m2_content.py prior [--modal | --checkpoints DIR] [--untrained]
+                                              [--seed 0] [--set KEY=VALUE]
     uv run python scripts/m2_content.py test --checkpoints DIR --allow-heldout   # last step, once
                                              --expect final=HASH
 
@@ -19,6 +21,9 @@ slices: the error analysis of a trained seed on validation (8.3-e), on the local
 checkpoint (copy it from the volume with
 `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`); with --modal, on a Modal GPU
 from the checkpoint on the volume.
+prior: nothing is trained; a trained seed's list, or with --untrained the text-neighbour list, is
+scored on all validation cases with the popularity rung's prior at each β of 8.11-e, written to
+<results_dir>/prior/.
 test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU;
 --expect names its validation hash, and anything else is refused before any evaluation.
 --round NAME runs the variants of [rounds.content] NAME of the configuration on top of the
@@ -33,11 +38,17 @@ import json
 from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
-from gvcr.m2.launch import run_valid, slices_remote
-from gvcr.m2.runs import content_slices, run_content_test
+from gvcr.m2.launch import prior_remote, run_valid, slices_remote
+from gvcr.m2.runs import (
+    PRIOR_BETAS,
+    content_slices,
+    prior_sweep,
+    run_content_test,
+    write_prior_sweep,
+)
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid", "slices", "test"])
+parser.add_argument("mode", choices=["valid", "slices", "prior", "test"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of [content]")
 parser.add_argument("--stage", default=None, help="a stage of [content_tuning]")
@@ -50,7 +61,8 @@ parser.add_argument("--allow-heldout", action="store_true", help="test: read the
 parser.add_argument("--expect", action="append", default=[], help="test: final=HASH")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
-parser.add_argument("--modal", action="store_true", help="slices: on a Modal GPU, volume data")
+parser.add_argument("--modal", action="store_true", help="slices, prior: on a Modal GPU")
+parser.add_argument("--untrained", action="store_true", help="prior: the text-neighbour list")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
@@ -63,6 +75,17 @@ if args.mode == "test":
         cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
     )
     print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode == "prior" and args.modal:
+    betas = list(PRIOR_BETAS)
+    print(prior_remote(args.config, "content", args.seed, betas, args.untrained, variant=fixed))
+elif args.mode == "prior":
+    cfg = load_config(
+        args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None
+    )
+    record = prior_sweep(
+        cfg, "content", args.seed, args.checkpoints, "cpu", list(PRIOR_BETAS), args.untrained
+    )
+    print(write_prior_sweep(cfg, record))
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
     print(slices_remote(args.config, "content", args.seed, variant=fixed))
 elif args.mode == "slices":

@@ -23,6 +23,7 @@ from gvcr.m2.baselines import (
     popularity,
     popularity_scorer,
     text_neighbours_scorer,
+    window_counts,
 )
 from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.data import M2Paths
@@ -37,6 +38,7 @@ from gvcr.m2.harness import (
     development_tenth,
     error_slices,
     evaluate,
+    evaluate_offsets,
     load_dataset,
     load_tenth_users,
     training,
@@ -53,8 +55,9 @@ TEXT_NEIGHBOURS = "text_neighbours"  # the untrained reference of 8.10: validati
 # The modules whose source a validation record's code digest covers.
 RECORD_CODE = ("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs", "m2/tokenizer", "m2/genret",
                "m2/beam", "m2/genret_train", "m2/text", "m2/content")  # fmt: skip
-# Which seeds run, where, and how many cases are decoded at once are not the configuration.
-NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk"}
+# Which seeds run, where, and how many cases are decoded at once are not the configuration; nor
+# is the β at which a content tower's later seeds are reported, which its seed 0 fixes (8.11-e).
+NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk", "prior_beta"}
 
 
 def _eval_key(cfg: dict) -> dict:
@@ -86,6 +89,8 @@ def rung_config(cfg: dict, rung: str) -> tuple[str, dict]:
             "encoder": ENCODER,
             "content": {k: v for k, v in cfg[rung].items() if k not in NOT_PART_OF_A_MODEL},
         }
+        if cfg[rung].get("prior_betas") is not None:  # its prior is the popularity rung's window
+            own["popularity"] = {"days": cfg["popularity"]["days"]}
     elif rung == TEXT_NEIGHBOURS:  # a reference with nothing fitted, not a rung (8.10)
         own = {"encoder": ENCODER}
     else:
@@ -358,11 +363,35 @@ def train_genret_valid(
     }
 
 
+def content_prior(cfg: dict, section: str, tr) -> np.ndarray | None:
+    """The prior a content tower's score adds (8.11-e): the log add-one share of the popularity
+    rung's window, for every item of the table. None when the section names no `prior_betas`."""
+    if cfg[section].get("prior_betas") is None:
+        return None
+    days, start = int(cfg["popularity"]["days"]), int(cfg["split"]["valid_start_ms"])
+    return content.log_prior(window_counts(tr, days, start))
+
+
+def _content_scored(cfg: dict, section: str, path: Path, vectors, prior, ds, cs, device: str,
+                    beta: float, return_ranks: bool = False) -> dict:  # fmt: skip
+    """The cases' metrics for a tower that scored with a prior: its best pass at `beta`, scored
+    at that β."""
+    c, ev = cfg[section], cfg["eval"]
+    text = torch.from_numpy(vectors.astype(np.float32)).to(device)
+    prior_t = torch.from_numpy(prior.astype(np.float32)).to(device)
+    model = content.load_best(c, path, device, vectors, beta=beta)
+    fn = content.scorer(model, text, device, content.prior_offsets(c, prior_t, [beta])[0])
+    return evaluate(fn, ds, cs, [int(k) for k in ev["ks"]], int(ev["case_chunk"]), device,
+                    return_ranks=return_ranks)  # fmt: skip
+
+
 def train_content_valid(
     cfg: dict, section: str, seed: int, device: str, checkpoint_dir: Path, after_checkpoint=None
 ) -> dict:
     """Train one seed of the content two-tower (8.8-f) and select it on validation; the caller
-    writes the record."""
+    writes the record. With a prior (8.11-e) the record's metrics are at the run's best β, or
+    at `prior_beta` when the section fixes it from seed 0, and "content_alone" holds the best
+    pass at β = 0, both on all validation cases."""
     ev = cfg["eval"]
     cap = int(ev["history_cap"])
     ds = load_dataset(cfg)
@@ -370,19 +399,38 @@ def train_content_valid(
     valid = cases(ds, "valid", cap)
     select = selection_cases(cfg, valid)
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)
+    tr = training(ds, cap)
+    prior = content_prior(cfg, section, tr)
     out = content.train(
         cfg[section],
         ev,
         vectors,
-        training(ds, cap),
+        tr,
         ds,
         select,
         seed,
         device,
         path,
         after_checkpoint,
+        prior=prior,
     )
-    if select is not valid:
+    if prior is not None:
+        kept = out["prior"]
+        beta = float(cfg[section].get("prior_beta", kept["best_beta"]))
+        entry = kept["by_beta"][content.beta_key(beta)]
+        out = {**out, "best_epoch": entry["best_epoch"], "metrics": entry["metrics"]}
+        out["prior"] = {**kept, "beta": beta, "days": int(cfg["popularity"]["days"])}
+        alone = kept["by_beta"][content.beta_key(0.0)]
+        out["content_alone"] = {"best_epoch": alone["best_epoch"], "metrics": alone["metrics"]}
+        if select is not valid:
+            args = (cfg, section, path, vectors, prior, ds, valid, device)
+            out = _scored_on_all(out, len(select), _content_scored(*args, beta))
+            out["content_alone"] = {
+                "best_epoch": alone["best_epoch"],
+                "metrics": _content_scored(*args, 0.0),
+                "selection": {"on": "tenth", "cases": len(select), "metrics": alone["metrics"]},
+            }
+    elif select is not valid:
         model = content.load_best(cfg[section], path, device, vectors)
         text = torch.from_numpy(vectors.astype(np.float32)).to(device)
         out = _scored_on_all(out, len(select), evaluate(
@@ -507,11 +555,26 @@ def content_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, dev
     name = checkpoint_name(cfg, section, seed)
     path = Path(checkpoint_dir) / name
     vectors = load_embeddings(cfg)
-    model = content.load_best(cfg[section], path, device, vectors)
-    text = torch.from_numpy(vectors.astype(np.float32)).to(device)
-    out = evaluate(
-        content.scorer(model, text, device), ds, cs, ks, chunk, device, return_ranks=True
-    )
+    alone = {}
+    if cfg[section].get("prior_betas") is None:
+        model = content.load_best(cfg[section], path, device, vectors)
+        text = torch.from_numpy(vectors.astype(np.float32)).to(device)
+        out = evaluate(
+            content.scorer(model, text, device), ds, cs, ks, chunk, device, return_ranks=True
+        )
+    else:  # at the β the run kept (or `prior_beta`), and on content alone (8.11-e)
+        prior = content_prior(cfg, section, training(ds, cap))
+        beta = float(cfg[section].get("prior_beta", content.kept_beta(path)))
+        args = (cfg, section, path, vectors, prior, ds, cs, device)
+        out = _content_scored(*args, beta, return_ranks=True)
+        zero = _content_scored(*args, 0.0, return_ranks=True)
+        alone = {
+            "prior": {"beta": beta, "days": int(cfg["popularity"]["days"])},
+            "content_alone": {
+                "metrics": {k: v for k, v in zero.items() if k != "ranks"},
+                "slices": error_slices(zero["ranks"], ds, cs, ks),
+            },
+        }
     key, config = rung_config(cfg, section)
     record = {
         "experiment": "m2_valid_slices",
@@ -523,6 +586,7 @@ def content_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, dev
         "checkpoint_sha256_16": file_digest(path),
         "metrics": {k: v for k, v in out.items() if k != "ranks"},
         "slices": error_slices(out["ranks"], ds, cs, ks),
+        **alone,
         "hardware": hardware(device),
         **provenance(cfg, seed=seed),
     }
@@ -844,6 +908,79 @@ def run_genret_test(
     return results
 
 
+PRIOR_BETAS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0)  # the βs of 8.11-e
+
+
+def prior_sweep(
+    cfg: dict,
+    section: str,
+    seed: int,
+    checkpoint_dir: Path | None,
+    device: str,
+    betas: list[float],
+    untrained: bool = False,
+) -> dict:
+    """Stage 0 of 8.11-e, with nothing trained: one list scored on all validation cases with
+    the popularity rung's prior at every β. The list is a trained tower's kept model, from its
+    checkpoint, or with `untrained` the text-neighbour list, its cosines taken over the
+    section's temperature like a tower's. Returns the record: for each β the metrics and the
+    breakdown by the target's training rows."""
+    ev, c = cfg["eval"], cfg[section]
+    cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
+    ds = load_dataset(cfg)
+    cs = cases(ds, "valid", cap)
+    days = int(cfg["popularity"]["days"])
+    counts = window_counts(training(ds, cap), days, int(cfg["split"]["valid_start_ms"]))
+    prior = torch.from_numpy(content.log_prior(counts).astype(np.float32)).to(device)
+    vectors = load_embeddings(cfg)
+    used: dict = {}
+    if untrained:
+        rung, fn = TEXT_NEIGHBOURS, text_neighbours_scorer(vectors, device)
+        key, config = rung_config(cfg, TEXT_NEIGHBOURS)
+    else:
+        rung, name = "content", checkpoint_name(cfg, section, seed)
+        path = Path(checkpoint_dir) / name
+        text = torch.from_numpy(vectors.astype(np.float32)).to(device)
+        fn = content.scorer(content.load_best(c, path, device, vectors), text, device)
+        key, config = rung_config(cfg, section)
+        used = {"checkpoint": name, "checkpoint_sha256_16": file_digest(path)}
+    offsets = content.prior_offsets(c, prior, betas)
+    results = evaluate_offsets(fn, ds, cs, ks, chunk, offsets, device, return_ranks=True)
+    by_beta = {}
+    for beta, out in zip(betas, results, strict=True):
+        rows = error_slices(out["ranks"], ds, cs, ks)["target_training_rows"]
+        by_beta[content.beta_key(beta)] = {
+            "metrics": {k: v for k, v in out.items() if k != "ranks"},
+            "target_training_rows": rows,
+        }
+    return {
+        "experiment": "m2_prior_sweep",
+        "rung": rung,
+        "period": "valid",
+        "category": cfg["data"]["category"],
+        "config_hash": key,
+        "config": config,
+        **used,
+        "prior": {"days": days, "temperature": float(c["temperature"]), "betas": list(betas)},
+        "by_beta": by_beta,
+        "hardware": hardware(device),
+        **provenance(cfg, seed=None if untrained else seed),
+    }
+
+
+def write_prior_sweep(cfg: dict, record: dict) -> Path:
+    name = f"{record['rung']}-{record['config_hash']}"
+    name += f"-seed{record['seed']}" if record.get("seed") is not None else ""
+    return write_result(Path(cfg["paths"]["results_dir"]) / "prior" / f"{name}.json", record)
+
+
+def _no_prior_on_the_test_period(cfg: dict) -> None:
+    """The test paths score a content tower without its prior. Until they score it (8.11-g), a
+    configuration with one is refused, before anything of the test period is read."""
+    if cfg["content"].get("prior_betas") is not None:
+        raise NotImplementedError("the test step does not score a content tower's prior yet")
+
+
 def run_content_test(
     cfg: dict,
     checkpoint_dir: Path,
@@ -857,6 +994,7 @@ def run_content_test(
     for run_genret_test."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
+    _no_prior_on_the_test_period(cfg)
     valid_key, config = rung_config(cfg, "content")
     _require_expected(content_test_plan(cfg), expect)
     check_allowed(cfg, "two_tower", "final", config_hash("two_tower", config))
@@ -950,6 +1088,7 @@ def score_final_tests(
         if section in UNTRAINED:
             fns["-"] = _scorer(cfg, section, tr, device)
         if section == "content":
+            _no_prior_on_the_test_period(cfg)
             vectors = load_embeddings(cfg)
             text = torch.from_numpy(vectors.astype(np.float32)).to(device)
         for seed in [] if section in UNTRAINED else [int(s) for s in c["seeds"]]:

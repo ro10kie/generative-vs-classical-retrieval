@@ -28,11 +28,14 @@ OPTIONAL_KEYS = {
     ("content", "logq"),  # absent: the correction per sampler (gvcr.m2.content)
     ("sasrec", "matmul_precision"),  # absent: float32 products (gvcr.m2.sasrec)
     ("genret", "dec_layers"),  # absent: as many decoder layers as encoder layers (gvcr.m2.genret)
+    ("content", "prior_betas"),  # absent: no prior in the score (gvcr.m2.content, 8.11-e)
+    ("content", "prior_beta"),  # absent: a run reports at its own best β
+    ("content", "query_skip"),  # a switch: the query plus the last history item's vector
 }
 # Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
 # capitalised True or False would arrive as a string). False is removed once the configuration is
 # merged, so a switched-off configuration has one hash whether the switch is written or not.
-SWITCHES = {("two_tower", "reject_session_targets")}
+SWITCHES = {("two_tower", "reject_session_targets"), ("content", "query_skip")}
 FREE_SECTIONS = {"_git", "paths"}
 
 

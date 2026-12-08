@@ -85,6 +85,50 @@ def test_slices_of_a_trained_content_tower_agree_with_its_training_run(cfg, tmp_
     assert (tmp_path / "results" / "slices" / f"content-{rec['config_hash']}-seed0.json").exists()
 
 
+def test_a_content_tower_with_a_prior_reports_its_beta_and_content_alone(cfg, tmp_path):
+    from gvcr.m2.runs import prior_sweep, run_content_test, rung_config, write_prior_sweep
+
+    plain_key = rung_config(cfg, "content")[0]
+    cfg = {**cfg, "popularity": {"days": 0}}  # the window the prior counts in: all training rows
+    section = dict(CONTENT, n_uniform=0, logq="none", prior_betas=[0, 0.5, 1])
+    with_prior = {**cfg, "content": section}
+    key, config = rung_config(with_prior, "content")
+    assert key != plain_key and config["popularity"] == {"days": 0}
+    assert rung_config({**with_prior, "popularity": {"days": 30}}, "content")[0] != key
+    # The beta a later seed reports at is no part of the configuration.
+    fixed = {**cfg, "content": dict(section, prior_beta=1)}
+    assert rung_config(fixed, "content")[0] == key
+    ck = tmp_path / "ck"
+    out = train_content_valid(with_prior, "content", 0, "cpu", ck)
+    kept = out["prior"]
+    assert kept["beta"] == kept["best_beta"] and kept["days"] == cfg["popularity"]["days"]
+    assert out["metrics"] == kept["by_beta"][f"{kept['beta']:g}"]["metrics"]
+    assert out["content_alone"]["metrics"] == kept["by_beta"]["0"]["metrics"]
+    at_one = train_content_valid(fixed, "content", 0, "cpu", ck)  # from the finished checkpoint
+    assert at_one["prior"]["beta"] == 1.0 and at_one["metrics"] == kept["by_beta"]["1"]["metrics"]
+    rec = content_slices(with_prior, "content", 0, ck, "cpu")
+    assert rec["prior"]["beta"] == kept["beta"]
+    for k in ("ndcg@1", "recall@3"):
+        assert rec["metrics"]["all"][k] == pytest.approx(out["metrics"]["all"][k])
+        alone = rec["content_alone"]["metrics"]["all"][k]
+        assert alone == pytest.approx(out["content_alone"]["metrics"]["all"][k])
+    assert set(rec["content_alone"]["slices"]) == set(rec["slices"])
+    # Nothing trained: the kept model, and the untrained list, with the prior at every beta.
+    sweep = prior_sweep(with_prior, "content", 0, ck, "cpu", [0.0, 1.0])
+    assert set(sweep["by_beta"]) == {"0", "1"} and sweep["rung"] == "content"
+    rows = sweep["by_beta"]["0"]["target_training_rows"]
+    assert (
+        sum(g["cases"] for g in rows.values()) == sweep["by_beta"]["0"]["metrics"]["all"]["cases"]
+    )
+    assert write_prior_sweep(with_prior, sweep).name == f"content-{key}-seed0.json"
+    untrained = prior_sweep(with_prior, "content", 0, None, "cpu", [0.0, 1.0], untrained=True)
+    assert untrained["rung"] == "text_neighbours" and "checkpoint" not in untrained
+    assert write_prior_sweep(with_prior, untrained).name.startswith("text_neighbours-")
+    # The test step does not score a prior yet: it refuses before reading anything.
+    with pytest.raises(NotImplementedError, match="prior"):
+        run_content_test(with_prior, ck, allow_heldout=True, expect={"final": key})
+
+
 def test_a_launched_run_records_the_code_digest_it_was_launched_with(cfg, tmp_path):
     out = train_content_valid(cfg, "content", 0, "cpu", tmp_path / "ck")
     launched = write_sasrec_valid({**cfg, "_code_digest": "launched"}, "content", 0, out)
@@ -337,6 +381,17 @@ def test_a_run_selecting_on_the_tenth_reports_all_validation_cases(
     # without the setting, a run selects and reports on all cases, as before
     plain = train(cfg, section, 0, "cpu", tmp_path / "plain")
     assert "selection" not in plain and plain["metrics"]["all"]["cases"] == len(valid)
+    if family == "content":  # with a prior, both of its lists are scored on all cases too
+        section = dict(CONTENT, n_uniform=0, logq="none", prior_betas=[0, 1])
+        both = {**on_tenth, "popularity": {"days": 0}, "content": section}
+        out = train_content_valid(both, "content", 0, "cpu", tmp_path / "prior")
+        alone = out["content_alone"]
+        assert out["metrics"]["all"]["cases"] == alone["metrics"]["all"]["cases"] == len(valid)
+        for part in (out, alone):
+            assert part["selection"]["metrics"]["all"]["cases"] == len(half(valid))
+        kept = out["prior"]["by_beta"]  # what the run selected on stays next to it
+        assert out["selection"]["metrics"] == kept[f"{out['prior']['beta']:g}"]["metrics"]
+        assert alone["selection"]["metrics"] == kept["0"]["metrics"]
 
 
 SASREC = {"hidden": 8, "inner": 16, "layers": 2, "heads": 2, "dropout_hidden": 0.3, "dropout_attn": 0.3,
