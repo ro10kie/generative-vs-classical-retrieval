@@ -75,3 +75,9 @@ pilot = [  # stage 0: 2,000 steps each, for its time per step
 pilot_depth = [  # the same for a decoder of 8 layers
   {dec_layers = 8, max_steps = 2000, eval_every = 1000},
 ]
+
+[rounds.content]
+pilot = [  # stage 0 (8.11-e): relevance alone in batches of 16,384, to its stop, scored with the
+           # popularity rung's prior at every beta
+  {n_uniform = 0, logq = "none", batch_size = 16384, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2]},
+]
