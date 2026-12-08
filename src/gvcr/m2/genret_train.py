@@ -51,6 +51,8 @@ def shape(c: dict, codes: np.ndarray, max_items: int, first_pass: np.ndarray) ->
                          f"collision_codes is {collision}")  # fmt: skip
     sizes = (int(c["codebook"]),) * levels + (collision + 1,)  # + the reserved code
     dec_layers = c.get("dec_layers")  # left out: as many as the encoder's
+    if dec_layers is not None and not 1 <= int(dec_layers) != int(c["layers"]):
+        raise ValueError("dec_layers is at least 1; leave it out when it equals layers")
     return Shape(sizes, int(c["width"]), int(c["layers"]), int(c["heads"]), int(c["head_dim"]),
                  int(c["ff"]), float(c["dropout"]), max_items,
                  None if dec_layers is None else int(dec_layers))  # fmt: skip

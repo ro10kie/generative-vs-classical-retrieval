@@ -98,6 +98,9 @@ def test_the_decoders_depth_is_read_from_the_configuration(setup):
     assert shape(C, codes, 3, first_pass).dec_layers is None  # left out: the encoder's
     deep = shape(dict(C, dec_layers=3), codes, 3, first_pass)
     assert deep.layers == 1 and deep.decoder_layers == 3
+    for wrong in (0, 1):  # at least one layer; the encoder's own number has one spelling
+        with pytest.raises(ValueError, match="dec_layers"):
+            shape(dict(C, dec_layers=wrong), codes, 3, first_pass)
     out = train(dict(C, dec_layers=3), *args[1:], tmp / "deep.pt", log=lambda _: None)
     model, _ = load_best(tmp / "deep.pt", "cpu")
     assert len(model.encoder) == 1 and len(model.decoder) == 3
