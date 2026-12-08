@@ -26,7 +26,6 @@ from gvcr.m2.baselines import (
     popularity_scorer,
     text_neighbours_scorer,
     window_counts,
-    window_term,
 )
 from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.data import M2Paths
@@ -991,11 +990,65 @@ def write_prior_sweep(cfg: dict, record: dict) -> Path:
     return write_result(Path(cfg["paths"]["results_dir"]) / "prior" / f"{name}.json", record)
 
 
+def window_term(tr, days: int, valid_start_ms: int) -> np.ndarray:
+    """The term of 8.11-j that SASRec's and the decoder's scores may take, for every item of the
+    table: the log of the item's add-one count in the popularity rung's window over its add-one
+    count in the whole training period, which is the difference of the two add-one log shares
+    less a constant that moves no rank. At most 0: 0 for an item whose training rows all lie in
+    the window and for an item without any, and lower the more of an item's rows are older."""
+    in_window, in_all = window_counts(tr, days, valid_start_ms), window_counts(tr, 0, 0)
+    return np.log((in_window + 1.0) / (in_all + 1.0))
+
+
+def _sasrec_term_scorer(model, vocab, fallback: np.ndarray, device: str, offset: np.ndarray):
+    """SASRec's scoring function (`gvcr.m2.sasrec.scorer`) with `offset` [n_items] added to the
+    model's score of every item it scores. A case with nothing to read is ranked by popularity
+    (8.4-a) and does not take it; an item without a training row stays unlisted. Written here and
+    not in gvcr.m2.sasrec: that module's source is part of the digest an unfinished SASRec run is
+    resumed under, and the term is no part of training."""
+    if offset.shape != fallback.shape or not np.isfinite(offset[vocab.item_of]).all():
+        raise ValueError("offset must hold a finite value for every item with a training row")
+    plain = sasrec.scorer(model, vocab, fallback, device)
+    shift = torch.zeros(len(fallback), dtype=torch.float32, device=device)
+    scored = torch.from_numpy(vocab.item_of).to(device)
+    shift[scored] = torch.from_numpy(offset[vocab.item_of].astype(np.float32)).to(device)
+
+    def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+        out = plain(history, hist_len)
+        seq, _ = sasrec.encode(history, hist_len, vocab)
+        reads = torch.from_numpy((seq > 0).any(1)).to(device)  # the model's own cases
+        out[reads] += shift  # -inf, an item without a training row, stays -inf
+        return out
+
+    return score
+
+
 def best_beta(betas: list[float], tried: list[dict], metric: str) -> float:
     """The β whose list does best by `metric` over all of the cases it was tried on, seen and
     unseen targets together (8.11-a); the smaller β on a tie. `tried`: each β's metrics, in the
     order of `betas`, which rise."""
     return betas[int(np.argmax([m["all"][metric] for m in tried]))]  # the first of the best
+
+
+def _window_record_path(cfg: dict, section: str, seed: int) -> Path:
+    """Where a kept model's scores with the window's term are recorded: named by the run and by
+    the window, which is no part of a SASRec or decoder hash."""
+    name = f"{family(section)}-{rung_config(cfg, section)[0]}-seed{seed}"
+    return Path(cfg["paths"]["results_dir"]) / "window" / (
+        f"{name}-days{int(cfg['popularity']['days'])}.json"
+    )  # fmt: skip
+
+
+def seed0_beta(cfg: dict, section: str) -> float:
+    """The β a configuration's seed 0 chose, from its record: what its other seeds are scored at
+    (8.11-j). Refused when that record is not here or did not choose."""
+    path = _window_record_path(cfg, section, 0)
+    if not path.exists():
+        raise FileNotFoundError(f"no record of seed 0's beta at {path}: score seed 0 first")
+    window = json.loads(path.read_text())["window"]
+    if not window["chosen"]:
+        raise ValueError(f"{path} does not hold a beta that seed 0 chose")
+    return float(window["beta"])
 
 
 def window_scores(
@@ -1008,35 +1061,43 @@ def window_scores(
     beta: float | None = None,
 ) -> dict:
     """8.11-j: the lists of a kept SASRec or decoder model with the window's term
-    (`gvcr.m2.baselines.window_term`) added to its scores at a weight β.
+    (`window_term`) added to its scores at a weight β.
 
     Seed 0 chooses β: every β of `betas` is scored on the cases the run selected on (the tenth
-    of 8.9-d, or all validation cases), and the one with the best selection metric is kept, the
-    smaller on a tie. With `beta` that weight is taken as given, as a later seed takes the one
-    its seed 0 kept. All validation cases are then scored at the kept β and at 0, where the list
-    is the run's own: "own" must repeat the run's record (`write_window_scores` checks it).
+    of 8.9-d, or all validation cases), and `best_beta` keeps one. Every other seed is given the
+    β its seed 0 chose (`seed0_beta`) and chooses nothing. All validation cases are then scored
+    at that β and at 0, where the list is the run's own: "own" must repeat the run's record
+    (`write_window_scores` checks it).
 
-    SASRec's fallback cases, ranked by popularity, do not take the term. The decoder's listed
-    items take it before they are ranked; its search is unchanged. Returns the record."""
+    A run that has not finished is refused: its kept model may still change. SASRec's cases
+    with nothing to read, ranked by popularity, do not take the term. The decoder's listed items
+    take it before they are ranked; its search is unchanged. Validation cases only. Returns the
+    record."""
     ev, c, kind = cfg["eval"], cfg[section], family(section)
     if kind not in ("sasrec", "genret"):
         raise ValueError(f"the window's term is for SASRec and the decoder, not {section!r}")
     betas = [float(b) for b in betas]
     if not betas or betas[0] != 0.0 or any(b <= a for a, b in itertools.pairwise(betas)):
         raise ValueError("betas start at 0 and rise")
-    if beta is None and seed != 0:
-        raise ValueError(f"seed {seed} takes the beta its seed 0 kept: pass beta")
-    if beta is not None and float(beta) < 0:
+    if seed == 0 and beta is not None:
+        raise ValueError("seed 0 chooses its beta: none is given to it")
+    if seed != 0 and beta is None:
+        raise ValueError(f"seed {seed} takes the beta its seed 0 chose: pass beta (seed0_beta)")
+    if beta is not None and not float(beta) >= 0:
         raise ValueError("beta is not negative")
     cap, ks, select_on = int(ev["history_cap"]), [int(k) for k in ev["ks"]], ev["select"]
+    name = checkpoint_name(cfg, section, seed)
+    path = Path(checkpoint_dir) / name
+    state = torch.load(path, map_location="cpu", weights_only=False)["state"]
+    if not (_towers_finished if kind == "sasrec" else _decoder_finished)(state, c):
+        raise RuntimeError(f"{name}: training did not finish")
+    del state
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     valid = cases(ds, "valid", cap)
     select = selection_cases(cfg, valid)
     days = int(cfg["popularity"]["days"])
     term = window_term(tr, days, int(cfg["split"]["valid_start_ms"]))
-    name = checkpoint_name(cfg, section, seed)
-    path = Path(checkpoint_dir) / name
     extra: dict = {}
     if kind == "sasrec":
         model, vocab = sasrec.load_best(c, ev, tr, path, device)
@@ -1045,8 +1106,8 @@ def window_scores(
         def scored(cs: Cases, weights: list[float], ranks: bool = False) -> list[dict]:
             # One scoring a weight: a case that falls back on popularity keeps its list.
             return [
-                evaluate(sasrec.scorer(model, vocab, fallback, device, w * term), ds, cs, ks,
-                         chunk, device, return_ranks=ranks)
+                evaluate(_sasrec_term_scorer(model, vocab, fallback, device, w * term), ds, cs,
+                         ks, chunk, device, return_ranks=ranks)
                 for w in weights
             ]  # fmt: skip
     else:
@@ -1075,8 +1136,10 @@ def window_scores(
 
     def block(out: dict) -> dict:
         rows = error_slices(out["ranks"], ds, valid, ks)["target_training_rows"]
-        return {"metrics": {k: v for k, v in out.items() if k != "ranks"},
-                "target_training_rows": rows}  # fmt: skip
+        return {
+            "metrics": {k: v for k, v in out.items() if k != "ranks"},
+            "target_training_rows": rows,
+        }
 
     key, config = rung_config(cfg, section)
     return {
@@ -1087,6 +1150,7 @@ def window_scores(
         "category": cfg["data"]["category"],
         "config_hash": key,
         "config": config,
+        "dataset": {"repo": REPO, "revision": REVISION},
         "checkpoint": name,
         "checkpoint_sha256_16": file_digest(path),
         "window": {"days": days, "beta": beta, "chosen": selection is not None, **extra},
@@ -1094,6 +1158,8 @@ def window_scores(
         **block(results[-1]),
         "own": block(results[0]),
         "hardware": hardware(device),
+        # Computed where the scoring runs: a container holds the code it was launched with.
+        "code_digest": code_digest(*RECORD_CODE),
         **provenance(cfg, seed=seed),
     }
 
@@ -1101,30 +1167,54 @@ def window_scores(
 OWN_TOLERANCE = 1e-5  # between a run's record and its list scored again at β = 0
 
 
+def check_window_scores(cfg: dict, record: dict) -> float:
+    """What a record of `window_scores` must agree with before it is written, each refused with
+    its reason; returns the largest difference between the list at β = 0 and the run's record.
+
+    - The run's validation record is here, and the scored file is the checkpoint that record
+      describes (its digest): a model that is not the one the run kept is not recorded under
+      the run's name.
+    - The list at β = 0 repeats the run's metrics, over all, seen and unseen cases, to within
+      OWN_TOLERANCE (another GPU can move a few cases of millions).
+    - A seed other than 0 was scored at the β its seed 0 chose."""
+    section, seed = record["section"], int(record["seed"])
+    name = f"{record['rung']}-{record['config_hash']}-seed{seed}"
+    if record["config_hash"] != rung_config(cfg, section)[0]:
+        raise ValueError(f"{name} is not a record of this configuration's {section!r}")
+    run = Path(cfg["paths"]["results_dir"]) / "valid" / f"{name}.json"
+    if not run.exists():
+        raise FileNotFoundError(f"{name}: no validation record {run}: write the run's first")
+    run_record = json.loads(run.read_text())
+    if run_record.get("checkpoint_sha256_16") != record["checkpoint_sha256_16"]:
+        raise RuntimeError(f"{name}: the scored file is not the checkpoint its run recorded")
+    theirs, ours, largest = run_record["metrics"], record["own"]["metrics"], 0.0
+    for part in ("all", "seen", "unseen"):
+        if set(theirs[part]) != set(ours[part]):
+            raise ValueError(f"{name}: the run's record holds other metrics for {part} cases")
+        for k in ours[part]:
+            a, b = float(theirs[part][k]), float(ours[part][k])
+            if math.isnan(a) and math.isnan(b):  # a part without cases
+                continue
+            if not abs(a - b) <= OWN_TOLERANCE:
+                raise ValueError(
+                    f"{name}: the list at beta 0 differs from the run's record in {part} {k}: "
+                    f"{b} against {a}"
+                )
+            largest = max(largest, abs(a - b))
+    if seed != 0:
+        chosen = seed0_beta(cfg, section)
+        if record["window"]["chosen"] or float(record["window"]["beta"]) != chosen:
+            raise ValueError(f"{name}: scored at another beta than the {chosen:g} seed 0 chose")
+    elif not record["window"]["chosen"]:
+        raise ValueError(f"{name}: seed 0 chooses its beta")
+    return largest
+
+
 def write_window_scores(cfg: dict, record: dict) -> Path:
-    """To <results_dir>/window/, named by the run and by the window, which is no part of a
-    SASRec or decoder hash. The list at β = 0 must repeat the run's validation record when that
-    record is here; the largest difference of a metric is kept in the record ("own_against_run",
-    None without the run's record), and one above OWN_TOLERANCE is refused: it would be the term
-    of another model."""
-    root = Path(cfg["paths"]["results_dir"])
-    name = f"{record['rung']}-{record['config_hash']}-seed{record['seed']}"
-    run = root / "valid" / f"{name}.json"
-    against = None
-    if run.exists():
-        theirs, ours = json.loads(run.read_text())["metrics"], record["own"]["metrics"]
-        against = max(
-            abs(float(theirs[part][k]) - float(ours[part][k]))
-            for part in ("all", "seen", "unseen")
-            for k in ours[part]
-            if not (math.isnan(float(theirs[part][k])) and math.isnan(float(ours[part][k])))
-        )
-        if not against <= OWN_TOLERANCE:
-            raise ValueError(
-                f"{name}: the list at beta 0 differs from the run's record by {against}"
-            )
-    record = {**record, "own_against_run": against}
-    return write_result(root / "window" / f"{name}-days{record['window']['days']}.json", record)
+    """A record of `window_scores` to <results_dir>/window/, once `check_window_scores` has
+    passed; its largest difference from the run's record is kept as "own_against_run"."""
+    record = {**record, "own_against_run": check_window_scores(cfg, record)}
+    return write_result(_window_record_path(cfg, record["section"], int(record["seed"])), record)
 
 
 def _no_prior_on_the_test_period(cfg: dict) -> None:

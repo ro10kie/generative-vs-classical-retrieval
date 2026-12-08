@@ -16,7 +16,6 @@ from gvcr.m2.baselines import (
     covisitation_scorer,
     popularity,
     popularity_scorer,
-    window_term,
 )
 from gvcr.m2.data import convert
 from gvcr.m2.harness import Training, cases, load_dataset, training
@@ -53,6 +52,8 @@ def test_popularity_counts_the_window_and_cannot_score_unseen_items():
 
 
 def test_the_window_term_is_the_log_of_the_add_one_counts_ratio():
+    from gvcr.m2.runs import window_term
+
     day = MS_PER_DAY
     # item 0: one old row; item 1: one old, one recent; item 2: two recent; item 3: no row
     tr = _training([[0, 1, 2], [1, 2]], n_items=4, ts=[0, 5 * day, 9 * day, 8 * day, 9 * day])
@@ -203,27 +204,35 @@ def test_sasrec_ranks_a_case_with_nothing_to_read_by_popularity(data):
 
 
 def test_sasrec_adds_an_offset_to_the_items_it_scores_and_not_to_a_fallback_case(data):
+    from gvcr.m2.runs import _sasrec_term_scorer
+
     ds, tr = data["ds"], data["tr"]
     vocab = sasrec.Vocab.from_training(tr)
     model = sasrec.SASRec(len(vocab), CAP, SMALL)
     pop = popularity(tr, 0, 1_000)
     unseen, seen = np.flatnonzero(~ds.item_seen), np.flatnonzero(ds.item_seen)
-    history = np.array([[unseen[0], unseen[1], -1], [seen[0], unseen[0], -1]], np.int32)
-    lengths = np.array([2, 2], np.int32)
-    offset = np.linspace(-3.0, 0.0, ds.n_items)
+    history = np.array(
+        [[unseen[0], unseen[1], -1], [seen[0], unseen[0], -1], [seen[1], -1, -1]], np.int32
+    )
+    lengths = np.array([2, 2, 1], np.int32)
+    offset = np.linspace(-3.0, -0.5, ds.n_items)
     plain = sasrec.scorer(model, vocab, pop, "cpu")(history, lengths)
-    shifted = sasrec.scorer(model, vocab, pop, "cpu", offset)(history, lengths)
+    shifted = _sasrec_term_scorer(model, vocab, pop, "cpu", offset)(history, lengths)
     assert torch.equal(shifted[0], plain[0])  # ranked by popularity: the offset is not for it
-    expected = plain[1, seen] + torch.from_numpy(offset[seen].astype(np.float32))
-    assert torch.allclose(shifted[1, seen], expected, atol=0, rtol=0)
-    assert not torch.equal(shifted[1, seen], plain[1, seen])
-    assert torch.isneginf(shifted[1, unseen]).all()  # still not listed (8.3-d)
+    for row in (1, 2):
+        expected = plain[row, seen] + torch.from_numpy(offset[seen].astype(np.float32))
+        assert torch.equal(shifted[row, seen], expected)
+        assert not torch.equal(shifted[row, seen], plain[row, seen])
+        assert torch.isneginf(shifted[row, unseen]).all()  # still not listed (8.3-d)
+    # With nothing to add, the scores are the scorer's own, bit for bit.
+    zero = _sasrec_term_scorer(model, vocab, pop, "cpu", 0.0 * offset)(history, lengths)
+    assert torch.equal(zero, plain)
     with pytest.raises(ValueError, match="finite value"):
-        sasrec.scorer(model, vocab, pop, "cpu", offset[:-1])
+        _sasrec_term_scorer(model, vocab, pop, "cpu", offset[:-1])
     broken = offset.copy()
     broken[seen[0]] = np.nan
     with pytest.raises(ValueError, match="finite value"):
-        sasrec.scorer(model, vocab, pop, "cpu", broken)
+        _sasrec_term_scorer(model, vocab, pop, "cpu", broken)
 
 
 def test_a_checkpoint_loads_to_the_cpu_whatever_device_wrote_it(data, tmp_path):
@@ -337,16 +346,10 @@ def test_sasrec_selecting_on_the_tenth_reports_all_validation_cases(data, tmp_pa
     assert out["selection"]["metrics"]["all"]["cases"] == len(half(valid)) < len(valid)
 
 
-@pytest.mark.parametrize("tenth", [False, True])
-@pytest.mark.parametrize("fixed", [None, 0.3])
-def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
-    tmp_path, monkeypatch, tenth, fixed
-):
-    """8.11-j for SASRec. The window cuts the training rows, so the term moves ranks; one
-    validation case has nothing to read and is ranked by popularity. Every number of the record
-    is set against a scoring written here."""
-    from gvcr.m2 import baselines, runs
-    from gvcr.m2.harness import Cases, evaluate
+def _window_world(tmp_path, monkeypatch):
+    """A split whose window cuts the training rows, with one validation case that has nothing to
+    read, and SASRec's section on it. Checkpoints go where a smoke run keeps them."""
+    from gvcr.m2 import baselines
 
     monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
     sequences = synthetic_sequences()
@@ -356,12 +359,39 @@ def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
     write_split_files(tmp_path / "data", official_lines(sequences))
     cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=CAP)
     convert(cfg)
-    days, betas, ks = 450, [0, 0.01, 0.03, 0.1, 0.3, 1.0], [1, 3, 5]
-    section = {**SMALL, "max_epochs": 6, "patience": 9, "seeds": [0], "gpu": "cpu"}
-    ev = {**cfg["eval"], "ks": ks, "select": "ndcg@3"}
-    cfg = {**cfg, "eval": ev, "popularity": {"days": days}, "sasrec": section}
+    section = {**SMALL, "max_epochs": 6, "patience": 9, "seeds": [0, 1], "gpu": "cpu"}
+    ev = {**cfg["eval"], "ks": [1, 3, 5], "select": "ndcg@3"}
+    cfg = {**cfg, "eval": ev, "popularity": {"days": 450}, "sasrec": section}
+    return cfg, tmp_path / "data" / "checkpoints"
+
+
+def _half(cs, *_):  # the fixture has too few users for a tenth: every other user
+    from gvcr.m2.harness import Cases
+
+    keep = cs.user % 2 == 0
+    return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                 cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+
+@pytest.mark.parametrize("tenth", [False, True])
+def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
+    tmp_path, monkeypatch, tenth
+):
+    """8.11-j for SASRec. The window cuts the training rows, so the term moves ranks; one
+    validation case has nothing to read and is ranked by popularity. Every number of the record
+    is set against a scoring written here."""
+    from gvcr.m2 import runs
+    from gvcr.m2.harness import error_slices, evaluate
+    from gvcr.provenance import file_digest
+
+    cfg, ck = _window_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(runs, "development_tenth", _half)
+    if tenth:
+        cfg = {**cfg, "eval": {**cfg["eval"], "select_on_tenth": True}}
+    days, betas, ks, section = 450, [0, 0.01, 0.03, 0.1, 0.3, 1.0], [1, 3, 5], cfg["sasrec"]
     ds = load_dataset(cfg)
     tr, valid = training(ds, CAP), cases(ds, "valid", CAP)
+    selected_on = _half(valid) if tenth else valid
     # The term from the rows themselves.
     in_training = ds.period == 0
     in_window = in_training & (ds.ts >= cfg["split"]["valid_start_ms"] - days)
@@ -378,6 +408,7 @@ def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
     assert sum(nothing_to_read) == 1
 
     def by_hand(weights, beta, cs):
+        """(metrics, the breakdown by the target's training rows) of the list at `beta`."""
         model = sasrec.SASRec(len(vocab), CAP, section)
         model.load_state_dict(weights)
         model.eval()
@@ -394,64 +425,252 @@ def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
                 out[i] = torch.from_numpy(pop.astype(np.float32))
             return out
 
-        return evaluate(fn, ds, cs, ks, 4)
+        out = evaluate(fn, ds, cs, ks, 4, return_ranks=True)
+        rows = error_slices(out.pop("ranks"), ds, cs, ks)["target_training_rows"]
+        return out, rows
 
-    def half(cs, *_):
-        keep = cs.user % 2 == 0
-        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
-                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+    def best_state(out):
+        return sasrec.load_checkpoint(ck / out["checkpoint"])["state"]["best_state"]
 
-    monkeypatch.setattr(runs, "development_tenth", half)
-    if tenth:
-        cfg = {**cfg, "eval": {**ev, "select_on_tenth": True}}
-    selected_on = half(valid) if tenth else valid
-    ck = tmp_path / "ck"
     out = runs.train_sasrec_valid(cfg, "sasrec", 0, "cpu", ck)
     run_record = runs.write_sasrec_valid(cfg, "sasrec", 0, out)
-    weights = sasrec.load_checkpoint(ck / out["checkpoint"])["state"]["best_state"]
-    rec = runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas, beta=fixed)
-    json.dumps(rec, default=str)  # the record serialises
-    if fixed is None:
-        tried = {b: by_hand(weights, b, selected_on) for b in betas}
-        values = [tried[b]["all"]["ndcg@3"] for b in betas]
-        assert len(set(values)) > 2  # the betas do give different lists
-        beta = betas[values.index(max(values))]  # the first of the best
-        assert 0 < beta < betas[-1]
-        sel = rec["selection"]
-        assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
-        assert sel["metric"] == "ndcg@3"
-        assert sel["by_beta"] == {f"{float(b):g}": tried[b] for b in betas}
-    else:
-        beta = fixed
-        assert "selection" not in rec
-    assert rec["window"] == {"days": days, "beta": beta, "chosen": fixed is None}
-    assert rec["metrics"] == by_hand(weights, beta, valid)
-    assert rec["own"]["metrics"] == by_hand(weights, 0.0, valid) == out["metrics"]
-    assert rec["metrics"] != rec["own"]["metrics"]
-    rows = rec["target_training_rows"]
-    assert sum(g["cases"] for g in rows.values()) == len(valid)
-    assert rec["rung"] == "sasrec" and rec["checkpoint"] == out["checkpoint"]
+    weights = best_state(out)
+    # What chooses: the configured metric over every selection case, and no later period read.
+    seen_by_best_beta, loads = [], []
+    choose, load = runs.best_beta, runs.load_dataset
+    monkeypatch.setattr(runs, "best_beta", lambda *a: seen_by_best_beta.append(a) or choose(*a))
+    monkeypatch.setattr(runs, "load_dataset", lambda *a, **k: loads.append((a[1:], k)) or load(*a))
+    rec = runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas)
+    assert loads == [((), {})]  # the Dataset without the test period (8.3-i)
+    json.dumps(rec)  # the record is plain JSON as it is
+    tried = [by_hand(weights, b, selected_on)[0] for b in betas]
+    ((got_betas, got_tried, got_metric),) = seen_by_best_beta
+    assert got_betas == betas and got_tried == tried and got_metric == "ndcg@3"
+    values = [m["all"]["ndcg@3"] for m in tried]
+    assert len(set(values)) > 2  # the betas do give different lists
+    beta = betas[values.index(max(values))]  # the first of the best
+    assert 0 < beta < betas[-1]
+    sel = rec["selection"]
+    assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
+    assert sel["metric"] == "ndcg@3"
+    assert sel["by_beta"] == {f"{float(b):g}": m for b, m in zip(betas, tried, strict=True)}
+    assert rec["window"] == {"days": days, "beta": beta, "chosen": True}
+    tuned, own = by_hand(weights, beta, valid), by_hand(weights, 0.0, valid)
+    assert (rec["metrics"], rec["target_training_rows"]) == tuned
+    assert (rec["own"]["metrics"], rec["own"]["target_training_rows"]) == own
+    assert own[0] == out["metrics"] and tuned[0] != own[0] and tuned[1] != own[1]
+    assert rec["rung"] == "sasrec" and rec["section"] == "sasrec" and rec["seed"] == 0
+    assert rec["checkpoint"] == out["checkpoint"]
+    assert rec["checkpoint_sha256_16"] == file_digest(ck / out["checkpoint"])
     assert rec["config_hash"] == json.loads(run_record.read_text())["config_hash"]
+    # Without a list of betas, the seven of 8.11-j.
+    default = runs.window_scores(cfg, "sasrec", 0, ck, "cpu")
+    assert list(default["selection"]["by_beta"]) == ["0", "0.25", "0.5", "0.75", "1", "1.5", "2"]
+
+    # Seed 0's record is written once it agrees with the run's; seed 1 then takes its beta.
+    with pytest.raises(FileNotFoundError, match="score seed 0 first"):
+        runs.seed0_beta(cfg, "sasrec")
     path = runs.write_window_scores(cfg, rec)
     assert path.name == f"sasrec-{rec['config_hash']}-seed0-days{days}.json"
     assert path.parent.name == "window" and json.loads(path.read_text())["own_against_run"] == 0.0
-    # A list at beta 0 that is not the run's is refused, and nothing is written over.
-    other = json.loads(json.dumps(rec, default=str))
-    other["own"]["metrics"]["seen"]["ndcg@3"] += 0.01
-    before = path.read_text()
-    with pytest.raises(ValueError, match="differs from the run's record"):
-        runs.write_window_scores(cfg, other)
-    assert path.read_text() == before
-    run_record.unlink()  # without the run's record there is nothing to set it against
-    assert json.loads(runs.write_window_scores(cfg, rec).read_text())["own_against_run"] is None
-    # Another seed takes the beta seed 0 kept; the betas start at 0 and rise.
+    assert runs.seed0_beta(cfg, "sasrec") == beta
+    out1 = runs.train_sasrec_valid(cfg, "sasrec", 1, "cpu", ck)
+    runs.write_sasrec_valid(cfg, "sasrec", 1, out1)
+    rec1 = runs.window_scores(cfg, "sasrec", 1, ck, "cpu", beta=beta)
+    assert "selection" not in rec1 and rec1["seed"] == 1
+    assert rec1["window"] == {"days": days, "beta": beta, "chosen": False}
+    assert rec1["checkpoint"] == out1["checkpoint"] != out["checkpoint"]
+    assert (rec1["metrics"], rec1["target_training_rows"]) == by_hand(best_state(out1), beta, valid)
+    assert rec1["own"]["metrics"] == out1["metrics"] != out["metrics"]
+    assert runs.write_window_scores(cfg, rec1).name.endswith(f"-seed1-days{days}.json")
+    at_another = {**rec1, "window": {**rec1["window"], "beta": betas[-1]}}
+    with pytest.raises(ValueError, match="another beta"):
+        runs.check_window_scores(cfg, at_another)
+    with pytest.raises(ValueError, match="another beta"):  # nor may a later seed choose
+        runs.check_window_scores(cfg, {**rec1, "window": {**rec1["window"], "chosen": True}})
+    with pytest.raises(ValueError, match="seed 0 chooses"):
+        runs.check_window_scores(cfg, {**rec, "window": {**rec["window"], "chosen": False}})
+
+    # Who is given a beta, and which.
     with pytest.raises(ValueError, match="pass beta"):
         runs.window_scores(cfg, "sasrec", 1, ck, "cpu", betas=betas)
+    with pytest.raises(ValueError, match="none is given"):
+        runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas, beta=0.3)
+    for bad in (-0.5, math.nan):
+        with pytest.raises(ValueError, match="not negative"):
+            runs.window_scores(cfg, "sasrec", 1, ck, "cpu", beta=bad)
     for bad in ([0.5, 1.0], [0, 1.0, 1.0], [0, 2.0, 1.0], []):
         with pytest.raises(ValueError, match="start at 0 and rise"):
             runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=bad)
-    with pytest.raises(ValueError, match="not negative"):
-        runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas, beta=-0.5)
+
+    # A run that has not finished is not scored: its kept model may still change.
+    longer = {**cfg, "sasrec": {**section, "max_epochs": 7}}
+    import shutil
+
+    shutil.copy(ck / out["checkpoint"], ck / runs.checkpoint_name(longer, "sasrec", 0))
+    with pytest.raises(RuntimeError, match="did not finish"):
+        runs.window_scores(longer, "sasrec", 0, ck, "cpu", betas=betas)
+
+
+@pytest.mark.parametrize("part", ["all", "seen", "unseen"])
+@pytest.mark.parametrize("key", ["cases", "recall@1", "ndcg@5"])
+def test_a_list_at_beta_0_that_is_not_the_runs_is_refused(tmp_path, monkeypatch, part, key):
+    """What `check_window_scores` holds a record to, one fault at a time."""
+    from gvcr.m2 import runs
+
+    cfg, ck = _window_world(tmp_path, monkeypatch)
+    out = runs.train_sasrec_valid(cfg, "sasrec", 0, "cpu", ck)
+    rec = runs.window_scores(cfg, "sasrec", 0, ck, "cpu")
+    with pytest.raises(FileNotFoundError, match="write the run's first"):
+        runs.write_window_scores(cfg, rec)  # the run has no record yet
+    run_record = runs.write_sasrec_valid(cfg, "sasrec", 0, out)
+    assert runs.check_window_scores(cfg, rec) == 0.0
+
+    def changed(by):
+        other = json.loads(json.dumps(rec))
+        other["own"]["metrics"][part][key] += by
+        return other
+
+    assert runs.check_window_scores(cfg, changed(5e-6)) == pytest.approx(5e-6, rel=1e-3)
+    for by in (2e-5, -2e-5):
+        with pytest.raises(ValueError, match=f"differs from the run's record in {part} {key}"):
+            runs.check_window_scores(cfg, changed(by))
+    with pytest.raises(ValueError, match="differs from the run's record"):
+        runs.check_window_scores(cfg, changed(math.nan))  # a number on one side only
+    missing = json.loads(json.dumps(rec))
+    del missing["own"]["metrics"][part][key]
+    with pytest.raises(ValueError, match="other metrics"):
+        runs.check_window_scores(cfg, missing)
+    with pytest.raises(RuntimeError, match="not the checkpoint its run recorded"):
+        runs.check_window_scores(cfg, {**rec, "checkpoint_sha256_16": "0" * 16})
+    with pytest.raises(ValueError, match="not a record of this configuration"):
+        runs.check_window_scores({**cfg, "sasrec": {**cfg["sasrec"], "lr": 0.5}}, rec)
+    assert not (tmp_path / "results" / "window").exists()  # nothing refused was written
+    path = runs.write_window_scores(cfg, changed(5e-6))
+    assert json.loads(path.read_text())["own_against_run"] == pytest.approx(5e-6, rel=1e-3)
+    assert run_record.exists()
+
+
+class _FakeWindowModal:
+    """`gvcr.m2.modal_app.window_valid`, run here on the CPU: a spawned call scores as the
+    container would, from the configuration and the overrides it is sent."""
+
+    def __init__(self, base, ck, monkeypatch):
+        import contextlib
+
+        from gvcr.config import _merge
+        from gvcr.m2 import launch, modal_app, runs
+
+        self.spawned = []
+        fake = self
+
+        def load(config, smoke=False, overrides=None):
+            return _merge(base, overrides or {})
+
+        class Call:
+            def __init__(self, args):
+                self.args = args
+
+            def get(self):
+                config, overrides, section, seed, beta = self.args
+                return runs.window_scores(load(config, overrides=overrides), section, seed, ck,
+                                          "cpu", beta=beta)  # fmt: skip
+
+        class Function:
+            def spawn(self, *args):
+                fake.spawned.append(args)
+                return Call(args)
+
+        class App:
+            def run(self, **_):
+                return contextlib.nullcontext()
+
+        monkeypatch.setattr(modal_app, "window_valid", Function())
+        monkeypatch.setattr(modal_app, "app", App())
+        monkeypatch.setattr(launch, "load_config", load)
+        monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "fedcba9", "dirty": False})
+
+
+def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path, monkeypatch):
+    from gvcr.m2 import launch, runs
+
+    cfg, ck = _window_world(tmp_path, monkeypatch)
+    wide = {"hidden": 16, "inner": 32}
+    variants = [{}, wide]
+    cfgs = [cfg, {**cfg, "sasrec": {**cfg["sasrec"], **wide}}]
+    fake = _FakeWindowModal(cfg, ck, monkeypatch)
+    # A variant whose run has no record here is refused before anything is launched.
+    for c in cfgs[:1]:
+        runs.write_sasrec_valid(c, "sasrec", 0, runs.train_sasrec_valid(c, "sasrec", 0, "cpu", ck))
+    with pytest.raises(FileNotFoundError, match="its run comes first"):
+        launch.window_remote("x", "sasrec", variants)
+    assert fake.spawned == []
+    out = runs.train_sasrec_valid(cfgs[1], "sasrec", 0, "cpu", ck)
+    wide_run = runs.write_sasrec_valid(cfgs[1], "sasrec", 0, out)
+    paths = launch.window_remote("x", "sasrec", variants)
+    state = {"commit": "fedcba9", "dirty": False}
+    assert fake.spawned == [
+        ("x", {"_git": state}, "sasrec", 0, None),
+        ("x", {"_git": state, "sasrec": wide}, "sasrec", 0, None),
+    ]
+    records = [json.loads(p.read_text()) for p in paths]
+    assert [r["config_hash"] for r in records] == [runs.rung_config(c, "sasrec")[0] for c in cfgs]
+    assert records[0]["config_hash"] != records[1]["config_hash"]
+    assert all(r["commit"] == "fedcba9" and r["own_against_run"] == 0.0 for r in records)
+    assert all(list(r["selection"]["by_beta"]) == ["0", "0.25", "0.5", "0.75", "1", "1.5", "2"]
+               for r in records)  # fmt: skip
+    # Another seed is sent the beta its own configuration's seed 0 chose.
+    with pytest.raises(FileNotFoundError, match="its run comes first"):
+        launch.window_remote("x", "sasrec", variants, seed=1)
+    for c in cfgs:
+        runs.write_sasrec_valid(c, "sasrec", 1, runs.train_sasrec_valid(c, "sasrec", 1, "cpu", ck))
+    kept = [0.25, 1.5]  # two betas that differ, as two configurations' seed 0 may choose
+    for p, r, b in zip(paths, records, kept, strict=True):
+        p.write_text(json.dumps({**r, "window": {**r["window"], "beta": b}}))
+    later = launch.window_remote("x", "sasrec", variants, seed=1)
+    assert [args[3:] for args in fake.spawned[2:]] == [(1, 0.25), (1, 1.5)]
+    assert [json.loads(p.read_text())["window"]["beta"] for p in later] == kept
+    assert all(p.name.endswith("-seed1-days450.json") for p in later)
+    # A record that is refused does not stop the others from being collected.
+    record = json.loads(wide_run.read_text())
+    record["metrics"]["all"]["ndcg@3"] += 0.01
+    wide_run.write_text(json.dumps(record))
+    paths[0].unlink()
+    with pytest.raises(RuntimeError, match="1 of 2 scorings failed.*differs from the run"):
+        launch.window_remote("x", "sasrec", [wide, {}])
+    assert paths[0].exists()
+    # On the stand-in the same job runs here, from the checkpoints its smoke runs left.
+    paths[0].unlink()
+    later[0].unlink()
+    assert launch.window_remote("x", "sasrec", [{}], smoke=True) == [paths[0]]
+    paths[0].write_text(json.dumps({**records[0], "window": {**records[0]["window"], "beta": 2.0}}))
+    assert launch.window_remote("x", "sasrec", [{}], seed=1, smoke=True) == [later[0]]
+    again = json.loads(later[0].read_text())
+    assert again["seed"] == 1 and again["window"] == {"days": 450, "beta": 2.0, "chosen": False}
+    assert len(fake.spawned) == 6
+
+
+@pytest.mark.parametrize(
+    ("script", "flags"),
+    [
+        ("scripts/m2_sasrec.py", ["--seeds", "1"]),
+        ("scripts/m2_sasrec.py", ["--beta", "0.5"]),
+        ("scripts/m2_genret.py", ["--stage", "a"]),
+        ("scripts/m2_genret.py", ["--gpu", "L4"]),
+    ],
+)
+def test_the_window_command_refuses_a_flag_it_does_not_read(script, flags):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, str(root / script), "window", *flags], cwd=root, capture_output=True,
+        text=True, check=False,
+    )  # fmt: skip
+    assert done.returncode == 2
+    assert "does not read" in done.stderr or "unrecognized arguments" in done.stderr
 
 
 def test_the_covisitation_scorer_leaves_the_deterministic_setting_as_it_was():

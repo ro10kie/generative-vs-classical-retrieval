@@ -234,20 +234,22 @@ def test_a_prior_that_changes_ranks_is_recorded_as_an_independent_scoring_gives_
 
 
 @pytest.mark.parametrize("tenth", [False, True])
-@pytest.mark.parametrize("fixed", [None, 1.5])
 def test_a_decoder_list_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
-    cfg, tmp_path, monkeypatch, tenth, fixed
+    cfg, tmp_path, monkeypatch, tenth
 ):
     """8.11-j for the decoder: the items its beam search lists take the term before they are
     ranked, and the search is unchanged. The list is longer than the largest K, so the term also
     changes which items the first K are. Every number is set against a scoring written here."""
+    import shutil
+
     from gvcr.m2 import baselines, genret_train, runs
     from gvcr.m2.beam import Trie, beam_search
-    from gvcr.m2.harness import MISS, Cases, cases, metrics
+    from gvcr.m2.harness import MISS, Cases, cases, error_slices, metrics
+    from gvcr.provenance import file_digest
 
     monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
     days, betas, ks, beams = 300, [0, 0.25, 0.5, 0.75, 1, 1.5, 2], [1, 3, 5], 6
-    section = dict(GENRET, beams=beams)
+    section = dict(GENRET, beams=beams, seeds=[0, 1])
     ev = {**cfg["eval"], "ks": ks, "select": "ndcg@3"}
     cfg = {**cfg, "eval": ev, "popularity": {"days": days}, "genret_reference": section}
     ds = load_dataset(cfg)
@@ -270,20 +272,21 @@ def test_a_decoder_list_with_the_window_term_is_recorded_as_a_scoring_by_hand_gi
         cfg = {**cfg, "eval": {**ev, "select_on_tenth": True}}
     selected_on = half(valid) if tenth else valid
     ck = tmp_path / "ck"
-    out = train_genret_valid(cfg, "genret_reference", 0, "cpu", ck)
-    run_record = write_sasrec_valid(cfg, "genret_reference", 0, out)
-    model, codes = genret_train.load_best(ck / out["checkpoint"], "cpu")
-    trie = Trie.build(codes, np.flatnonzero(catalogue(ds, "valid")), model.s.sizes)
 
-    def lists(cs):
-        """Each case's beam: items [n, beams] (-1: none) and their log-probabilities."""
+    def trained(seed):
+        out = train_genret_valid(cfg, "genret_reference", seed, "cpu", ck)
+        write_sasrec_valid(cfg, "genret_reference", seed, out)
+        model, codes = genret_train.load_best(ck / out["checkpoint"], "cpu")
+        trie = Trie.build(codes, np.flatnonzero(catalogue(ds, "valid")), model.s.sizes)
+        return out, (model, codes, trie)
+
+    def ranks_by_hand(kept, beta, cs):
+        """Each case's beam with beta times the term on its listed items, ranked here."""
+        model, codes, trie = kept
         h = genret_train.history_codes(torch.from_numpy(codes), cs.history)
         n = torch.from_numpy(cs.hist_len.astype(np.int64))
-        items, scores = beam_search(model, h, n, trie, beams)
-        return items.numpy(), scores.numpy()
-
-    def by_hand(beta, cs):
-        items, scores = lists(cs)
+        items, scores = (x.numpy() for x in beam_search(model, h, n, trie, beams))
+        assert ((items >= 0).sum(1) > max(ks)).any()  # lists longer than the largest K
         ranks = np.empty(len(cs), dtype=np.int64)
         for i, target in enumerate(cs.target):
             listed = items[i] >= 0
@@ -298,45 +301,70 @@ def test_a_decoder_list_with_the_window_term_is_recorded_as_a_scoring_by_hand_gi
             ranks[i] = 1 + higher.sum() + tied_before.sum()
         return ranks
 
-    def blocks(ranks, cs):
-        return metrics(ranks, ds.item_seen[cs.target], ks)
+    def by_hand(kept, beta, cs):
+        ranks = ranks_by_hand(kept, beta, cs)
+        rows = error_slices(ranks, ds, cs, ks)["target_training_rows"]
+        return metrics(ranks, ds.item_seen[cs.target], ks), rows
 
-    items, _ = lists(valid)
-    assert ((items >= 0).sum(1) > max(ks)).any()  # lists longer than the largest K
-    rec = runs.window_scores(cfg, "genret_reference", 0, ck, "cpu", betas=betas, beta=fixed)
-    json.dumps(rec, default=str)
-    if fixed is None:
-        tried = {b: blocks(by_hand(b, selected_on), selected_on) for b in betas}
-        values = [tried[b]["all"]["ndcg@3"] for b in betas]
-        assert len(set(values)) > 1
-        beta = betas[values.index(max(values))]  # the first of the best
-        assert values.count(max(values)) > 1 or beta > 0  # a tie goes to the smaller beta
-        sel = rec["selection"]
-        assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
-        for b in betas:
-            got = sel["by_beta"][f"{float(b):g}"]
-            assert {k: got[k] for k in ("all", "seen", "unseen")} == {
-                k: tried[b][k] for k in ("all", "seen", "unseen")
-            }
-    else:
-        beta = fixed
-        assert "selection" not in rec
-    assert rec["window"] == {"days": days, "beta": beta, "chosen": fixed is None, "beams": beams}
-    tuned, own = blocks(by_hand(beta, valid), valid), blocks(by_hand(0.0, valid), valid)
-    for part in ("all", "seen", "unseen"):
-        assert rec["metrics"][part] == tuned[part]
-        assert rec["own"]["metrics"][part] == own[part] == out["metrics"][part]
+    def parts(m):
+        return {k: m[k] for k in ("all", "seen", "unseen")}
+
+    out, kept = trained(0)
+    loads, load = [], runs.load_dataset
+    monkeypatch.setattr(runs, "load_dataset", lambda *a, **k: loads.append((a[1:], k)) or load(*a))
+    rec = runs.window_scores(cfg, "genret_reference", 0, ck, "cpu", betas=betas)
+    assert loads == [((), {})]  # the Dataset without the test period (8.3-i)
+    json.dumps(rec)  # the record is plain JSON as it is
+    tried = [by_hand(kept, b, selected_on)[0] for b in betas]
+    values = [m["all"]["ndcg@3"] for m in tried]
+    assert len(set(values)) > 1
+    beta = betas[values.index(max(values))]  # the first of the best
+    assert values.count(max(values)) > 1 or beta > 0  # a tie goes to the smaller beta
+    sel = rec["selection"]
+    assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
+    assert {k: parts(m) for k, m in sel["by_beta"].items()} == {
+        f"{float(b):g}": parts(m) for b, m in zip(betas, tried, strict=True)
+    }
+    assert rec["window"] == {"days": days, "beta": beta, "chosen": True, "beams": beams}
+    tuned, own = by_hand(kept, beta, valid), by_hand(kept, 0.0, valid)
+    assert (parts(rec["metrics"]), rec["target_training_rows"]) == (parts(tuned[0]), tuned[1])
+    assert parts(rec["own"]["metrics"]) == parts(own[0]) == parts(out["metrics"])
+    assert rec["own"]["target_training_rows"] == own[1]
     # The term moves ranks, and it changes which items the first K are, not only their order.
-    moved = [b for b in betas if not np.array_equal(by_hand(b, valid), by_hand(0.0, valid))]
+    plain = ranks_by_hand(kept, 0.0, valid)
+    moved = [b for b in betas if not np.array_equal(ranks_by_hand(kept, b, valid), plain)]
     assert len(moved) >= 3
-    assert any((by_hand(b, valid) <= 3).sum() != (by_hand(0.0, valid) <= 3).sum() for b in betas)
-    assert rec["rung"] == "genret" and rec["checkpoint"] == out["checkpoint"]
+    assert any((ranks_by_hand(kept, b, valid) <= 3).sum() != (plain <= 3).sum() for b in betas)
+    assert rec["rung"] == "genret" and rec["section"] == "genret_reference" and rec["seed"] == 0
+    assert rec["checkpoint"] == out["checkpoint"]
+    assert rec["checkpoint_sha256_16"] == file_digest(ck / out["checkpoint"])
     path = runs.write_window_scores(cfg, rec)
     assert path.name == f"genret-{rec['config_hash']}-seed0-days{days}.json"
     assert json.loads(path.read_text())["own_against_run"] == 0.0
-    assert json.loads(run_record.read_text())["config_hash"] == rec["config_hash"]
+
+    # Seed 1 is scored at the beta seed 0 chose, whatever would suit it; here a beta that moves
+    # its list is put in seed 0's place to see it used.
     with pytest.raises(ValueError, match="pass beta"):
         runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", betas=betas)
+    out1, kept1 = trained(1)
+    given = 1.5
+    assert not np.array_equal(ranks_by_hand(kept1, given, valid), ranks_by_hand(kept1, 0.0, valid))
+    path.write_text(json.dumps({**rec, "window": {**rec["window"], "beta": given}}))
+    assert runs.seed0_beta(cfg, "genret_reference") == given
+    rec1 = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=given)
+    assert "selection" not in rec1 and rec1["seed"] == 1
+    assert rec1["window"] == {"days": days, "beta": given, "chosen": False, "beams": beams}
+    tuned1 = by_hand(kept1, given, valid)
+    assert (parts(rec1["metrics"]), rec1["target_training_rows"]) == (parts(tuned1[0]), tuned1[1])
+    assert parts(rec1["own"]["metrics"]) == parts(out1["metrics"])
+    assert rec1["checkpoint"] == out1["checkpoint"] != out["checkpoint"]
+    assert runs.write_window_scores(cfg, rec1).name.endswith(f"-seed1-days{days}.json")
+
+    # A run that has not finished is not scored.
+    longer = {**cfg, "genret_reference": {**section, "max_steps": 16}}
+    shutil.copy(ck / out["checkpoint"], ck / checkpoint_name(longer, "genret_reference", 0))
+    with pytest.raises(RuntimeError, match="did not finish"):
+        runs.window_scores(longer, "genret_reference", 0, ck, "cpu", betas=betas)
 
 
 def test_the_weight_is_chosen_over_all_cases_and_is_the_smaller_on_a_tie():

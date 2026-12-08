@@ -7,7 +7,7 @@ and the test-period evaluation.
     uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR
                                               [--set KEY=VALUE] [--smoke]
     uv run python scripts/m2_sasrec.py window [--round NAME | --variants JSON] [--set KEY=VALUE]
-                                              [--seed 0] [--beta B] [--smoke]
+                                              [--seed 0] [--smoke]
     uv run python scripts/m2_sasrec.py test --checkpoints DIR --allow-heldout   # last step, once
 
 valid: one Modal GPU container per seed (and per --set variant), all in parallel; result files
@@ -24,9 +24,9 @@ test: the reference-size and the frozen configuration, every seed, on the test p
 rung's own section (Home_and_Kitchen's search, docs/design.md 8.11), seed 0 unless --seeds says
 otherwise.
 window: the kept models of the same variants scored with the window's term (8.11-j), one Modal
-GPU container each; seed 0 chooses its weight on the cases the run selected on, and --beta gives
-the weight instead, as a later seed takes the one its seed 0 kept. Records go to
-<results_dir>/window/.
+GPU container each, after their runs have finished and written their records. Seed 0 chooses
+its weight on the cases the run selected on; another --seed is scored at the weight its seed 0
+chose, read from that record. Records go to <results_dir>/window/.
 Same as notebooks/m2_03_sasrec.ipynb. Logic: gvcr.m2.runs.
 """
 
@@ -48,7 +48,6 @@ parser.add_argument("--variants", default=None, help="valid: a JSON list of over
 parser.add_argument("--round", default=None, help="valid: a list of [rounds.sasrec] (8.11)")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices, window: which seed")
-parser.add_argument("--beta", type=float, default=None, help="window: the weight, given")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--checkpoints", type=Path, default=None)
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
@@ -71,6 +70,11 @@ if args.mode == "valid":
     seeds = args.seeds if args.seeds is not None else ([0] if one_seed else None)
     run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
 elif args.mode == "window":  # the kept models with the window's term (8.11-j)
+    unread = {"--seeds": args.seeds, "--stage": args.stage, "--gpu": args.gpu,
+              "--checkpoints": args.checkpoints, "--allow-heldout": args.allow_heldout,
+              "--modal": args.modal}  # fmt: skip
+    if any(v not in (None, False) for v in unread.values()):
+        parser.error(f"window does not read {[k for k, v in unread.items() if v]}")
     fixed = parse_overrides(args.set)
     listed = None
     if args.round:
@@ -78,9 +82,7 @@ elif args.mode == "window":  # the kept models with the window's term (8.11-j)
     elif args.variants:
         listed = json.loads(args.variants)
     variants = [fixed | v for v in listed] if listed else [fixed]
-    for path in window_remote(
-        args.config, args.section, variants, args.seed, args.beta, smoke=args.smoke
-    ):
+    for path in window_remote(args.config, args.section, variants, args.seed, smoke=args.smoke):
         print(path)
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
     print(slices_remote(args.config, args.section, args.seed, variant=parse_overrides(args.set)))

@@ -134,24 +134,12 @@ class SASRec(nn.Module):
         return h @ self.item.weight[1:].T
 
 
-def scorer(
-    model: SASRec,
-    vocab: Vocab,
-    fallback: np.ndarray,
-    device: str,
-    offset: np.ndarray | None = None,
-) -> Callable:
+def scorer(model: SASRec, vocab: Vocab, fallback: np.ndarray, device: str) -> Callable:
     """Scores over the item table for the harness: -inf for items without a training row. A
     case none of whose history items has a training row gets `fallback`, the popularity rung's
-    scores (8.4-a, option b). `offset` [n_items] is added to the model's score of every item it
-    scores (the window's term, 8.11-j); a case that gets the fallback does not take it."""
+    scores (8.4-a, option b)."""
     item_of = torch.from_numpy(vocab.item_of).to(device)
     fallback_t = torch.from_numpy(fallback.astype(np.float32)).to(device)
-    shift = None
-    if offset is not None:
-        if offset.shape != fallback.shape or not np.isfinite(offset[vocab.item_of]).all():
-            raise ValueError("offset must hold a finite value for every item with a training row")
-        shift = torch.from_numpy(offset[vocab.item_of].astype(np.float32)).to(device)
 
     @torch.no_grad()
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
@@ -160,8 +148,7 @@ def scorer(
         seq_t = torch.from_numpy(seq).to(device)
         h = model(seq_t, torch.from_numpy(lengths).to(device))
         out = torch.full((len(seq), len(fallback)), -math.inf, device=device)
-        logits = model.logits(h)
-        out[:, item_of] = logits if shift is None else logits + shift
+        out[:, item_of] = model.logits(h)
         empty = ~(seq_t > 0).any(1)
         out[empty] = fallback_t
         return out
