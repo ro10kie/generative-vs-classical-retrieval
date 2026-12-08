@@ -1009,6 +1009,7 @@ def _sasrec_term_scorer(model, vocab, fallback: np.ndarray, device: str, offset:
     if offset.shape != fallback.shape or not np.isfinite(offset[vocab.item_of]).all():
         raise ValueError("offset must hold a finite value for every item with a training row")
     plain = sasrec.scorer(model, vocab, fallback, device)
+    fallback_t = torch.from_numpy(fallback.astype(np.float32)).to(device)
     shift = torch.zeros(len(fallback), dtype=torch.float32, device=device)
     scored = torch.from_numpy(vocab.item_of).to(device)
     shift[scored] = torch.from_numpy(offset[vocab.item_of].astype(np.float32)).to(device)
@@ -1016,8 +1017,9 @@ def _sasrec_term_scorer(model, vocab, fallback: np.ndarray, device: str, offset:
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         out = plain(history, hist_len)
         seq, _ = sasrec.encode(history, hist_len, vocab)
-        reads = torch.from_numpy((seq > 0).any(1)).to(device)  # the model's own cases
-        out[reads] += shift  # -inf, an item without a training row, stays -inf
+        nothing_to_read = torch.from_numpy(~(seq > 0).any(1)).to(device)
+        out += shift  # in place, every case; -inf, an item without a training row, stays -inf
+        out[nothing_to_read] = fallback_t  # and these cases get the popularity list back
         return out
 
     return score
