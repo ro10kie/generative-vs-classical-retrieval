@@ -31,6 +31,16 @@ def window_counts(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
     return np.bincount(tr.item[in_window], minlength=tr.n_items).astype(np.float64)
 
 
+def window_term(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
+    """The term of 8.11-j that SASRec's and the decoder's scores may take, for every item of the
+    table: the log of the item's add-one count in the popularity rung's window over its add-one
+    count in the whole training period, which is the difference of the two add-one log shares
+    less a constant that moves no rank. At most 0: 0 for an item whose training rows all lie in
+    the window and for an item without any, and lower the more of an item's rows are older."""
+    in_window, in_all = window_counts(tr, days, valid_start_ms), window_counts(tr, 0, 0)
+    return np.log((in_window + 1.0) / (in_all + 1.0))
+
+
 def popularity(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
     """`window_counts`, with -inf for an item without training rows."""
     counts = window_counts(tr, days, valid_start_ms)

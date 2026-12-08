@@ -326,6 +326,67 @@ def prior_remote(
     return write_prior_sweep(cfg, record)
 
 
+def window_remote(
+    config: str,
+    section: str,
+    variants: list[dict],
+    seed: int = 0,
+    beta: float | None = None,
+    smoke: bool = False,
+) -> list[Path]:
+    """The window's term of 8.11-j for kept SASRec or decoder models: one per variant (the
+    overrides of the section a model trained with; the empty variant is the section as written),
+    each in its own Modal GPU container, all in parallel (gvcr.m2.modal_app.window_valid). The
+    records are written here, to <results_dir>/window/. Seed 0 chooses its β; `beta` gives the
+    weight instead, as a later seed takes the one its seed 0 kept. `smoke`: on the stand-in, on
+    this machine, from the checkpoints its smoke runs left."""
+    from gvcr.m2.runs import window_scores, write_window_scores
+
+    jobs = []
+    for variant in variants:
+        changed = {section: variant} if variant else {}
+        jobs.append((variant, changed, load_config(config, smoke=smoke, overrides=changed or None)))
+    if smoke:
+        paths = []
+        for _, _, cfg in jobs:
+            ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
+            paths.append(
+                write_window_scores(cfg, window_scores(cfg, section, seed, ck, "cpu", beta=beta))
+            )
+        return paths
+    from gvcr.m2.modal_app import app, window_valid
+
+    state = clean_state()
+    paths, failed = [], []
+    with app.run(detach=True):
+        calls = [
+            (
+                variant,
+                cfg,
+                window_valid.spawn(config, {"_git": state, **changed}, section, seed, beta),
+            )
+            for variant, changed, cfg in jobs
+        ]
+        for variant, cfg, call in calls:
+            try:
+                record = wait_for(call)
+            except Exception as e:  # noqa: BLE001  one failure must not stop the others
+                failed.append(f"{json.dumps(variant)} seed {seed}: {type(e).__name__}: {e}")
+                print(f"FAILED {failed[-1]}", flush=True)
+                continue
+            path = write_window_scores(cfg, record)
+            by, tuned, own = cfg["eval"]["select"], record["metrics"], record["own"]["metrics"]
+            print(
+                f"{json.dumps(variant)} seed {seed}: beta {record['window']['beta']:g}, "
+                f"{by} {tuned['all'][by]:.4f}, without the term {own['all'][by]:.4f} -> {path}",
+                flush=True,
+            )
+            paths.append(path)
+    if failed:
+        raise RuntimeError(f"{len(failed)} of {len(calls)} scorings failed: {failed}")
+    return paths
+
+
 def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[dict]:
     """Write and log each rung of a launch's plan from its kept scores, skipping a rung this launch
     already recorded (a recording stopped part way); then log the launch done."""

@@ -16,6 +16,7 @@ from gvcr.m2.baselines import (
     covisitation_scorer,
     popularity,
     popularity_scorer,
+    window_term,
 )
 from gvcr.m2.data import convert
 from gvcr.m2.harness import Training, cases, load_dataset, training
@@ -49,6 +50,21 @@ def test_popularity_counts_the_window_and_cannot_score_unseen_items():
     assert popularity(tr, 3, start).tolist() == [0, 1, 2, -math.inf]  # rows from day 7 on
     scores = popularity_scorer(popularity(tr, 0, start))(np.zeros((5, 2), np.int32), np.ones(5))
     assert scores.shape == (5, 4)
+
+
+def test_the_window_term_is_the_log_of_the_add_one_counts_ratio():
+    day = MS_PER_DAY
+    # item 0: one old row; item 1: one old, one recent; item 2: two recent; item 3: no row
+    tr = _training([[0, 1, 2], [1, 2]], n_items=4, ts=[0, 5 * day, 9 * day, 8 * day, 9 * day])
+    term = window_term(tr, 3, 10 * day)  # the window: rows from day 7 on
+    assert term.tolist() == pytest.approx([math.log(1 / 2), math.log(2 / 3), 0.0, 0.0])
+    assert (term <= 0).all()
+    # An item without rows gets the value of an item whose rows all lie in the window (8.11-j).
+    assert term[3] == term[2] == 0.0
+    assert window_term(tr, 0, 10 * day).tolist() == [0.0] * 4  # the window is the whole period
+    assert window_term(tr, 1, 20 * day).tolist() == pytest.approx(
+        [math.log(1 / 2), math.log(1 / 3), math.log(1 / 3), 0.0]
+    )  # nothing in the window: only the whole period's counts are left
 
 
 def _brute_pairs(sequences, window, decay):
@@ -186,6 +202,30 @@ def test_sasrec_ranks_a_case_with_nothing_to_read_by_popularity(data):
     assert not torch.equal(s[1], expected)  # one item to read: the model
 
 
+def test_sasrec_adds_an_offset_to_the_items_it_scores_and_not_to_a_fallback_case(data):
+    ds, tr = data["ds"], data["tr"]
+    vocab = sasrec.Vocab.from_training(tr)
+    model = sasrec.SASRec(len(vocab), CAP, SMALL)
+    pop = popularity(tr, 0, 1_000)
+    unseen, seen = np.flatnonzero(~ds.item_seen), np.flatnonzero(ds.item_seen)
+    history = np.array([[unseen[0], unseen[1], -1], [seen[0], unseen[0], -1]], np.int32)
+    lengths = np.array([2, 2], np.int32)
+    offset = np.linspace(-3.0, 0.0, ds.n_items)
+    plain = sasrec.scorer(model, vocab, pop, "cpu")(history, lengths)
+    shifted = sasrec.scorer(model, vocab, pop, "cpu", offset)(history, lengths)
+    assert torch.equal(shifted[0], plain[0])  # ranked by popularity: the offset is not for it
+    expected = plain[1, seen] + torch.from_numpy(offset[seen].astype(np.float32))
+    assert torch.allclose(shifted[1, seen], expected, atol=0, rtol=0)
+    assert not torch.equal(shifted[1, seen], plain[1, seen])
+    assert torch.isneginf(shifted[1, unseen]).all()  # still not listed (8.3-d)
+    with pytest.raises(ValueError, match="finite value"):
+        sasrec.scorer(model, vocab, pop, "cpu", offset[:-1])
+    broken = offset.copy()
+    broken[seen[0]] = np.nan
+    with pytest.raises(ValueError, match="finite value"):
+        sasrec.scorer(model, vocab, pop, "cpu", broken)
+
+
 def test_a_checkpoint_loads_to_the_cpu_whatever_device_wrote_it(data, tmp_path):
     ds, tr, cfg = data["ds"], data["tr"], data["cfg"]
     path = tmp_path / "one.pt"
@@ -295,6 +335,123 @@ def test_sasrec_selecting_on_the_tenth_reports_all_validation_cases(data, tmp_pa
     valid = cases(load_dataset(cfg), "valid", int(cfg["eval"]["history_cap"]))
     assert out["metrics"]["all"]["cases"] == len(valid)
     assert out["selection"]["metrics"]["all"]["cases"] == len(half(valid)) < len(valid)
+
+
+@pytest.mark.parametrize("tenth", [False, True])
+@pytest.mark.parametrize("fixed", [None, 0.3])
+def test_sasrec_with_the_window_term_is_recorded_as_a_scoring_by_hand_gives_it(
+    tmp_path, monkeypatch, tenth, fixed
+):
+    """8.11-j for SASRec. The window cuts the training rows, so the term moves ranks; one
+    validation case has nothing to read and is ranked by popularity. Every number of the record
+    is set against a scoring written here."""
+    from gvcr.m2 import baselines, runs
+    from gvcr.m2.harness import Cases, evaluate
+
+    monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
+    sequences = synthetic_sequences()
+    sequences["U999"] = [  # its first case reads only an item without training rows
+        ("N_VALID", 1_950), ("I003", 1_960), ("I004", 1_970), ("I006", 1_980), ("I007", 1_990),
+    ]  # fmt: skip
+    write_split_files(tmp_path / "data", official_lines(sequences))
+    cfg = m2_config(tmp_path / "data", tmp_path / "results", cap=CAP)
+    convert(cfg)
+    days, betas, ks = 450, [0, 0.01, 0.03, 0.1, 0.3, 1.0], [1, 3, 5]
+    section = {**SMALL, "max_epochs": 6, "patience": 9, "seeds": [0], "gpu": "cpu"}
+    ev = {**cfg["eval"], "ks": ks, "select": "ndcg@3"}
+    cfg = {**cfg, "eval": ev, "popularity": {"days": days}, "sasrec": section}
+    ds = load_dataset(cfg)
+    tr, valid = training(ds, CAP), cases(ds, "valid", CAP)
+    # The term from the rows themselves.
+    in_training = ds.period == 0
+    in_window = in_training & (ds.ts >= cfg["split"]["valid_start_ms"] - days)
+    c_all = np.bincount(ds.item[in_training], minlength=ds.n_items)
+    c_window = np.bincount(ds.item[in_window], minlength=ds.n_items)
+    assert 0 < in_window.sum() < in_training.sum()
+    term = np.log((c_window + 1) / (c_all + 1))
+    assert len(set(term[ds.item_seen].round(6))) > 2 and (term[~ds.item_seen] == 0).all()
+    pop = runs._popularity(cfg, tr)
+    vocab = sasrec.Vocab.from_training(tr)
+    nothing_to_read = [
+        not ds.item_seen[h[:n]].any() for h, n in zip(valid.history, valid.hist_len, strict=True)
+    ]
+    assert sum(nothing_to_read) == 1
+
+    def by_hand(weights, beta, cs):
+        model = sasrec.SASRec(len(vocab), CAP, section)
+        model.load_state_dict(weights)
+        model.eval()
+
+        def fn(history, hist_len):
+            seq, lengths = sasrec.encode(history, hist_len, vocab)
+            with torch.no_grad():
+                h = model(torch.from_numpy(seq), torch.from_numpy(lengths))
+                logits = h @ model.item.weight[1:].T
+            out = torch.full((len(seq), ds.n_items), -math.inf)
+            shift = torch.from_numpy((beta * term[vocab.item_of]).astype(np.float32))
+            out[:, vocab.item_of] = logits + shift
+            for i in np.flatnonzero((seq == 0).all(1)):  # nothing to read: the popularity list
+                out[i] = torch.from_numpy(pop.astype(np.float32))
+            return out
+
+        return evaluate(fn, ds, cs, ks, 4)
+
+    def half(cs, *_):
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    if tenth:
+        cfg = {**cfg, "eval": {**ev, "select_on_tenth": True}}
+    selected_on = half(valid) if tenth else valid
+    ck = tmp_path / "ck"
+    out = runs.train_sasrec_valid(cfg, "sasrec", 0, "cpu", ck)
+    run_record = runs.write_sasrec_valid(cfg, "sasrec", 0, out)
+    weights = sasrec.load_checkpoint(ck / out["checkpoint"])["state"]["best_state"]
+    rec = runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas, beta=fixed)
+    json.dumps(rec, default=str)  # the record serialises
+    if fixed is None:
+        tried = {b: by_hand(weights, b, selected_on) for b in betas}
+        values = [tried[b]["all"]["ndcg@3"] for b in betas]
+        assert len(set(values)) > 2  # the betas do give different lists
+        beta = betas[values.index(max(values))]  # the first of the best
+        assert 0 < beta < betas[-1]
+        sel = rec["selection"]
+        assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
+        assert sel["metric"] == "ndcg@3"
+        assert sel["by_beta"] == {f"{float(b):g}": tried[b] for b in betas}
+    else:
+        beta = fixed
+        assert "selection" not in rec
+    assert rec["window"] == {"days": days, "beta": beta, "chosen": fixed is None}
+    assert rec["metrics"] == by_hand(weights, beta, valid)
+    assert rec["own"]["metrics"] == by_hand(weights, 0.0, valid) == out["metrics"]
+    assert rec["metrics"] != rec["own"]["metrics"]
+    rows = rec["target_training_rows"]
+    assert sum(g["cases"] for g in rows.values()) == len(valid)
+    assert rec["rung"] == "sasrec" and rec["checkpoint"] == out["checkpoint"]
+    assert rec["config_hash"] == json.loads(run_record.read_text())["config_hash"]
+    path = runs.write_window_scores(cfg, rec)
+    assert path.name == f"sasrec-{rec['config_hash']}-seed0-days{days}.json"
+    assert path.parent.name == "window" and json.loads(path.read_text())["own_against_run"] == 0.0
+    # A list at beta 0 that is not the run's is refused, and nothing is written over.
+    other = json.loads(json.dumps(rec, default=str))
+    other["own"]["metrics"]["seen"]["ndcg@3"] += 0.01
+    before = path.read_text()
+    with pytest.raises(ValueError, match="differs from the run's record"):
+        runs.write_window_scores(cfg, other)
+    assert path.read_text() == before
+    run_record.unlink()  # without the run's record there is nothing to set it against
+    assert json.loads(runs.write_window_scores(cfg, rec).read_text())["own_against_run"] is None
+    # Another seed takes the beta seed 0 kept; the betas start at 0 and rise.
+    with pytest.raises(ValueError, match="pass beta"):
+        runs.window_scores(cfg, "sasrec", 1, ck, "cpu", betas=betas)
+    for bad in ([0.5, 1.0], [0, 1.0, 1.0], [0, 2.0, 1.0], []):
+        with pytest.raises(ValueError, match="start at 0 and rise"):
+            runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=bad)
+    with pytest.raises(ValueError, match="not negative"):
+        runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas, beta=-0.5)
 
 
 def test_the_covisitation_scorer_leaves_the_deterministic_setting_as_it_was():

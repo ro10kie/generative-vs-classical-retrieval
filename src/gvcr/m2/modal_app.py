@@ -174,6 +174,25 @@ def prior_valid(
                        untrained)  # fmt: skip
 
 
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
+def window_valid(config: str, overrides: dict, section: str, seed: int, beta: float | None) -> dict:
+    """A kept SASRec or decoder model's lists with the window's term (8.11-j;
+    gvcr.m2.runs.window_scores), from its checkpoint on the volume, on a GPU with the
+    matrix-product precision it trained with. Returns the record; the caller writes it."""
+    import os
+
+    import torch
+
+    from gvcr.config import load_config
+    from gvcr.m2.runs import window_scores
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
+    return window_scores(cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", beta=beta)
+
+
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
 def test_scores(config: str, overrides: dict, plan: dict, digests: dict, launch_id: str) -> dict:
     """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a

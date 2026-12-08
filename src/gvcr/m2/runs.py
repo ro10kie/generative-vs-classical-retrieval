@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
+import math
 import uuid
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from gvcr.m2.baselines import (
     popularity_scorer,
     text_neighbours_scorer,
     window_counts,
+    window_term,
 )
 from gvcr.m2.beam import Trie, as_scores, beam_search
 from gvcr.m2.data import M2Paths
@@ -986,6 +989,142 @@ def write_prior_sweep(cfg: dict, record: dict) -> Path:
     name += f"-seed{record['seed']}" if record.get("seed") is not None else ""
     name += f"-days{record['prior']['days']}"
     return write_result(Path(cfg["paths"]["results_dir"]) / "prior" / f"{name}.json", record)
+
+
+def best_beta(betas: list[float], tried: list[dict], metric: str) -> float:
+    """The β whose list does best by `metric` over all of the cases it was tried on, seen and
+    unseen targets together (8.11-a); the smaller β on a tie. `tried`: each β's metrics, in the
+    order of `betas`, which rise."""
+    return betas[int(np.argmax([m["all"][metric] for m in tried]))]  # the first of the best
+
+
+def window_scores(
+    cfg: dict,
+    section: str,
+    seed: int,
+    checkpoint_dir: Path,
+    device: str,
+    betas: list[float] | tuple[float, ...] = PRIOR_BETAS,
+    beta: float | None = None,
+) -> dict:
+    """8.11-j: the lists of a kept SASRec or decoder model with the window's term
+    (`gvcr.m2.baselines.window_term`) added to its scores at a weight β.
+
+    Seed 0 chooses β: every β of `betas` is scored on the cases the run selected on (the tenth
+    of 8.9-d, or all validation cases), and the one with the best selection metric is kept, the
+    smaller on a tie. With `beta` that weight is taken as given, as a later seed takes the one
+    its seed 0 kept. All validation cases are then scored at the kept β and at 0, where the list
+    is the run's own: "own" must repeat the run's record (`write_window_scores` checks it).
+
+    SASRec's fallback cases, ranked by popularity, do not take the term. The decoder's listed
+    items take it before they are ranked; its search is unchanged. Returns the record."""
+    ev, c, kind = cfg["eval"], cfg[section], family(section)
+    if kind not in ("sasrec", "genret"):
+        raise ValueError(f"the window's term is for SASRec and the decoder, not {section!r}")
+    betas = [float(b) for b in betas]
+    if not betas or betas[0] != 0.0 or any(b <= a for a, b in itertools.pairwise(betas)):
+        raise ValueError("betas start at 0 and rise")
+    if beta is None and seed != 0:
+        raise ValueError(f"seed {seed} takes the beta its seed 0 kept: pass beta")
+    if beta is not None and float(beta) < 0:
+        raise ValueError("beta is not negative")
+    cap, ks, select_on = int(ev["history_cap"]), [int(k) for k in ev["ks"]], ev["select"]
+    ds = load_dataset(cfg)
+    tr = training(ds, cap)
+    valid = cases(ds, "valid", cap)
+    select = selection_cases(cfg, valid)
+    days = int(cfg["popularity"]["days"])
+    term = window_term(tr, days, int(cfg["split"]["valid_start_ms"]))
+    name = checkpoint_name(cfg, section, seed)
+    path = Path(checkpoint_dir) / name
+    extra: dict = {}
+    if kind == "sasrec":
+        model, vocab = sasrec.load_best(c, ev, tr, path, device)
+        fallback, chunk = _popularity(cfg, tr), int(ev["case_chunk"])
+
+        def scored(cs: Cases, weights: list[float], ranks: bool = False) -> list[dict]:
+            # One scoring a weight: a case that falls back on popularity keeps its list.
+            return [
+                evaluate(sasrec.scorer(model, vocab, fallback, device, w * term), ds, cs, ks,
+                         chunk, device, return_ranks=ranks)
+                for w in weights
+            ]  # fmt: skip
+    else:
+        model, codes = genret_train.load_best(path, device)
+        fn = _genret_valid_scorer(model, codes, ds, int(c["beams"]), device)
+        chunk, extra = int(c["eval_chunk"]), {"beams": int(c["beams"])}
+        term_t = torch.from_numpy(term.astype(np.float32)).to(device)
+
+        def scored(cs: Cases, weights: list[float], ranks: bool = False) -> list[dict]:
+            # One decoding for every weight: an item outside the list stays at -inf.
+            offsets = torch.stack([w * term_t for w in weights])
+            return evaluate_offsets(fn, ds, cs, ks, chunk, offsets, device, return_ranks=ranks)
+
+    selection = None
+    if beta is None:
+        tried = scored(select, betas)
+        beta = best_beta(betas, tried, select_on)
+        selection = {
+            "on": "tenth" if select is not valid else "all",
+            "cases": len(select),
+            "metric": select_on,
+            "by_beta": {content.beta_key(b): m for b, m in zip(betas, tried, strict=True)},
+        }
+    beta = float(beta)
+    results = scored(valid, [0.0] if beta == 0.0 else [0.0, beta], ranks=True)
+
+    def block(out: dict) -> dict:
+        rows = error_slices(out["ranks"], ds, valid, ks)["target_training_rows"]
+        return {"metrics": {k: v for k, v in out.items() if k != "ranks"},
+                "target_training_rows": rows}  # fmt: skip
+
+    key, config = rung_config(cfg, section)
+    return {
+        "experiment": "m2_window_term",
+        "rung": kind,
+        "section": section,
+        "period": "valid",
+        "category": cfg["data"]["category"],
+        "config_hash": key,
+        "config": config,
+        "checkpoint": name,
+        "checkpoint_sha256_16": file_digest(path),
+        "window": {"days": days, "beta": beta, "chosen": selection is not None, **extra},
+        **({"selection": selection} if selection else {}),
+        **block(results[-1]),
+        "own": block(results[0]),
+        "hardware": hardware(device),
+        **provenance(cfg, seed=seed),
+    }
+
+
+OWN_TOLERANCE = 1e-5  # between a run's record and its list scored again at β = 0
+
+
+def write_window_scores(cfg: dict, record: dict) -> Path:
+    """To <results_dir>/window/, named by the run and by the window, which is no part of a
+    SASRec or decoder hash. The list at β = 0 must repeat the run's validation record when that
+    record is here; the largest difference of a metric is kept in the record ("own_against_run",
+    None without the run's record), and one above OWN_TOLERANCE is refused: it would be the term
+    of another model."""
+    root = Path(cfg["paths"]["results_dir"])
+    name = f"{record['rung']}-{record['config_hash']}-seed{record['seed']}"
+    run = root / "valid" / f"{name}.json"
+    against = None
+    if run.exists():
+        theirs, ours = json.loads(run.read_text())["metrics"], record["own"]["metrics"]
+        against = max(
+            abs(float(theirs[part][k]) - float(ours[part][k]))
+            for part in ("all", "seen", "unseen")
+            for k in ours[part]
+            if not (math.isnan(float(theirs[part][k])) and math.isnan(float(ours[part][k])))
+        )
+        if not against <= OWN_TOLERANCE:
+            raise ValueError(
+                f"{name}: the list at beta 0 differs from the run's record by {against}"
+            )
+    record = {**record, "own_against_run": against}
+    return write_result(root / "window" / f"{name}-days{record['window']['days']}.json", record)
 
 
 def _no_prior_on_the_test_period(cfg: dict) -> None:

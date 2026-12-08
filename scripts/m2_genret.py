@@ -8,6 +8,8 @@ training and validation scoring.
     uv run python scripts/m2_genret.py codes --modal --seeds 0 1 2 [--set KEY=VALUE] [--config ...]
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
+    uv run python scripts/m2_genret.py window [--round NAME | --variants JSON] [--set KEY=VALUE]
+                                              [--seed 0] [--beta B] [--smoke]
     uv run python scripts/m2_genret.py test --checkpoints DIR --allow-heldout   # last step, once
                                             --expect reference=HASH --expect final=HASH
 
@@ -26,6 +28,10 @@ test: the reference-size and the frozen configuration, every seed, on the test p
 anything else is refused before any evaluation. --round NAME runs the variants of [rounds.genret] NAME of the configuration on top of the
 rung's own section (Home_and_Kitchen's search, docs/design.md 8.11), seed 0 unless --seeds says
 otherwise.
+window: the kept models of the same variants with the window's term added to the scores of the
+items their beam search lists (8.11-j), one Modal GPU container each; seed 0 chooses its weight
+on the cases the run selected on, and --beta gives the weight instead, as a later seed takes the
+one its seed 0 kept. Records go to <results_dir>/window/.
 Same as
 notebooks/m2_04_generative_retriever.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.genret_train.
@@ -37,7 +43,7 @@ from pathlib import Path
 
 from gvcr.config import load_config, parse_overrides
 from gvcr.m2.harness import catalogue, load_dataset
-from gvcr.m2.launch import codes_remote, run_valid, slices_remote
+from gvcr.m2.launch import codes_remote, run_valid, slices_remote, window_remote
 from gvcr.m2.runs import (
     collision_groups,
     genret_codes,
@@ -47,7 +53,7 @@ from gvcr.m2.runs import (
 )
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=["valid", "codes", "slices", "test"])
+parser.add_argument("mode", choices=["valid", "codes", "slices", "window", "test"])
 parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--section", default="genret", choices=["genret_reference", "genret"])
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
@@ -55,7 +61,8 @@ parser.add_argument("--stage", default=None, help="valid: a stage of [genret_tun
 parser.add_argument("--variants", default=None, help="valid: a JSON list of overrides")
 parser.add_argument("--round", default=None, help="valid: a list of [rounds.genret] (8.11)")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
-parser.add_argument("--seed", type=int, default=0, help="codes, slices: which seed")
+parser.add_argument("--seed", type=int, default=0, help="codes, slices, window: which seed")
+parser.add_argument("--beta", type=float, default=None, help="window: the weight, given")
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--modal", action="store_true", help="codes, slices: on Modal")
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
@@ -74,6 +81,17 @@ if args.mode == "test":
         cfg, args.checkpoints, allow_heldout=args.allow_heldout, expect=expect
     ):
         print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
+elif args.mode == "window":  # the kept models with the window's term (8.11-j)
+    listed = None
+    if args.round:
+        listed = load_config(args.config, smoke=args.smoke)["rounds"]["genret"][args.round]
+    elif args.variants:
+        listed = json.loads(args.variants)
+    variants = [fixed | v for v in listed] if listed else [fixed]
+    for path in window_remote(
+        args.config, args.section, variants, args.seed, args.beta, smoke=args.smoke
+    ):
+        print(path)
 elif args.mode == "codes" and args.modal:
     for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
         print(json.dumps(out, indent=1))
