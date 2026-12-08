@@ -7,7 +7,7 @@ and error analysis.
                                                [--smoke]
     uv run python scripts/m2_content.py slices --seed 0 --modal [--set KEY=VALUE]
     uv run python scripts/m2_content.py prior [--modal | --checkpoints DIR] [--untrained]
-                                              [--seed 0] [--set KEY=VALUE]
+                                              [--seed 0] [--set KEY=VALUE] [--days N]
     uv run python scripts/m2_content.py test --checkpoints DIR --allow-heldout   # last step, once
                                              --expect final=HASH
 
@@ -23,7 +23,7 @@ checkpoint (copy it from the volume with
 from the checkpoint on the volume.
 prior: nothing is trained; a trained seed's list, or with --untrained the text-neighbour list, is
 scored on all validation cases with the popularity rung's prior at each β of 8.11-e, written to
-<results_dir>/prior/.
+<results_dir>/prior/. --days N counts the prior in another window (0: all training rows).
 test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU;
 --expect names its validation hash, and anything else is refused before any evaluation.
 --round NAME runs the variants of [rounds.content] NAME of the configuration on top of the
@@ -63,6 +63,7 @@ parser.add_argument("--gpu", default=None)
 parser.add_argument("--smoke", action="store_true")
 parser.add_argument("--modal", action="store_true", help="slices, prior: on a Modal GPU")
 parser.add_argument("--untrained", action="store_true", help="prior: the text-neighbour list")
+parser.add_argument("--days", type=int, default=None, help="prior: its window, if not the rung's")
 args = parser.parse_args()
 
 fixed = parse_overrides(args.set)
@@ -77,11 +78,16 @@ if args.mode == "test":
     print(result["role"], json.dumps(result["metrics"]["all"], indent=1))
 elif args.mode == "prior" and args.modal:
     betas = list(PRIOR_BETAS)
-    print(prior_remote(args.config, "content", args.seed, betas, args.untrained, variant=fixed))
-elif args.mode == "prior":
-    cfg = load_config(
-        args.config, smoke=args.smoke, overrides={"content": fixed} if fixed else None
+    print(
+        prior_remote(
+            args.config, "content", args.seed, betas, args.untrained, variant=fixed, days=args.days
+        )
     )
+elif args.mode == "prior":
+    changed = {"content": fixed} if fixed else {}
+    if args.days is not None:
+        changed["popularity"] = {"days": args.days}
+    cfg = load_config(args.config, smoke=args.smoke, overrides=changed or None)
     record = prior_sweep(
         cfg, "content", args.seed, args.checkpoints, "cpu", list(PRIOR_BETAS), args.untrained
     )

@@ -75,6 +75,10 @@ pilot = [  # stage 0: 2,000 steps each, for its time per step
 pilot_depth = [  # the same for a decoder of 8 layers
   {dec_layers = 8, max_steps = 2000, eval_every = 1000},
 ]
+pilot_levels = [  # and for four levels: their largest collision group is 214, 197 and 151 items
+                  # (seeds 0 to 2), so 512 collision codes, the power of two above 1.5 times it
+  {levels = 4, collision_codes = 512, max_steps = 2000, eval_every = 1000},
+]
 
 [rounds.content]
 pilot = [  # stage 0 (8.11-e): relevance alone in batches of 16,384, to its stop, scored with the

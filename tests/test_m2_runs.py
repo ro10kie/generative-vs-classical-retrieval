@@ -120,10 +120,15 @@ def test_a_content_tower_with_a_prior_reports_its_beta_and_content_alone(cfg, tm
     assert (
         sum(g["cases"] for g in rows.values()) == sweep["by_beta"]["0"]["metrics"]["all"]["cases"]
     )
-    assert write_prior_sweep(with_prior, sweep).name == f"content-{key}-seed0.json"
+    assert write_prior_sweep(with_prior, sweep).name == f"content-{key}-seed0-days0.json"
     untrained = prior_sweep(with_prior, "content", 0, None, "cpu", [0.0, 1.0], untrained=True)
     assert untrained["rung"] == "text_neighbours" and "checkpoint" not in untrained
     assert write_prior_sweep(with_prior, untrained).name.startswith("text_neighbours-")
+    # A tower trained without a prior can be swept in any window: the window is the record's.
+    train_content_valid(cfg, "content", 0, "cpu", ck)
+    other = prior_sweep({**cfg, "popularity": {"days": 30}}, "content", 0, ck, "cpu", [0.0])
+    assert other["prior"]["days"] == 30 and other["config_hash"] == plain_key
+    assert write_prior_sweep(cfg, other).name == f"content-{plain_key}-seed0-days30.json"
     # The test step does not score a prior yet: it refuses before reading anything.
     with pytest.raises(NotImplementedError, match="prior"):
         run_content_test(with_prior, ck, allow_heldout=True, expect={"final": key})

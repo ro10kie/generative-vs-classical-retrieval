@@ -969,8 +969,10 @@ def prior_sweep(
 
 
 def write_prior_sweep(cfg: dict, record: dict) -> Path:
+    """Named by the list and by the prior's window, which is no part of the list's hash."""
     name = f"{record['rung']}-{record['config_hash']}"
     name += f"-seed{record['seed']}" if record.get("seed") is not None else ""
+    name += f"-days{record['prior']['days']}"
     return write_result(Path(cfg["paths"]["results_dir"]) / "prior" / f"{name}.json", record)
 
 

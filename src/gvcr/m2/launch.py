@@ -305,14 +305,18 @@ def prior_remote(
     betas: list[float],
     untrained: bool = False,
     variant: dict | None = None,
+    days: int | None = None,
 ) -> Path:
     """A trained seed's list, or with `untrained` the text-neighbour list, scored on all
     validation cases with the prior at every β on a Modal GPU (gvcr.m2.modal_app.prior_valid);
-    the record is written here, to <results_dir>/prior/."""
+    the record is written here, to <results_dir>/prior/. `days`: the prior's window when it is
+    not the popularity rung's (0: all training rows)."""
     from gvcr.m2.modal_app import app, prior_valid
     from gvcr.m2.runs import write_prior_sweep
 
     changed = {section: variant} if variant else {}
+    if days is not None:
+        changed["popularity"] = {"days": int(days)}
     cfg = load_config(config, overrides=changed or None)
     state = clean_state()
     with app.run(detach=True):
