@@ -24,11 +24,16 @@ def has_training_rows(tr: Training) -> np.ndarray:
     return np.bincount(tr.item, minlength=tr.n_items) > 0
 
 
-def popularity(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
+def window_counts(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
     """Each item's training rows in the last `days` days before the first cut-off (0: all
-    training rows), as float64; -inf for an item without training rows."""
+    training rows), as float64; 0 for an item with none."""
     in_window = tr.ts >= valid_start_ms - days * MS_PER_DAY if days else np.ones(len(tr.ts), bool)
-    counts = np.bincount(tr.item[in_window], minlength=tr.n_items).astype(np.float64)
+    return np.bincount(tr.item[in_window], minlength=tr.n_items).astype(np.float64)
+
+
+def popularity(tr: Training, days: int, valid_start_ms: int) -> np.ndarray:
+    """`window_counts`, with -inf for an item without training rows."""
+    counts = window_counts(tr, days, valid_start_ms)
     counts[~has_training_rows(tr)] = -np.inf
     return counts
 

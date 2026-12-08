@@ -263,6 +263,32 @@ def rank_cases(
     return ranks
 
 
+def rank_cases_offsets(
+    score_fn: ScoreFn,
+    cs: Cases,
+    in_catalogue: np.ndarray,
+    chunk: int,
+    offsets: torch.Tensor,
+    device: str = "cpu",
+) -> np.ndarray:
+    """As `rank_cases`, once per row of `offsets` [n, n_items]: the target's rank when that row
+    is added to every case's scores. A term that depends on the item alone then costs no second
+    scoring. Returns [n, cases]."""
+    mask = torch.from_numpy(np.ascontiguousarray(in_catalogue)).to(device)
+    offsets = torch.as_tensor(offsets, device=device)
+    ranks = np.empty((len(offsets), len(cs)), dtype=np.int64)
+    for start in range(0, len(cs), chunk):
+        part = slice(start, start + chunk)
+        scores = torch.as_tensor(score_fn(cs.history[part], cs.hist_len[part]), device=device)
+        if not scores.is_floating_point():
+            scores = scores.double()
+        targets = torch.from_numpy(cs.target[part]).to(device)
+        for i, row in enumerate(offsets):
+            shifted = scores + row.to(scores.dtype)[None, :]
+            ranks[i, part] = target_ranks(shifted, targets, mask).cpu().numpy()
+    return ranks
+
+
 def _block(ranks: np.ndarray, ks: list[int]) -> dict:
     out: dict = {"cases": int(ranks.size)}
     for k in ks:
@@ -315,6 +341,13 @@ def evaluate(
     `return_ranks`, every case's rank under "ranks", for error_slices)."""
     in_catalogue = catalogue(ds, cs.period)
     ranks = rank_cases(score_fn, cs, in_catalogue, chunk, device)
+    return _evaluated(ranks, ds, cs, in_catalogue, ks, return_ranks)
+
+
+def _evaluated(
+    ranks: np.ndarray, ds: Dataset, cs: Cases, in_catalogue: np.ndarray, ks: list[int],
+    return_ranks: bool,
+) -> dict:  # fmt: skip
     seen = ds.item_seen[cs.target]
     out = metrics(ranks, seen, ks)
     out["random_line"] = random_line(
@@ -324,6 +357,23 @@ def evaluate(
     if return_ranks:
         out["ranks"] = ranks
     return out
+
+
+def evaluate_offsets(
+    score_fn: ScoreFn,
+    ds: Dataset,
+    cs: Cases,
+    ks: list[int],
+    chunk: int,
+    offsets: torch.Tensor,
+    device: str = "cpu",
+    return_ranks: bool = False,
+) -> list[dict]:
+    """`evaluate`'s result once per row of `offsets` [n, n_items], each row added to every
+    case's scores (`rank_cases_offsets`)."""
+    in_catalogue = catalogue(ds, cs.period)
+    ranks = rank_cases_offsets(score_fn, cs, in_catalogue, chunk, offsets, device)
+    return [_evaluated(r, ds, cs, in_catalogue, ks, return_ranks) for r in ranks]
 
 
 def unseen_in_history(ds: Dataset, cs: Cases) -> np.ndarray:

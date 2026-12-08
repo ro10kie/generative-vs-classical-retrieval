@@ -272,6 +272,37 @@ def test_evaluate_reports_groups_and_the_random_line(setup):
     assert out["random_line"]["unseen_items"] == 1  # N_VALID
 
 
+def test_offsets_are_ranked_as_scores_with_the_offset_added(setup):
+    from gvcr.m2.harness import evaluate_offsets
+
+    ds = setup["ds"]
+    cs = cases(ds, "valid", CAP)
+    rng = np.random.default_rng(2)
+    table = rng.standard_normal((len(cs), ds.n_items)).astype(np.float32)
+    offsets = torch.from_numpy(rng.standard_normal((3, ds.n_items)).astype(np.float32))
+    offsets[0] = 0.0
+
+    def rows_in_order(shift=None):
+        done = [0]
+
+        def score(history, hist_len):
+            out = table[done[0] : done[0] + len(history)]
+            done[0] += len(history)
+            return out if shift is None else out + shift[None, :]
+
+        return score
+
+    many = evaluate_offsets(rows_in_order(), ds, cs, [1, 3], 3, offsets, return_ranks=True)
+    assert len(many) == 3
+    for row, got in zip(offsets, many, strict=True):
+        want = evaluate(rows_in_order(row.numpy()), ds, cs, [1, 3], chunk=3, return_ranks=True)
+        assert got["ranks"].tolist() == want["ranks"].tolist()
+        assert got["all"] == want["all"] and got["random_line"] == want["random_line"]
+    plain = evaluate(rows_in_order(), ds, cs, [1, 3], chunk=len(cs), return_ranks=True)
+    assert many[0]["ranks"].tolist() == plain["ranks"].tolist()  # a zero offset changes nothing
+    assert many[1]["ranks"].tolist() != plain["ranks"].tolist()
+
+
 def test_case_counts(setup):
     seqs = setup["seqs"]
     assert set(case_counts(setup["ds"], CAP)["periods"]) == {"train", "valid"}
