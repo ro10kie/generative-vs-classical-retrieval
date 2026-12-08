@@ -490,6 +490,27 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
     path = runs.write_window_scores(cfg, rec)
     assert json.loads(path.read_text())["own_against_run"] == 0.0
     assert runs.seed0_beams(cfg, "genret_reference") == width
+    # Which decoding feeds which list: at β = 0 the fixture's widths list the same first items,
+    # so each scoring is marked here with the width it decoded with.
+    with monkeypatch.context() as marking:
+        build, score = runs._genret_valid_scorer, runs.evaluate_offsets
+
+        def marked_scorer(model, codes, ds, beams, device):
+            fn = build(model, codes, ds, beams, device)
+            fn.width = beams
+            return fn
+
+        def marked_scores(fn, *args, **kwargs):
+            return [{**m, "decoded_with": fn.width} for m in score(fn, *args, **kwargs)]
+
+        marking.setattr(runs, "_genret_valid_scorer", marked_scorer)
+        marking.setattr(runs, "evaluate_offsets", marked_scores)
+        marked = runs.window_scores(
+            cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=widths
+        )
+    assert marked["metrics"]["decoded_with"] == width
+    assert marked["without_term"]["metrics"]["decoded_with"] == width
+    assert marked["own"]["metrics"]["decoded_with"] == own
     # A seed 0 that keeps the run's own width records no third list.
     narrow0 = runs.window_scores(
         cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=[own]
