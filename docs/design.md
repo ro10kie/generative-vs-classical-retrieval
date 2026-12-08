@@ -1258,7 +1258,7 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
 Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger catalogue is the point of the milestone); two seeds; a decoder trained for less than the cap in its final runs under option (a), since it is the rung furthest from fitting.
 
 
-**8.11-i Stage 0 (2026-12-07).** Validation only. Records: `results/m2/valid/`, `results/m2/slices/`, `results/m2/codes/`, `results/m2/prior/`. One run was still training when this was written: the content two-tower's pilot.
+**8.11-i Stage 0 (2026-12-07).** Validation only. Records: `results/m2/valid/`, `results/m2/slices/`, `results/m2/codes/`, `results/m2/prior/`.
 
 - **Co-visitation's window** (the tenth, NDCG@10; `scripts/m2_baselines.py valid covisit --grid home3 --modal`): .00397 with a window of 50 and .00396 with 100, against .00398 for the chosen 20. The configuration stays, and so does the gate's bar.
 - **SASRec's times**, one epoch each in TF32 (`--round pilot`):
@@ -1311,5 +1311,24 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
     - **(a) Every trained rung may add the window's counts at scoring (recommended).** For SASRec and the decoder, whose scores already hold the whole period's frequency, the term is β times the difference of the two log shares, the window's less the whole period's, with β chosen on the tenth for the kept model, 0 included. It costs no training. It needs code for the two rungs' validation and test scoring.
     - (b) As decided so far: the content two-tower alone has the prior. The table above is reported next to its result, and the comparison with the other rungs is read with it.
     - (c) The content two-tower's prior over all training rows. No trained rung then has the window; the popularity rung keeps it.
-- **The content two-tower's pilot** (`--round pilot`: relevance alone, batches of 16,384, the prior at seven βs after every pass). After 20 passes its best NDCG@10 on the tenth is .0044 at β = 0.5, above co-visitation's .0040 there, with the loss still falling slowly; a pass with its seven rankings takes about 1.9 minutes. Its record and its breakdown at β = 0 are added when it stops.
-- **What stage 0 changes in round A:** nothing. The three tables run as fixed. For the decoder's final configuration the steps under the cap are those of the table above.
+- **The content two-tower's pilot** (`--round pilot`: relevance alone, batches of 16,384, the prior at seven βs after every pass; seed 0; `results/m2/valid/content-714ed97725-seed0.json`, `results/m2/slices/content-714ed97725-seed0.json`). It trained its 60 passes in 109 minutes on an H100 and was not stopped early. All validation cases, with Recall@50 by the target's training rows:
+
+  | | NDCG@10 | Recall@50 | none | 1 to 4 | 5 to 19 | 20 or more |
+  |---|---|---|---|---|---|---|
+  | Share of the cases | | | 14.9% | 8.5% | 15.5% | 61.1% |
+  | The pilot with the prior (β = 0.5, pass 35) | .0044 | .0238 | .0002 | .0013 | .0034 | .0378 |
+  | The pilot on content alone (β = 0, pass 47) | .0020 | .0090 | .0049 | .0063 | .0069 | .0110 |
+  | The untrained text-neighbour list | .0018 | .0086 | .0093 | .0095 | .0102 | .0079 |
+  | The corrected tower of the first runs, seed 0 | .0027 | .0156 | .0004 | .0001 | .0002 | .0253 |
+  | The first decoder, seed 0 | .0033 | .0153 | .0001 | .0002 | .0003 | .0250 |
+
+  - With the prior it is the first trained list above co-visitation over all validation cases: .0044 against .0041 in NDCG@10, which is the threshold of 8.11-a and no more, and .0238 against .0149 in Recall@50 (popularity: .0029, .0156). Its gain is on targets with 20 or more training rows. It finds a few targets with fewer, and almost no unseen one (a random list of 50 unseen items finds .0007 of them).
+  - The kept β is 0.5, where the towers trained with 1,023 candidates were best at 1. A reading, not a tested statement: an item is among the candidates of most batches once its share of the training targets is above one in the batch's positions, which is about 1,100 targets a pass at 16,384 positions and about 18,000 at 1,024. With the larger batches the towers learn part of the popularity of many more items themselves, as the note on the candidates in 8.11-e says.
+  - On content alone it is level with the untrained list over all cases. It is below that list in the three groups with fewer than 20 training rows, unseen targets included, and above it only with 20 or more. The rule of 8.11-e asks for every group, so round A is run as written. In three groups of four, 60 passes of training on relevance alone have not made the towers rank a target better than the text vectors do untrained. Row 3 of round A is the row aimed at that.
+  - The stop did not work as meant. Each β keeps its own best and any of them resets the patience; with seven βs the run never went ten passes without one of them improving, and it trained to its cap. On the tenth the kept β's value was .00442 at pass 18, .00446 at pass 30 and .00448 at pass 35. A replay of the recorded curve: a cap of 30 passes keeps .00446 in half the time; a patience of 10 read on the best value alone stops after pass 45 with the same kept pass.
+  - The run cost about $9, against the $3 to $7 that 8.11-h takes for a content run.
+  - **Open, to be decided before round A's content rows are run:** how long a content run trains.
+    - **(a) At most 30 passes for every content run of rounds A and B and of the final seeds; the pilot's configuration is run again at 30 passes next to round A's rows, so that the four rows follow one rule (recommended).** About half the cost of a run. What it gives up, by the pilot's curve: .00002 of NDCG@10 on the tenth at the kept β, against a threshold of .0003. A guess: a row with smaller batches makes more steps a pass and needs fewer passes; nothing measured says what wider towers need.
+    - (b) As decided: at most 60 passes with a patience of 10, which will rarely stop a run. A content run then costs about $9, more for the rows with smaller batches or wider towers, and the rung about twice what 8.11-h lists. The pilot's record stands as row 2.
+    - (c) The patience is read on the best value alone, a change in the training loop (core module). By the replay it saves a quarter of a run.
+- **What stage 0 changes in round A:** nothing in the three tables, which run as fixed. For the decoder's final configuration the steps under the cap are those of the table above. Two points are open, both stated above: whether the other trained rungs get the window's counts, and how long a content run trains.

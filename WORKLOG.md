@@ -19,7 +19,7 @@ Validation only. The protocol, its choices and stage 0's tables: `docs/design.md
   - one epoch of SASRec at widths 128 and 256, for their times;
   - the error analysis of the first decoder's seed 0, the tokenizer fitted with four levels for three seeds, and 2,000 steps of four decoder variants, for their times;
   - the uncorrected content towers of the entry below and the untrained text-neighbour list, scored with the popularity rung's counts as a prior at seven weights, with nothing trained; the same towers with the prior counted over all training rows;
-  - a content two-tower trained on relevance alone in batches of 16,384 with the prior at every weight after each pass (still training).
+  - a content two-tower trained on relevance alone in batches of 16,384 with the prior at every weight after each pass, to its 60 passes, and its error analysis for both of its lists.
 
 **Found.**
 - **A short run does not rank configurations.** On Video_Games' 24 SASRec configurations the rank correlation between the best NDCG@10 of the first 3 epochs and the final value is −0.49, and +0.73 only at 30 epochs; the configuration that ends best is 15th after 3. For the decoder it is +0.48 at a quarter of the schedule. The protocol therefore trains every compared configuration in full, six a rung in two rounds (an ad hoc computation over `results/m2/valid/`).
@@ -34,12 +34,16 @@ Validation only. The protocol, its choices and stage 0's tables: `docs/design.md
   - The untrained text-neighbour list with the prior: .0183 and .0033.
   - The best β is 1 in both, the value the training fits. At β = 1 the list finds no unseen target on Home_and_Kitchen and few on Video_Games (.0074 against .0723 at β = 0).
 - **Much of that is the window.** With the prior counted over all training rows the Video_Games tower reaches .0198, level with the corrected tower; the 90-day window adds the rest. On Home_and_Kitchen all rows give .0034 and the 365-day window .0038. SASRec, the decoder and the corrected tower learn an item's frequency over the whole training period and do not have this.
-- **The content pilot**, after 20 passes: .0044 on the tenth at β = 0.5, above co-visitation's .0040 there.
+- **The content pilot** (seed 0, 60 passes in 109 minutes on an H100; all validation cases).
+  - With the prior at β = 0.5: NDCG@10 .0044 and Recall@50 .0238. It is the first trained list above co-visitation (.0041, .0149), in NDCG@10 by the threshold and no more. By the target's training rows (none, 1 to 4, 5 to 19, 20 or more) its Recall@50 is .0002, .0013, .0034 and .0378: the gain is on targets with 20 or more rows, where the corrected tower had .0253 and the first decoder .0250.
+  - On content alone (β = 0): .0020 and .0090, level with the untrained text-neighbour list (.0018, .0086). By the same groups .0049, .0063, .0069 and .0110, against the untrained list's .0093, .0095, .0102 and .0079: below it on every target with fewer than 20 rows, above it with 20 or more.
+  - The kept β is 0.5; the towers trained with 1,023 candidates were best at 1.
 
 **Failed.**
 - **The protocol's first draft** screened 8 configurations a rung on short runs and took 2 to the end. The records above say such a screen picks the wrong ones. It also had a decoder stage that its own patience and a time limit set only by the container's timeout would have cut, a prior counted over all training rows, which is the weakest popularity list, and a cost table whose low end alone was above what the usage ceiling leaves.
 - **The first tests of the prior at the level of a run** used a window that made the prior flat, so no β changed a rank and ten deliberate faults passed. The tests now use a window that cuts the training rows and set every recorded number against a scoring written in the test.
 - **The seeds' β.** As first written, a seed other than 0 reported at its own best β, so three seeds of one configuration could have mixed three weights. It is now refused without the β its seed 0 kept.
+- **The content pilot's stop.** Each β keeps its own best pass and any of them resets the patience. With seven βs the run never went ten passes without one of them improving, so a patience of 10 did not end it and it trained to its cap of 60. On the tenth the kept β's value was .00442 at pass 18, .00446 at pass 30 and .00448 at pass 35. The run took 109 minutes, where the protocol's cost table assumed 35 to 85 for a content run.
 
 **Technical decisions** (8.11, decided as recommended).
 - Selection by NDCG@10 over all validation cases; a difference below .0003 is not counted.
@@ -48,7 +52,7 @@ Validation only. The protocol, its choices and stage 0's tables: `docs/design.md
 - The untrained text-neighbour list is a reference line under both of Home_and_Kitchen's tables. What the history cap costs is not measured.
 - M1's two-tower is not run again for the form of its correction (6.1-g).
 
-**Next.** Whether the other trained rungs get the window's counts at scoring (8.11-i, open). The content pilot's record. Then round A of the three rungs.
+**Next.** Two open points of 8.11-i: whether the other trained rungs get the window's counts at scoring, and how long a content run trains. Then round A of the three rungs.
 
 ## 2026-12-07 (milestone 2, checkpoint 3: three diagnostics after the review)
 
