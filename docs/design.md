@@ -1365,8 +1365,59 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
   - The guess was wrong for SASRec: for both models every positive weight is below β = 0, and the more the further. These are models of one epoch; round A's are scored when they end.
   - The term improves the order of the decoder's lists: NDCG@10 .0033 to .0039 over all validation cases. With 50 beams it cannot change which items a list holds, and Recall@50 does not move. Its Recall@50 on unseen targets stays .0001.
   - Each list at β = 0 repeats its run's record with a difference of 0 in every metric, scored on an H100 for runs of an H200 (SASRec) and an H100 (the decoder).
-  - A SASRec scoring took about half an hour of an H100, for seven scorings of the tenth and one of all cases; the decoder's at most a quarter of an hour, after waiting for a GPU. The estimate above is too low: about $25 to $30 over the search for both rungs.
+  - A SASRec scoring took about half an hour from its launch and the decoder's about three quarters, much of it waiting for a GPU while round A's ten runs held them. On round A's models (8.11-k) a scoring takes about 6 minutes for SASRec and about 11 for the decoder, which is the estimate above.
 - **In the code.**
   - Built (2026-12-07): d as a function of the training rows (`gvcr.m2.runs.window_term`); the scoring job and its record (`gvcr.m2.runs.window_scores`, `scripts/m2_sasrec.py window`, `scripts/m2_genret.py window`). The decoder's listed items take the term through `gvcr.m2.harness.evaluate_offsets`, in the harness's form of a list (8.3-f): one decoding of the cases for every β, and no change to the search or to any core module. SASRec is scored once a β, because a case with nothing to read is ranked by popularity (8.4-a) and does not take the term. The term stays out of SASRec's own module, whose source is part of the digest an unfinished run is resumed under.
   - What a record is held to before it is written (`check_window_scores`), after a review of the first version found that none of it was: the run has finished; its validation record is here and describes the scored checkpoint (its digest); the list at β = 0 repeats that record in every metric of all, seen and unseen cases to within .00001; a seed other than 0 was scored at the β its seed 0 chose, which is read from seed 0's record and never typed.
   - Still to build: the validation table's two lines for a rung from `results/m2/window/` (`gvcr.m2.report`) and the notebooks' cells for the scoring, with the checkpoint's tables; for the final step, the two rungs' β in their test paths and in the held-out log's configuration, so that a list with the term is one evaluated configuration, and the beam width chosen together with β (8.11-g).
+
+**8.11-k Round A (2026-12-08).** Validation only, seed 0, all validation cases; the pass, epoch or step of a run is kept on the tenth. Ten runs on H100s from commit `0435057` (`--round a`), and the content pilot of 8.11-i as the content rung's row 2. Records: `results/m2/valid/`, `results/m2/window/`, `results/m2/slices/`. Every list at β = 0 of a window record repeats its run's record with a difference of 0.
+
+- **SASRec.** Every run was stopped by its patience of 6.
+
+  | | Width | Dropout | Weight decay | Best epoch | Minutes | NDCG@10, Recall@50 | β | With the term |
+  |---|---|---|---|---|---|---|---|---|
+  | 1 | 128 | 0.2 | 0 | 3 of 9 | 50 | .00371, .0196 | 0.25 | .00370, .0198 |
+  | 2 | 256 | 0.4 | 0 | 9 of 15 | 118 | .00314, .0170 | 0 | .00314, .0170 |
+  | 3 | 128 | 0.4 | 1e-5 | 20 of 26 | 148 | .00359, .0193 | 0.25 | .00359, .0195 |
+  | 4 | 256 | 0.2 | 1e-5 | 18 of 24 | 191 | .00401, .0207 | 0.25 | .00401, .0210 |
+
+  - Row 4 is the best, and it is level with co-visitation (.00411) and not above it.
+  - Each setting's two values over two runs each: dropout 0.2 is ahead of 0.4 by .0005 and weight decay 1e-5 of none by .0004, both more than the threshold; the widths do not differ (.0001).
+  - Without weight decay the validation value falls from its third epoch (row 1) while the training loss goes on falling; with 1e-5 the loss settles and the value holds.
+  - The window's term changes nothing for SASRec: where a β of 0.25 is kept, NDCG@10 over all cases moves by .00002 at most, down in one row and up in two, and Recall@50 rises by .0002. The first check's two models said the same (8.11-j).
+- **The generative retriever.** 150,000 steps each, 50 beams; no run stops early.
+
+  | | Learning rate | Weight decay and dropout | Last training loss | NDCG@10, Recall@50 | β | With the term |
+  |---|---|---|---|---|---|---|
+  | the first runs | 0.002 | 0.05 and 0.1 | 3.13 | .00326, .0153 | 0.75 | .00389, .0153 |
+  | 1 | 0.001 | 0.05 and 0.1 | 3.14 | .00339, .0157 | 0.75 | .00395, .0157 |
+  | 2 | 0.0005 | 0.05 and 0.1 | 3.15 | .00335, .0155 | 0.75 | .00388, .0155 |
+  | 3 | 0.001 | neither | 2.89 | .00424, .0187 | 0.75 | .00454, .0187 |
+
+  - The regularisers were what held it back, not the learning rate: without them the training loss is lower by a quarter of a nat and the list is ahead by .0009 before the term and .0006 with it. The two rates with the regularisers are level with the first runs.
+  - Every curve is still rising at its end: the kept step is the last or the one before.
+  - The term adds .0003 to row 3 and .0005 to .0006 to the others, by the order inside the list alone: with 50 beams Recall@50 cannot move. With it row 3 is above co-visitation by .0004.
+  - By the target's training rows, row 3 with the term: Recall@50 .0000, .0001, .0005 and .0304. It finds targets with 20 or more training rows and no other, as before.
+- **The content two-tower**, relevance alone with the prior of 8.11-e. Rows 1, 3 and 4 were stopped by the patience of 10, so the reading of 8.11-i, that it would rarely stop a run, was wrong.
+
+  | | Configuration | Passes | Minutes | β | NDCG@10, Recall@50 | On content alone | Alone, Recall@50 by the target's training rows: none, 1 to 4, 5 to 19, 20 or more |
+  |---|---|---|---|---|---|---|---|
+  | 1 | batches of 4,096 | 58 | 88 | 0.75 | .00455, .0240 | .00102, .0059 | .0046, .0059, .0065, .0061 |
+  | 2 | batches of 16,384 (the pilot) | 60 | 109 | 0.5 | .00442, .0238 | .00197, .0090 | .0049, .0063, .0069, .0110 |
+  | 3 | 16,384; the query plus the last history item's vector | 45 | 70 | 0.5 | .00460, .0245 | .00220, .0101 | .0055, .0069, .0077, .0122 |
+  | 4 | 16,384; towers twice as wide | 34 | 64 | 0.5 | .00459, .0242 | .00199, .0093 | .0048, .0065, .0072, .0113 |
+  | | The untrained text-neighbour list | | | | | .00175, .0086 | .0093, .0095, .0102, .0079 |
+
+  - With the prior the four rows lie within .0002 of each other, which is less than the threshold: by 8.11-a none is ahead. All four are above co-visitation, rows 3 and 4 by .0005.
+  - With the prior every row finds targets with 20 or more training rows (.038 to .039) and almost no unseen one.
+  - On content alone row 3 is the best in every group, and row 1, with the smaller batches, the weakest by far on targets with 20 or more rows. No row reaches the untrained list on a target with fewer than 20 rows: the query's sum with the last item's vector, the row aimed at that, closes about a seventh of the gap on unseen targets (.0055 against .0049 and .0093).
+- **The rungs' best rows against the two baselines** (NDCG@10, Recall@50): popularity .0029, .0156; co-visitation .0041, .0149; SASRec .0040, .0210; the generative retriever .0045, .0187; the content two-tower .0046, .0242 to .0245 (rows 4 and 3). The gate of 8.11-b is read after round B.
+- **What the rules of 8.11 give for round B.**
+  - SASRec (8.11-c), at row 4: a learning rate of 0.0005; 4 layers; and one more run for each setting whose two values differ by more than the threshold, one step further: dropout 0.1, and weight decay 1e-4. Four runs. An epoch with 4 layers is timed first, so that its run gets the number of epochs that fits the cap.
+  - The generative retriever (8.11-d), at row 3: a decoder of 8 layers; four levels of 256 codes; width 256 with a feed-forward size of 2,048. Three runs. No run at a lower rate, since the best rate is not the lowest tried.
+  - The content two-tower (8.11-e), at the row that is carried on: temperature 0.1; a learning rate of 0.003. Two runs.
+  - **Open, to be decided before round B: which content row is carried on.** The four do not differ, and 8.11-a then takes the one that trained in less time.
+    - **(a) Row 4, by the rule as it was fixed (recommended).** It trained 64 minutes, against 70 for row 3. It has three times the parameters of the others (2.4M against 0.8M) and vectors of 256 numbers, which the latency comparison of checkpoint 4 will carry.
+    - (b) Row 3. It is level with row 4 with the prior, the best on content alone in every group, and as small as the first runs' towers. It is 6 minutes behind only because its patience ran out later. Taking it is a choice made after the results, which the rule was fixed to avoid.
+    - (c) Both, each with round B's two changes. Four runs in place of two, and two more configurations than the six of 8.11-b.

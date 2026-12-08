@@ -2,6 +2,37 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-08 (milestone 2, checkpoint 3: round A and the window's term)
+
+Validation only, seed 0. Tables and what the rules give for round B: `docs/design.md`, 8.11-j and 8.11-k.
+
+**Tried.**
+- Round A of the three trained rungs on Home_and_Kitchen (`--round a`), ten runs side by side on H100s:
+  - SASRec: half of the grid over width (128, 256), dropout (0.2, 0.4) and weight decay (0, 1e-5);
+  - the generative retriever, 150,000 steps: learning rates of 0.001 and 0.0005 with both regularisers, and 0.001 with neither;
+  - the content two-tower, relevance alone with the prior: batches of 4,096; the query plus the last history item's vector; towers twice as wide. The pilot of the entry below is its fourth row.
+- The window's term for SASRec and the decoder (8.11-j): the log of an item's add-one count in the popularity rung's window over its add-one count in the training period, added to a kept model's scores at a weight chosen on the tenth (`scripts/m2_sasrec.py window`, `scripts/m2_genret.py window`). Scored first on three models that existed already, then on round A's seven.
+- The error analysis of the three new content rows, for both of their lists.
+
+**Found.**
+- **SASRec.** The best row is width 256 with dropout 0.2 and weight decay 1e-5: NDCG@10 .0040, Recall@50 .0207, level with co-visitation (.0041, .0149). Dropout 0.2 is ahead of 0.4 by .0005 and weight decay 1e-5 of none by .0004; the widths do not differ. Without weight decay the validation value falls from the third epoch. All four runs were stopped by their patience.
+- **The generative retriever.** Its regularisers held it back, not its learning rate: without weight decay and dropout NDCG@10 is .0042 and Recall@50 .0187, against .0034 and .0157 with them at either rate, and the training loss is lower by a quarter of a nat. Every curve is still rising at 150,000 steps.
+- **The content two-tower.** With the prior its four rows lie between .0044 and .0046, within the threshold of each other, and all above co-visitation. On content alone the row with the query's sum is the best in every group of targets, and no row reaches the untrained text-neighbour list on targets with fewer than 20 training rows (unseen targets: .0055 at best against .0093).
+- **The window's term helps the decoder and not SASRec.** The decoder's kept models all do best at a weight of 0.75: +.0003 for the best row (.0045, above co-visitation) and +.0005 to +.0006 for the others, by the order inside a list of 50. For SASRec a weight of 0.25 at most is kept and NDCG@10 moves by .00002 at most.
+- Every list scored at a weight of 0 repeats its run's record exactly, also on an H100 for runs trained on an H200.
+
+**Failed.**
+- **The guess that the window's term would help SASRec.** It rested on the content two-tower, whose training leaves the item frequency out. For SASRec's one-epoch models every positive weight lowers NDCG@10, and for round A's models the term does nothing.
+- **The first version of the term's scoring job**, as a review found: it scored a checkpoint whose run had not finished; it wrote a record whose run had no validation record here, without the check against that record; a later seed's weight was typed and not read from its seed 0; and a refused record stopped the other variants from being collected. Each is now refused or read from the record, with a test (`check_window_scores`). As first written the term also sat in SASRec's module, which changed the digest an unfinished SASRec run is resumed under; it is in the run functions now, and that module is as it was.
+- **The reading of the content pilot's stop.** The entry below says a patience of 10 over seven weights will rarely stop a run. It stopped three of round A's three content runs, after 34, 45 and 58 passes.
+
+**Technical decisions** (8.11-j, decided as recommended).
+- The decoder's listed items take the term before they are ranked and cut to 50; the search is unchanged.
+- Every kept model of a round is compared at its best weight, with its own list next to it.
+- The difference of the two log shares is kept, and 8.3-e's sentence on new items is reworded: that term gives an item without rows the value of any item whose rows all lie in the window.
+
+**Next.** Round B by the rules of 8.11: SASRec at its best row with a learning rate of 0.0005, with 4 layers, with dropout 0.1 and with weight decay 1e-4; the decoder at its best row with a decoder of 8 layers, with four levels and with width 256; the content two-tower with temperature 0.1 and with a learning rate of 0.003, at the row that is carried on (8.11-k, open). An epoch of SASRec with 4 layers is timed first.
+
 ## 2026-12-07 (milestone 2, checkpoint 3: the tuning protocol and its stage 0)
 
 Validation only. The protocol, its choices and stage 0's tables: `docs/design.md`, 8.11.
