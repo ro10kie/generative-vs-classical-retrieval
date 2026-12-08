@@ -79,9 +79,21 @@ pilot_levels = [  # and for four levels: their largest collision group is 214, 1
                   # (seeds 0 to 2), so 512 collision codes, the power of two above 1.5 times it
   {levels = 4, collision_codes = 512, max_steps = 2000, eval_every = 1000},
 ]
+a = [  # 8.11-d, round A: the learning rate and the two regularisers at the first runs' shape and
+       # length. No run stops early: the patience is the number of evaluations
+  {lr = 0.001, patience = 15},
+  {lr = 0.0005, patience = 15},
+  {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15},
+]
 
 [rounds.content]
 pilot = [  # stage 0 (8.11-e): relevance alone in batches of 16,384, to its stop, scored with the
            # popularity rung's prior at every beta
   {n_uniform = 0, logq = "none", batch_size = 16384, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2]},
+]
+a = [  # 8.11-e, round A: rows 1, 3 and 4; its row 2 is the pilot above. Smaller batches; the query
+       # plus the last history item's vector; towers twice as wide
+  {n_uniform = 0, logq = "none", batch_size = 4096, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2]},
+  {n_uniform = 0, logq = "none", batch_size = 16384, query_skip = true, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2]},
+  {n_uniform = 0, logq = "none", batch_size = 16384, dim = 256, hidden = 512, item_hidden = 1024, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2]},
 ]
