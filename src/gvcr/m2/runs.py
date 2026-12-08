@@ -6,6 +6,7 @@ validation results to <results_dir>/valid/, test-period results only through gvc
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import itertools
 import json
@@ -1036,14 +1037,51 @@ def best_beta(betas: list[float], tried: list[dict], metric: str) -> float:
 NOT_APART = 0.0003  # 8.11-a: a smaller difference between two configurations is not counted
 
 
-def best_width(widths: list[int], tried: list[dict], metric: str, then_by: str) -> int:
+def best_width(
+    widths: list[int], tried: list[dict], metric: str, then_by: str, not_apart: float = NOT_APART
+) -> int:
     """The beam width a decoder's lists are decoded with (8.11-d). `tried`: for each width of
     `widths`, which rise, the metrics of its list at the β that suits it. The widths whose
-    `metric` over all cases is within NOT_APART of the best one are told apart by `then_by`, the
-    recall of a whole list; a tie there goes to the narrower beam, which decodes in less time."""
+    `metric` over all cases is less than `not_apart` behind the best one are told apart by
+    `then_by`, the recall of a whole list; a tie there goes to the narrower beam, which decodes
+    in less time."""
     values = [m["all"][metric] for m in tried]
-    level = [i for i, v in enumerate(values) if max(values) - v < NOT_APART]
+    level = [i for i, v in enumerate(values) if max(values) - v < not_apart]
     return widths[max(level, key=lambda i: (tried[i]["all"][then_by], -i))]
+
+
+def beam_arguments(
+    cfg: dict,
+    section: str,
+    seed: int,
+    beam_widths: list[int] | tuple[int, ...] | None = None,
+    beams: int | None = None,
+) -> tuple[int | None, list[int] | None, int | None]:
+    """What a scoring with the window's term is told about the beam (8.11-d), checked before
+    anything is read or launched. Returns the run's own width, the widths its seed 0 chooses
+    among (None: the run's own alone) and the width another seed is given; three None for
+    SASRec, which has no beam."""
+    if family(section) != "genret":
+        if beam_widths is not None or beams is not None:
+            raise ValueError("a beam width is the decoder's: SASRec has none")
+        return None, None, None
+    own, whole = int(cfg[section]["beams"]), max(int(k) for k in cfg["eval"]["ks"])
+    if seed != 0:
+        if beam_widths is not None or beams is None:
+            raise ValueError(
+                f"seed {seed} takes the beam width its seed 0 chose: pass beams (seed0_beams)"
+            )
+        return own, None, int(beams)
+    if beams is not None:
+        raise ValueError("seed 0 chooses its beam width: none is given to it")
+    if beam_widths is None:
+        return own, None, None
+    widths = [int(w) for w in beam_widths]
+    if not widths or any(b <= a for a, b in itertools.pairwise(widths)):
+        raise ValueError("beam widths rise")
+    if widths[0] < whole:
+        raise ValueError(f"a beam holds a whole list of {whole} items")
+    return own, widths, None
 
 
 def _window_record_path(cfg: dict, section: str, seed: int) -> Path:
@@ -1073,7 +1111,19 @@ def seed0_beams(cfg: dict, section: str) -> int | None:
     if family(section) != "genret":
         return None
     seed0_beta(cfg, section)  # the same record, refused for the same reasons
-    return int(json.loads(_window_record_path(cfg, section, 0).read_text())["window"]["beams"])
+    path = _window_record_path(cfg, section, 0)
+    width = json.loads(path.read_text())["window"].get("beams")
+    if width is None:
+        raise ValueError(f"{path} names no beam width")
+    return int(width)
+
+
+def follower_records(cfg: dict, section: str) -> list[Path]:
+    """The window records of a configuration's seeds other than 0, which hold the β, and for a
+    decoder the beam width, that its seed 0 chose when they were scored."""
+    zero = _window_record_path(cfg, section, 0)
+    others = zero.parent.glob(zero.name.replace("-seed0-", "-seed*-"))
+    return sorted(p for p in others if p != zero)
 
 
 def window_scores(
@@ -1086,6 +1136,7 @@ def window_scores(
     beta: float | None = None,
     beam_widths: list[int] | tuple[int, ...] | None = None,
     beams: int | None = None,
+    not_apart: float = NOT_APART,
 ) -> dict:
     """8.11-j: the lists of a kept SASRec or decoder model with the window's term
     (`window_term`) added to its scores at a weight β.
@@ -1099,11 +1150,14 @@ def window_scores(
     The decoder's beam width (8.11-d). A run decodes with the width of its section, which is
     part of its name. With `beam_widths`, seed 0 also chooses the width its lists are decoded
     with: each width is decoded once on the cases the run selected on and scored at every β,
-    takes the β that suits it, and `best_width` keeps one width. A wider beam is a longer list;
-    the metrics read its first items, as many as a list holds, after the term has been added.
-    Every other seed is given the width its seed 0 chose (`beams`, from `seed0_beams`). "own"
-    stays the run's own list, at its own width and β = 0; when another width was chosen,
-    "without_term" is that width's list at β = 0.
+    takes the β that suits it, and `best_width` keeps one width, with `not_apart` as what is not
+    counted as a difference. A wider beam is a longer list; the metrics read its first items,
+    as many as a list holds, after the term has been added. Every other seed must be given the
+    width its seed 0 chose (`beams`, from `seed0_beams`). "own" stays the run's own list, at
+    its own width and β = 0; when another width was chosen, "without_term" is that width's list
+    at β = 0. With each width the record keeps the seconds its beam search took on the
+    selection cases ("decoding_seconds") and those of the whole scoring, the ranking at every β
+    included ("seconds").
 
     A run that has not finished is refused: its kept model may still change. SASRec's cases
     with nothing to read, ranked by popularity, do not take the term. The decoder's listed items
@@ -1122,23 +1176,7 @@ def window_scores(
     if beta is not None and not float(beta) >= 0:
         raise ValueError("beta is not negative")
     cap, ks, select_on = int(ev["history_cap"]), [int(k) for k in ev["ks"]], ev["select"]
-    own_width = widths = None  # SASRec has no beam
-    if kind == "sasrec":
-        if beam_widths is not None or beams is not None:
-            raise ValueError("a beam width is the decoder's: SASRec has none")
-    else:
-        own_width = int(c["beams"])
-        if seed == 0 and beams is not None:
-            raise ValueError("seed 0 chooses its beam width: none is given to it")
-        if seed != 0 and beam_widths is not None:
-            raise ValueError(f"seed {seed} takes the beam width its seed 0 chose: pass beams")
-        if beam_widths is not None:
-            widths = [int(w) for w in beam_widths]
-            if not widths or any(b <= a for a, b in itertools.pairwise(widths)):
-                raise ValueError("beam widths rise")
-        asked = widths if widths is not None else [] if beams is None else [int(beams)]
-        if asked and min(asked) < max(ks):
-            raise ValueError(f"a beam holds a whole list of {max(ks)} items")
+    own_width, widths, given = beam_arguments(cfg, section, seed, beam_widths, beams)
     name = checkpoint_name(cfg, section, seed)
     path = Path(checkpoint_dir) / name
     state = torch.load(path, map_location="cpu", weights_only=False)["state"]
@@ -1164,15 +1202,27 @@ def window_scores(
             ]  # fmt: skip
 
         def scored_at(width: int | None):
-            return scored
+            return scored, None
     else:
         model, codes = genret_train.load_best(path, device)
         chunk = int(c["eval_chunk"])
         term_t = torch.from_numpy(term.astype(np.float32)).to(device)
 
         def scored_at(width: int | None):
-            fn = _genret_valid_scorer(model, codes, ds, width, device)
-            at_once = max(1, chunk * own_width // width)  # as many beams in memory as the run's
+            decode = _genret_valid_scorer(model, codes, ds, width, device)
+            spent = [0.0]  # seconds in the beam search, apart from the ranking
+
+            @functools.wraps(decode)
+            def fn(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+                started = time.perf_counter()
+                out = decode(history, hist_len)
+                if out.is_cuda:
+                    torch.cuda.synchronize()  # the lists are there before the clock is read
+                spent[0] += time.perf_counter() - started
+                return out
+
+            # A wider beam decodes fewer cases at once: no more beams in memory than the run's.
+            at_once = max(1, min(chunk, chunk * own_width // width))
 
             def scored(cs: Cases, weights: list[float], ranks: bool = False) -> list[dict]:
                 # One decoding for every weight: an item outside the list stays at -inf.
@@ -1181,13 +1231,13 @@ def window_scores(
                     fn, ds, cs, ks, at_once, offsets, device, return_ranks=ranks
                 )
 
-            return scored
+            return scored, spent
 
     def by_beta(tried: list[dict]) -> dict:
         return {content.beta_key(b): m for b, m in zip(betas, tried, strict=True)}
 
     selection = None
-    width = own_width if beams is None else int(beams)
+    width = own_width if given is None else given
     if beta is None:
         selection = {
             "on": "tenth" if select is not valid else "all",
@@ -1195,33 +1245,35 @@ def window_scores(
             "metric": select_on,
         }
         if widths is None:
-            tried = scored_at(width)(select, betas)
+            tried = scored_at(width)[0](select, betas)
             beta, selection["by_beta"] = best_beta(betas, tried, select_on), by_beta(tried)
         else:  # the decoder's seed 0: each width at the β that suits it, then one width
             then_by, each = f"recall@{max(ks)}", {}
             for w in widths:
                 started = time.perf_counter()
-                tried = scored_at(w)(select, betas)
+                scored, spent = scored_at(w)
+                tried = scored(select, betas)  # decoded once, ranked at every β
                 each[w] = {
-                    "seconds": time.perf_counter() - started,  # decoded once, ranked at every β
+                    "decoding_seconds": spent[0],
+                    "seconds": time.perf_counter() - started,
                     "beta": best_beta(betas, tried, select_on),
                     "by_beta": by_beta(tried),
                 }
             suited = [each[w]["by_beta"][content.beta_key(each[w]["beta"])] for w in widths]
-            width = best_width(widths, suited, select_on, then_by)
+            width = best_width(widths, suited, select_on, then_by, not_apart)
             beta = each[width]["beta"]
             selection |= {
                 "by_beta": each[width]["by_beta"],  # the chosen width's
                 "beam_widths": {str(w): each[w] for w in widths},
-                "not_apart": NOT_APART,
+                "not_apart": float(not_apart),
                 "then_by": then_by,
             }
     beta = float(beta)
     # All validation cases at β = 0 and at β; one decoding gives both.
-    at_width = scored_at(width)(valid, [0.0] if beta == 0.0 else [0.0, beta], ranks=True)
+    at_width = scored_at(width)[0](valid, [0.0] if beta == 0.0 else [0.0, beta], ranks=True)
     own, tuned, plain = at_width[0], at_width[-1], None
     if width != own_width:  # another width than the run's: its own list is decoded apart
-        own, plain = scored_at(own_width)(valid, [0.0], ranks=True)[0], at_width[0]
+        own, plain = scored_at(own_width)[0](valid, [0.0], ranks=True)[0], at_width[0]
 
     def block(out: dict) -> dict:
         rows = error_slices(out["ranks"], ds, valid, ks)["target_training_rows"]
@@ -1272,7 +1324,9 @@ def check_window_scores(cfg: dict, record: dict) -> float:
     - The list at β = 0 repeats the run's metrics, over all, seen and unseen cases, to within
       OWN_TOLERANCE (another GPU can move a few cases of millions).
     - A seed other than 0 was scored at the β its seed 0 chose, and a decoder's with the beam
-      width its seed 0 chose."""
+      width its seed 0 chose.
+    - Seed 0's record does not replace one whose β or beam width another seed's record follows:
+      those seeds would be left at a choice that is no longer seed 0's."""
     section, seed = record["section"], int(record["seed"])
     name = f"{record['rung']}-{record['config_hash']}-seed{seed}"
     if record["config_hash"] != rung_config(cfg, section)[0]:
@@ -1304,8 +1358,17 @@ def check_window_scores(cfg: dict, record: dict) -> float:
         width = seed0_beams(cfg, section)
         if width is not None and int(record["window"]["beams"]) != width:
             raise ValueError(f"{name}: decoded with another beam width than the {width} of seed 0")
-    elif not record["window"]["chosen"]:
-        raise ValueError(f"{name}: seed 0 chooses its beta")
+    else:
+        if not record["window"]["chosen"]:
+            raise ValueError(f"{name}: seed 0 chooses its beta")
+        mine = (float(record["window"]["beta"]), record["window"].get("beams"))
+        for path in follower_records(cfg, section):
+            theirs = json.loads(path.read_text())["window"]
+            if (float(theirs["beta"]), theirs.get("beams")) != mine:
+                raise ValueError(
+                    f"{name}: {path.name} follows another beta or beam width of seed 0: "
+                    "remove it and score that seed again"
+                )
     return largest
 
 

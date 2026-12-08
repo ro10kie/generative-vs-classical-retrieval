@@ -572,10 +572,10 @@ class _FakeWindowModal:
                 self.args = args
 
             def get(self):
-                config, overrides, section, seed, beta, beam_widths, beams = self.args
+                config, overrides, section, seed, beta, beam_widths, beams, apart = self.args
                 return runs.window_scores(load(config, overrides=overrides), section, seed, ck,
                                           "cpu", beta=beta, beam_widths=beam_widths,
-                                          beams=beams)  # fmt: skip
+                                          beams=beams, not_apart=apart)  # fmt: skip
 
         class Function:
             def spawn(self, *args):
@@ -611,8 +611,8 @@ def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path,
     paths = launch.window_remote("x", "sasrec", variants)
     state = {"commit": "fedcba9", "dirty": False}
     assert fake.spawned == [  # no beta is sent to seed 0, and SASRec has no beam
-        ("x", {"_git": state}, "sasrec", 0, None, None, None),
-        ("x", {"_git": state, "sasrec": wide}, "sasrec", 0, None, None, None),
+        ("x", {"_git": state}, "sasrec", 0, None, None, None, runs.NOT_APART),
+        ("x", {"_git": state, "sasrec": wide}, "sasrec", 0, None, None, None, runs.NOT_APART),
     ]
     records = [json.loads(p.read_text()) for p in paths]
     assert [r["config_hash"] for r in records] == [runs.rung_config(c, "sasrec")[0] for c in cfgs]
@@ -629,11 +629,24 @@ def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path,
     for p, r, b in zip(paths, records, kept, strict=True):
         p.write_text(json.dumps({**r, "window": {**r["window"], "beta": b}}))
     later = launch.window_remote("x", "sasrec", variants, seed=1)
-    assert [args[3:] for args in fake.spawned[2:]] == [(1, 0.25, None, None), (1, 1.5, None, None)]
-    with pytest.raises(ValueError, match="its seed 0 chose"):  # a width is seed 0's to choose
+    assert [args[3:7] for args in fake.spawned[2:]] == [
+        (1, 0.25, None, None),
+        (1, 1.5, None, None),
+    ]
+    # What is asked about the beam is refused here, before anything is sent.
+    with pytest.raises(ValueError, match="its seed 0 chose"):
         launch.window_remote("x", "sasrec", variants, seed=1, beam_widths=[5, 10])
+    with pytest.raises(ValueError, match="SASRec has none"):
+        launch.window_remote("x", "sasrec", variants, beam_widths=[5, 10])
+    assert len(fake.spawned) == 4
     assert [json.loads(p.read_text())["window"]["beta"] for p in later] == kept
     assert all(p.name.endswith("-seed1-days450.json") for p in later)
+    # While seed 1's record follows the beta in seed 0's, seed 0 is not recorded at another.
+    kept_first = paths[0].read_text()
+    with pytest.raises(RuntimeError, match="1 of 1 scorings failed.*follows another beta"):
+        launch.window_remote("x", "sasrec", [{}])
+    assert paths[0].read_text() == kept_first
+    later[0].unlink()
     # A record that is refused does not stop the others from being collected.
     record = json.loads(wide_run.read_text())
     record["metrics"]["all"]["ndcg@3"] += 0.01
@@ -644,13 +657,12 @@ def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path,
     assert paths[0].exists()
     # On the stand-in the same job runs here, from the checkpoints its smoke runs left.
     paths[0].unlink()
-    later[0].unlink()
     assert launch.window_remote("x", "sasrec", [{}], smoke=True) == [paths[0]]
     paths[0].write_text(json.dumps({**records[0], "window": {**records[0]["window"], "beta": 2.0}}))
     assert launch.window_remote("x", "sasrec", [{}], seed=1, smoke=True) == [later[0]]
     again = json.loads(later[0].read_text())
     assert again["seed"] == 1 and again["window"] == {"days": 450, "beta": 2.0, "chosen": False}
-    assert len(fake.spawned) == 6
+    assert len(fake.spawned) == 7
 
 
 @pytest.mark.parametrize(

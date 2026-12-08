@@ -351,7 +351,10 @@ def test_a_decoder_list_with_the_window_term_is_recorded_as_a_scoring_by_hand_gi
     assert not np.array_equal(ranks_by_hand(kept1, given, valid), ranks_by_hand(kept1, 0.0, valid))
     path.write_text(json.dumps({**rec, "window": {**rec["window"], "beta": given}}))
     assert runs.seed0_beta(cfg, "genret_reference") == given
-    rec1 = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=given)
+    with pytest.raises(ValueError, match="pass beams"):  # and the width seed 0 decoded with
+        runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=given)
+    assert runs.seed0_beams(cfg, "genret_reference") == beams
+    rec1 = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=given, beams=beams)
     assert "selection" not in rec1 and rec1["seed"] == 1
     assert rec1["window"] == {"days": days, "beta": given, "chosen": False, "beams": beams}
     tuned1 = by_hand(kept1, given, valid)
@@ -386,24 +389,32 @@ def test_level_beam_widths_are_told_apart_by_the_recall_of_a_list_then_by_the_na
     def tried(ndcg, recall):
         return {"all": {"ndcg@3": ndcg, "recall@5": recall}, "seen": {"ndcg@3": 9.0}}
 
-    widths, far, near = [5, 10, 20], 2 * NOT_APART, NOT_APART / 2
+    widths = [5, 10, 20]
 
-    def chosen(*rows):
-        return best_width(widths, [tried(*r) for r in rows], "ndcg@3", "recall@5")
+    def chosen(*rows, **kwargs):
+        return best_width(widths, [tried(*r) for r in rows], "ndcg@3", "recall@5", **kwargs)
 
+    assert NOT_APART == 0.0003  # 8.11-a
     # Ahead by more than the threshold: kept, whatever the others recall.
-    assert chosen((0.1, 0.9), (0.1, 0.8), (0.1 + far, 0.1)) == 20
+    assert chosen((0.1, 0.9), (0.1, 0.8), (0.1006, 0.1)) == 20
     # Level on the metric: the recall of a whole list decides.
-    assert chosen((0.1, 0.20), (0.1 + near / 2, 0.30), (0.1 + near, 0.25)) == 10
-    # A width that is behind by the threshold is out, however much it recalls.
-    assert chosen((0.1, 0.99), (0.1 + far, 0.30), (0.1 + far + near, 0.20)) == 10
+    assert chosen((0.1, 0.20), (0.10005, 0.30), (0.1001, 0.25)) == 10
+    # A width that is behind by more than the threshold is out, however much it recalls.
+    assert chosen((0.1, 0.99), (0.1006, 0.30), (0.1007, 0.20)) == 10
     # Level on both: the narrower beam.
-    assert chosen((0.1 + near, 0.30), (0.1, 0.30), (0.1 + near / 2, 0.30)) == 5
-    assert chosen((0.1, 0.30), (0.1 + far, 0.40), (0.1 + far, 0.40)) == 10
+    assert chosen((0.1001, 0.30), (0.1, 0.30), (0.10005, 0.30)) == 5
+    assert chosen((0.1, 0.30), (0.1006, 0.40), (0.1006, 0.40)) == 10
+    # The threshold is the caller's: what is apart under one is level under another.
+    assert chosen((0.1, 0.9), (0.1, 0.8), (0.1006, 0.1), not_apart=0.001) == 5
+    assert chosen((0.1, 0.20), (0.10005, 0.30), (0.1001, 0.25), not_apart=0.00002) == 20
+    # A difference of exactly the threshold counts as one (binary fractions, so exact).
+    assert chosen((0.5, 0.9), (0.75, 0.1), (0.25, 0.9), not_apart=0.25) == 10
+    assert chosen((0.5, 0.9), (0.75, 0.1), (0.25, 0.9), not_apart=0.375) == 5
 
 
+@pytest.mark.parametrize("tenth", [False, True])
 def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
-    cfg, tmp_path, monkeypatch
+    cfg, tmp_path, monkeypatch, tenth
 ):
     """8.11-d with 8.11-j. Seed 0 decodes the cases it selected on with each width; every width
     takes the weight that suits it; `best_width` keeps one. All validation cases are then
@@ -413,7 +424,7 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
 
     from gvcr.m2 import baselines, genret_train, launch, runs
     from gvcr.m2.beam import Trie, beam_search
-    from gvcr.m2.harness import MISS, cases, metrics
+    from gvcr.m2.harness import MISS, Cases, cases, metrics
 
     monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
     days, betas, ks, own, widths = 300, [0, 0.5, 1, 2], [1, 3], 3, [3, 5, 9]
@@ -427,6 +438,16 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
     c_all = np.bincount(ds.item[in_training], minlength=ds.n_items)
     c_window = np.bincount(ds.item[in_window], minlength=ds.n_items)
     term = np.log((c_window + 1) / (c_all + 1)).astype(np.float32)
+
+    def half(cs, *_):
+        keep = cs.user % 2 == 0
+        return Cases(cs.period, cs.row[keep], cs.user[keep], cs.ts[keep], cs.target[keep],
+                     cs.history[keep], cs.hist_len[keep], cs.full_len[keep])  # fmt: skip
+
+    monkeypatch.setattr(runs, "development_tenth", half)
+    if tenth:
+        cfg = {**cfg, "eval": {**ev, "select_on_tenth": True}}
+    selected_on = half(valid) if tenth else valid
     ck = tmp_path / "data" / "checkpoints"  # where a smoke run keeps them
 
     def trained(seed):
@@ -436,14 +457,14 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
         trie = Trie.build(codes, np.flatnonzero(catalogue(ds, "valid")), model.s.sizes)
         return out, (model, codes, trie)
 
-    def by_hand(kept, width, beta):
-        """Every validation case: a beam of `width`, the term on its items, ranked here."""
+    def by_hand(kept, width, beta, cs=valid):
+        """The cases' metrics: a beam of `width`, the term on its items, ranked here."""
         model, codes, trie = kept
-        h = genret_train.history_codes(torch.from_numpy(codes), valid.history)
-        n = torch.from_numpy(valid.hist_len.astype(np.int64))
+        h = genret_train.history_codes(torch.from_numpy(codes), cs.history)
+        n = torch.from_numpy(cs.hist_len.astype(np.int64))
         items, scores = (x.numpy() for x in beam_search(model, h, n, trie, width))
-        ranks = np.full(len(valid), MISS, dtype=np.int64)
-        for i, target in enumerate(valid.target):
+        ranks = np.full(len(cs), MISS, dtype=np.int64)
+        for i, target in enumerate(cs.target):
             listed = items[i] >= 0
             shifted = scores[i] + np.float32(beta) * term[np.where(listed, items[i], 0)]
             at = np.flatnonzero(listed & (items[i] == target))
@@ -451,48 +472,67 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
                 mine = shifted[at[0]]
                 tied_before = listed & (shifted == mine) & (items[i] < target)
                 ranks[i] = 1 + (listed & (shifted > mine)).sum() + tied_before.sum()
-        m = metrics(ranks, ds.item_seen[valid.target], ks)
+        m = metrics(ranks, ds.item_seen[cs.target], ks)
         return {k: m[k] for k in ("all", "seen", "unseen")}
 
     def parts(m):
         return {k: m[k] for k in ("all", "seen", "unseen")}
 
+    def choose(**kwargs):
+        return runs.window_scores(
+            cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=widths, **kwargs
+        )
+
+    # The choice, on the cases the run selected on, against the rule written out here.
     out, kept = trained(0)
-    rec = runs.window_scores(cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=widths)
+    rec = choose()
     json.dumps(rec)  # the record is plain JSON as it is
     sel, suited = rec["selection"], []
+    assert sel["on"] == ("tenth" if tenth else "all") and sel["cases"] == len(selected_on)
     assert list(sel["beam_widths"]) == [str(w) for w in widths]
     for w in widths:
-        tried = [by_hand(kept, w, b) for b in betas]
+        tried = [by_hand(kept, w, b, selected_on) for b in betas]
         values = [m["all"]["ndcg@3"] for m in tried]
         first_best = values.index(max(values))  # a tie goes to the smaller beta
         mine = sel["beam_widths"][str(w)]
-        assert mine["beta"] == betas[first_best] and mine["seconds"] > 0
+        assert mine["beta"] == betas[first_best]
+        assert 0 < mine["decoding_seconds"] <= mine["seconds"]
         assert {k: parts(m) for k, m in mine["by_beta"].items()} == {
             f"{float(b):g}": m for b, m in zip(betas, tried, strict=True)
         }
         suited.append((max(values), tried[first_best]["all"]["recall@3"], betas[first_best]))
-    best = max(v for v, _, _ in suited)
-    level = [i for i, (v, _, _) in enumerate(suited) if best - v < runs.NOT_APART]
-    pick = max(level, key=lambda i: (suited[i][1], -i))
+
+    def kept_by_rule(not_apart):
+        best = max(v for v, _, _ in suited)
+        level = [i for i, (v, _, _) in enumerate(suited) if best - v < not_apart]
+        return max(level, key=lambda i: (suited[i][1], -i))
+
+    pick = kept_by_rule(runs.NOT_APART)
     width, beta = widths[pick], suited[pick][2]
-    # Here the run's own width is behind, the other two are level, and the narrower is kept.
-    assert level == [1, 2] and width == 5 != own
-    assert by_hand(kept, width, beta) != by_hand(kept, own, beta)
     assert rec["window"] == {"days": days, "beta": beta, "chosen": True, "beams": width}
     assert sel["by_beta"] == sel["beam_widths"][str(width)]["by_beta"]
     assert (sel["not_apart"], sel["then_by"]) == (runs.NOT_APART, "recall@3")
-    # Three lists: the wider one with the term, the same without it, and the run's own.
-    assert parts(rec["metrics"]) == by_hand(kept, width, beta)
-    assert parts(rec["without_term"]["metrics"]) == by_hand(kept, width, 0.0)
+    assert parts(rec["metrics"]) == by_hand(kept, width, beta)  # on every validation case
     assert parts(rec["own"]["metrics"]) == by_hand(kept, own, 0.0) == parts(out["metrics"])
-    assert set(rec["without_term"]) == set(rec["own"]) == {"metrics", "target_training_rows"}
-    path = runs.write_window_scores(cfg, rec)
-    assert json.loads(path.read_text())["own_against_run"] == 0.0
-    assert runs.seed0_beams(cfg, "genret_reference") == width
-    # Which decoding feeds which list: at β = 0 the fixture's widths list the same first items,
-    # so each scoring is marked here with the width it decoded with.
-    with monkeypatch.context() as marking:
+    assert ("without_term" in rec) == (width != own)
+    # With every width counted as level, the recall of a list decides alone.
+    loose = choose(not_apart=10.0)
+    assert loose["window"]["beams"] == widths[kept_by_rule(10.0)]
+    assert loose["selection"]["not_apart"] == 10.0
+
+    # A width that is not the run's is recorded with three lists: the wider one with the term,
+    # the same without it, and the run's own. A width and a weight at which the wider list is
+    # another list are put in the rule's place, so that each is told from the others.
+    apart = [(w, b) for w in widths[1:] for b in betas
+             if by_hand(kept, w, b) != by_hand(kept, own, b)]  # fmt: skip
+    assert apart  # the fixture tells widths apart somewhere, or the rest would say little
+    width, beta = apart[-1]
+    with monkeypatch.context() as put:
+        put.setattr(runs, "best_width", lambda *_: width)
+        put.setattr(runs, "best_beta", lambda *_: beta)
+        wide = choose()
+        # Which decoding feeds which list: at β = 0 the fixture's widths list the same first
+        # items, so each scoring is marked with the width it decoded with.
         build, score = runs._genret_valid_scorer, runs.evaluate_offsets
 
         def marked_scorer(model, codes, ds, beams, device):
@@ -503,30 +543,42 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
         def marked_scores(fn, *args, **kwargs):
             return [{**m, "decoded_with": fn.width} for m in score(fn, *args, **kwargs)]
 
-        marking.setattr(runs, "_genret_valid_scorer", marked_scorer)
-        marking.setattr(runs, "evaluate_offsets", marked_scores)
-        marked = runs.window_scores(
-            cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=widths
-        )
+        put.setattr(runs, "_genret_valid_scorer", marked_scorer)
+        put.setattr(runs, "evaluate_offsets", marked_scores)
+        marked = choose()
+    assert wide["window"] == {"days": days, "beta": beta, "chosen": True, "beams": width}
+    assert parts(wide["metrics"]) == by_hand(kept, width, beta) != by_hand(kept, own, beta)
+    assert parts(wide["without_term"]["metrics"]) == by_hand(kept, width, 0.0)
+    assert parts(wide["own"]["metrics"]) == parts(out["metrics"])
+    assert set(wide["without_term"]) == set(wide["own"]) == {"metrics", "target_training_rows"}
     assert marked["metrics"]["decoded_with"] == width
     assert marked["without_term"]["metrics"]["decoded_with"] == width
     assert marked["own"]["metrics"]["decoded_with"] == own
+    path = runs.write_window_scores(cfg, wide)
+    assert json.loads(path.read_text())["own_against_run"] == 0.0
+    assert runs.seed0_beams(cfg, "genret_reference") == width
     # A seed 0 that keeps the run's own width records no third list.
-    narrow0 = runs.window_scores(
+    narrow = runs.window_scores(
         cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=[own]
     )
-    assert narrow0["window"]["beams"] == own and "without_term" not in narrow0
-    assert parts(narrow0["own"]["metrics"]) == parts(out["metrics"])
+    assert narrow["window"]["beams"] == own and "without_term" not in narrow
+    assert parts(narrow["own"]["metrics"]) == parts(out["metrics"])
 
-    # Seed 1 is decoded with the width seed 0 chose and scored at its weight. A weight and a
-    # width at which seed 1's list is not its own are put in seed 0's place to see them used.
+    # Seed 1 is decoded with the width seed 0 chose and scored at its weight; a pair at which
+    # seed 1's wider list is another list is put in seed 0's record to see both used.
     out1, kept1 = trained(1)
-    width, beta = 9, 1.0
-    assert by_hand(kept1, width, beta) != by_hand(kept1, own, beta)
-    path.write_text(json.dumps({**rec, "window": {**rec["window"], "beta": beta, "beams": width}}))
+    apart = [(w, b) for w in widths[1:] for b in betas
+             if by_hand(kept1, w, b) != by_hand(kept1, own, b)]  # fmt: skip
+    assert apart
+    width, beta = apart[-1]
+    path.write_text(
+        json.dumps({**wide, "window": {**wide["window"], "beta": beta, "beams": width}})
+    )
     assert runs.seed0_beams(cfg, "genret_reference") == width
     with pytest.raises(ValueError, match="pass beams"):
         runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta, beam_widths=widths)
+    with pytest.raises(ValueError, match="pass beams"):
+        runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta)
     rec1 = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta, beams=width)
     assert "selection" not in rec1
     assert rec1["window"] == {"days": days, "beta": beta, "chosen": False, "beams": width}
@@ -534,31 +586,51 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
     assert parts(rec1["without_term"]["metrics"]) == by_hand(kept1, width, 0.0)
     assert parts(rec1["own"]["metrics"]) == parts(out1["metrics"])
     # With another width than seed 0's, the run's own here, it is not recorded.
-    narrow = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta)
-    assert narrow["window"]["beams"] == own
+    other = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta, beams=own)
+    assert other["window"]["beams"] == own
     with pytest.raises(ValueError, match="another beam width"):
+        runs.write_window_scores(cfg, other)
+    follower = runs.write_window_scores(cfg, rec1)
+    assert follower.name.endswith(f"-seed1-days{days}.json")
+    assert runs.follower_records(cfg, "genret_reference") == [follower]
+    # And seed 0's record is not replaced by another choice while seed 1's follows this one.
+    before = path.read_text()
+    with pytest.raises(ValueError, match="follows another beta or beam width"):
         runs.write_window_scores(cfg, narrow)
-    assert runs.write_window_scores(cfg, rec1).name.endswith(f"-seed1-days{days}.json")
+    assert path.read_text() == before
 
-    # The launch sends seed 0 the widths, and another seed the width seed 0's record names.
+    # The launch sends seed 0 the widths and the threshold, and another seed the width that
+    # seed 0's record names.
     fake = _FakeWindowModal(cfg, ck, monkeypatch)
-    for seed in (0, 1):
-        runs._window_record_path(cfg, "genret_reference", seed).rename(tmp_path / f"kept{seed}")
+    for kept_record in (path, follower):
+        kept_record.unlink()
     first = launch.window_remote("x", "genret_reference", [{}], beam_widths=widths)
-    assert fake.spawned[-1][3:] == (0, None, widths, None)
+    assert fake.spawned[-1][3:] == (0, None, widths, None, runs.NOT_APART)
     sent = json.loads(first[0].read_text())  # chosen over the launch's own grid of weights
     assert list(sent["selection"]["beam_widths"]) == [str(w) for w in widths]
     later = launch.window_remote("x", "genret_reference", [{}], seed=1)
-    assert fake.spawned[-1][3:] == (1, sent["window"]["beta"], None, sent["window"]["beams"])
+    chosen = (sent["window"]["beta"], sent["window"]["beams"])
+    assert fake.spawned[-1][3:] == (1, chosen[0], None, chosen[1], runs.NOT_APART)
     followed = json.loads(later[0].read_text())
-    assert followed["window"]["beams"] == sent["window"]["beams"]
-    assert parts(followed["metrics"]) == by_hand(
-        kept1, sent["window"]["beams"], sent["window"]["beta"]
-    )
+    assert followed["window"]["beams"] == chosen[1]
+    assert parts(followed["metrics"]) == by_hand(kept1, chosen[1], chosen[0])
+    later[0].unlink()
+    again = launch.window_remote("x", "genret_reference", [{}], beam_widths=widths, not_apart=10.0)
+    assert fake.spawned[-1][3:] == (0, None, widths, None, 10.0)
+    assert json.loads(again[0].read_text())["selection"]["not_apart"] == 10.0
+    # On the stand-in the same choice is made here, and nothing is sent.
+    again[0].unlink()
+    here = launch.window_remote("x", "genret_reference", [{}], smoke=True, beam_widths=widths)
+    assert json.loads(here[0].read_text())["window"] == sent["window"]
+    # What is asked about the beam is refused before anything is sent.
+    spawned = len(fake.spawned)
     with pytest.raises(ValueError, match="its seed 0 chose"):
         launch.window_remote("x", "genret_reference", [{}], seed=1, beam_widths=widths)
+    with pytest.raises(ValueError, match="rise"):
+        launch.window_remote("x", "genret_reference", [{}], beam_widths=[9, 5])
+    assert len(fake.spawned) == spawned
 
-    # What is refused before anything is read.
+    # And by the scoring itself, before anything is read.
     with pytest.raises(ValueError, match="none is given"):
         runs.window_scores(cfg, "genret_reference", 0, ck, "cpu", betas=betas, beams=width)
     with pytest.raises(ValueError, match="rise"):

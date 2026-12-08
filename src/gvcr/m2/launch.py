@@ -333,20 +333,25 @@ def window_remote(
     seed: int = 0,
     smoke: bool = False,
     beam_widths: list[int] | None = None,
+    not_apart: float | None = None,
 ) -> list[Path]:
     """The window's term of 8.11-j for kept SASRec or decoder models: one per variant (the
     overrides of the section a model trained with; the empty variant is the section as written),
     each in its own Modal GPU container, all in parallel (gvcr.m2.modal_app.window_valid). The
     records are written here, to <results_dir>/window/. Seed 0 chooses its β; another seed is
     scored at the β its configuration's seed 0 chose, read from that record. `beam_widths`: the
-    widths a decoder's seed 0 chooses its beam among (8.11-d); another seed is decoded with the
-    width its seed 0 chose, read from the same record.
+    widths a decoder's seed 0 chooses its beam among (8.11-d), with `not_apart` as what is not
+    counted as a difference between two of them (default: gvcr.m2.runs.NOT_APART); another seed
+    is decoded with the width its seed 0 chose, read from the same record. What is asked about
+    the beam is checked here, before a container starts.
 
     Before anything is launched, every variant must have its run's validation record here: a
     run that is still training has none, and its kept model may change. A scoring that fails, or
     that `write_window_scores` refuses, does not stop the others. `smoke`: on the stand-in, on
     this machine, from the checkpoints its smoke runs left."""
     from gvcr.m2.runs import (
+        NOT_APART,
+        beam_arguments,
         family,
         rung_config,
         seed0_beams,
@@ -357,6 +362,7 @@ def window_remote(
 
     if beam_widths is not None and seed != 0:
         raise ValueError(f"seed {seed} takes the beam width its seed 0 chose")
+    apart = NOT_APART if not_apart is None else float(not_apart)
     jobs = []
     for variant in variants:
         changed = {section: variant} if variant else {}
@@ -366,14 +372,16 @@ def window_remote(
             raise FileNotFoundError(f"{name} has no validation record here: its run comes first")
         beta = None if seed == 0 else seed0_beta(cfg, section)
         beams = None if seed == 0 else seed0_beams(cfg, section)
+        beam_arguments(cfg, section, seed, beam_widths, beams)  # refused before a GPU starts
         jobs.append((variant, changed, cfg, beta, beams))
     if smoke:
         paths = []
         for _, _, cfg, beta, beams in jobs:
             ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
             record = window_scores(
-                cfg, section, seed, ck, "cpu", beta=beta, beam_widths=beam_widths, beams=beams
-            )
+                cfg, section, seed, ck, "cpu", beta=beta, beam_widths=beam_widths, beams=beams,
+                not_apart=apart,
+            )  # fmt: skip
             paths.append(write_window_scores(cfg, record))
         return paths
     from gvcr.m2.modal_app import app, window_valid
@@ -385,7 +393,8 @@ def window_remote(
     with app.run(detach=True):
         calls = [
             (variant, cfg, window_valid.spawn(
-                config, {"_git": state, **changed}, section, seed, beta, beam_widths, beams
+                config, {"_git": state, **changed}, section, seed, beta, beam_widths, beams,
+                apart,
             ))
             for variant, changed, cfg, beta, beams in jobs
         ]  # fmt: skip

@@ -183,12 +183,16 @@ def window_valid(
     beta: float | None,
     beam_widths: list[int] | None = None,
     beams: int | None = None,
+    not_apart: float | None = None,
 ) -> dict:
     """A kept SASRec or decoder model's lists with the window's term (8.11-j;
     gvcr.m2.runs.window_scores), from its checkpoint on the volume, on a GPU with the
-    matrix-product precision it trained with. `beam_widths`, `beams`: the decoder's beam width
-    (8.11-d), chosen by seed 0 and given to the others. Returns the record; the caller writes
-    it."""
+    matrix-product precision it trained with. `beam_widths`, `beams`, `not_apart`: the decoder's
+    beam width (8.11-d), chosen by seed 0 and given to the others. Returns the record; the
+    caller checks and writes it. A copy is kept on the volume, unchecked
+    (results/window_kept/): a caller that ended before the call returned can still check and
+    write it (gvcr.m2.runs.write_window_scores), without scoring again."""
+    import json
     import os
 
     import torch
@@ -200,10 +204,17 @@ def window_valid(
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
     torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
-    return window_scores(
+    record = window_scores(
         cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", beta=beta,
         beam_widths=beam_widths, beams=beams,
+        **({} if not_apart is None else {"not_apart": not_apart}),
     )  # fmt: skip
+    kept = Path(REMOTE_M2) / "results" / "window_kept"
+    kept.mkdir(parents=True, exist_ok=True)
+    name = f"{record['rung']}-{record['config_hash']}-seed{seed}.json"
+    (kept / name).write_text(json.dumps(record))
+    volume.commit()
+    return record
 
 
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
