@@ -332,19 +332,31 @@ def window_remote(
     variants: list[dict],
     seed: int = 0,
     smoke: bool = False,
+    beam_widths: list[int] | None = None,
 ) -> list[Path]:
     """The window's term of 8.11-j for kept SASRec or decoder models: one per variant (the
     overrides of the section a model trained with; the empty variant is the section as written),
     each in its own Modal GPU container, all in parallel (gvcr.m2.modal_app.window_valid). The
     records are written here, to <results_dir>/window/. Seed 0 chooses its β; another seed is
-    scored at the β its configuration's seed 0 chose, read from that record.
+    scored at the β its configuration's seed 0 chose, read from that record. `beam_widths`: the
+    widths a decoder's seed 0 chooses its beam among (8.11-d); another seed is decoded with the
+    width its seed 0 chose, read from the same record.
 
     Before anything is launched, every variant must have its run's validation record here: a
     run that is still training has none, and its kept model may change. A scoring that fails, or
     that `write_window_scores` refuses, does not stop the others. `smoke`: on the stand-in, on
     this machine, from the checkpoints its smoke runs left."""
-    from gvcr.m2.runs import family, rung_config, seed0_beta, window_scores, write_window_scores
+    from gvcr.m2.runs import (
+        family,
+        rung_config,
+        seed0_beams,
+        seed0_beta,
+        window_scores,
+        write_window_scores,
+    )
 
+    if beam_widths is not None and seed != 0:
+        raise ValueError(f"seed {seed} takes the beam width its seed 0 chose")
     jobs = []
     for variant in variants:
         changed = {section: variant} if variant else {}
@@ -353,14 +365,16 @@ def window_remote(
         if not (Path(cfg["paths"]["results_dir"]) / "valid" / f"{name}.json").exists():
             raise FileNotFoundError(f"{name} has no validation record here: its run comes first")
         beta = None if seed == 0 else seed0_beta(cfg, section)
-        jobs.append((variant, changed, cfg, beta))
+        beams = None if seed == 0 else seed0_beams(cfg, section)
+        jobs.append((variant, changed, cfg, beta, beams))
     if smoke:
         paths = []
-        for _, _, cfg, beta in jobs:
+        for _, _, cfg, beta, beams in jobs:
             ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
-            paths.append(
-                write_window_scores(cfg, window_scores(cfg, section, seed, ck, "cpu", beta=beta))
+            record = window_scores(
+                cfg, section, seed, ck, "cpu", beta=beta, beam_widths=beam_widths, beams=beams
             )
+            paths.append(write_window_scores(cfg, record))
         return paths
     from gvcr.m2.modal_app import app, window_valid
 
@@ -371,9 +385,9 @@ def window_remote(
     with app.run(detach=True):
         calls = [
             (variant, cfg, window_valid.spawn(
-                config, {"_git": state, **changed}, section, seed, beta
+                config, {"_git": state, **changed}, section, seed, beta, beam_widths, beams
             ))
-            for variant, changed, cfg, beta in jobs
+            for variant, changed, cfg, beta, beams in jobs
         ]  # fmt: skip
         for variant, cfg, call in calls:
             try:
@@ -385,9 +399,11 @@ def window_remote(
                 print(f"FAILED {failed[-1]}", flush=True)
                 continue
             by, tuned, own = cfg["eval"]["select"], record["metrics"], record["own"]["metrics"]
+            width = record["window"].get("beams")
             print(
                 f"{json.dumps(variant)} seed {seed}: beta {record['window']['beta']:g}, "
-                f"{by} {tuned['all'][by]:.4f}, without the term {own['all'][by]:.4f} -> {path}",
+                + ("" if width is None else f"{width} beams, ")
+                + f"{by} {tuned['all'][by]:.4f}, the run's own list {own['all'][by]:.4f} -> {path}",
                 flush=True,
             )
             paths.append(path)

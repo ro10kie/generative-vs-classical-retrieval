@@ -174,11 +174,21 @@ def prior_valid(
                        untrained)  # fmt: skip
 
 
-@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
-def window_valid(config: str, overrides: dict, section: str, seed: int, beta: float | None) -> dict:
+@app.function(gpu="H100", cpu=8.0, memory=65536, timeout=6 * 3600, volumes={REMOTE: volume})
+def window_valid(
+    config: str,
+    overrides: dict,
+    section: str,
+    seed: int,
+    beta: float | None,
+    beam_widths: list[int] | None = None,
+    beams: int | None = None,
+) -> dict:
     """A kept SASRec or decoder model's lists with the window's term (8.11-j;
     gvcr.m2.runs.window_scores), from its checkpoint on the volume, on a GPU with the
-    matrix-product precision it trained with. Returns the record; the caller writes it."""
+    matrix-product precision it trained with. `beam_widths`, `beams`: the decoder's beam width
+    (8.11-d), chosen by seed 0 and given to the others. Returns the record; the caller writes
+    it."""
     import os
 
     import torch
@@ -190,7 +200,10 @@ def window_valid(config: str, overrides: dict, section: str, seed: int, beta: fl
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
     torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
-    return window_scores(cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", beta=beta)
+    return window_scores(
+        cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", beta=beta,
+        beam_widths=beam_widths, beams=beams,
+    )  # fmt: skip
 
 
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})

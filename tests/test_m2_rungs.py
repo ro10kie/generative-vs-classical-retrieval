@@ -572,9 +572,10 @@ class _FakeWindowModal:
                 self.args = args
 
             def get(self):
-                config, overrides, section, seed, beta = self.args
+                config, overrides, section, seed, beta, beam_widths, beams = self.args
                 return runs.window_scores(load(config, overrides=overrides), section, seed, ck,
-                                          "cpu", beta=beta)  # fmt: skip
+                                          "cpu", beta=beta, beam_widths=beam_widths,
+                                          beams=beams)  # fmt: skip
 
         class Function:
             def spawn(self, *args):
@@ -609,9 +610,9 @@ def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path,
     wide_run = runs.write_sasrec_valid(cfgs[1], "sasrec", 0, out)
     paths = launch.window_remote("x", "sasrec", variants)
     state = {"commit": "fedcba9", "dirty": False}
-    assert fake.spawned == [
-        ("x", {"_git": state}, "sasrec", 0, None),
-        ("x", {"_git": state, "sasrec": wide}, "sasrec", 0, None),
+    assert fake.spawned == [  # no beta is sent to seed 0, and SASRec has no beam
+        ("x", {"_git": state}, "sasrec", 0, None, None, None),
+        ("x", {"_git": state, "sasrec": wide}, "sasrec", 0, None, None, None),
     ]
     records = [json.loads(p.read_text()) for p in paths]
     assert [r["config_hash"] for r in records] == [runs.rung_config(c, "sasrec")[0] for c in cfgs]
@@ -628,7 +629,9 @@ def test_the_window_launch_sends_each_variant_and_collects_what_it_can(tmp_path,
     for p, r, b in zip(paths, records, kept, strict=True):
         p.write_text(json.dumps({**r, "window": {**r["window"], "beta": b}}))
     later = launch.window_remote("x", "sasrec", variants, seed=1)
-    assert [args[3:] for args in fake.spawned[2:]] == [(1, 0.25), (1, 1.5)]
+    assert [args[3:] for args in fake.spawned[2:]] == [(1, 0.25, None, None), (1, 1.5, None, None)]
+    with pytest.raises(ValueError, match="its seed 0 chose"):  # a width is seed 0's to choose
+        launch.window_remote("x", "sasrec", variants, seed=1, beam_widths=[5, 10])
     assert [json.loads(p.read_text())["window"]["beta"] for p in later] == kept
     assert all(p.name.endswith("-seed1-days450.json") for p in later)
     # A record that is refused does not stop the others from being collected.
