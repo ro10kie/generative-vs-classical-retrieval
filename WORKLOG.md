@@ -51,8 +51,10 @@ Validation only. The protocol, its choices and stage 0's tables: `docs/design.md
 - The content two-tower learns relevance alone and adds the popularity rung's counts at scoring; its list on content alone is reported next to it. 8.3-e is amended for a term computed from an item's count by one formula.
 - The untrained text-neighbour list is a reference line under both of Home_and_Kitchen's tables. What the history cap costs is not measured.
 - M1's two-tower is not run again for the form of its correction (6.1-g).
+- After stage 0 (8.11-i): every trained rung may add the popularity rung's window counts at scoring. For SASRec and the decoder, whose scores already hold the whole period's frequency, the term is β times the window's log share less the whole period's, with β chosen on the tenth and 0 included.
+- A content run keeps its 60 passes and its patience of 10. The pilot's record is row 2 of round A.
 
-**Next.** Two open points of 8.11-i: whether the other trained rungs get the window's counts at scoring, and how long a content run trains. Then round A of the three rungs.
+**Next.** Round A of the three rungs (`--round a`). The window's term for SASRec's and the decoder's scoring, laid out and built before round A's results are compared.
 
 ## 2026-12-07 (milestone 2, checkpoint 3: three diagnostics after the review)
 
