@@ -177,6 +177,8 @@ def train(
     """Train one seed; returns the best epoch's validation metrics and the training curve. The
     checkpoint file holds the latest epoch and the best weights; it is resumed if present.
     `fallback`: the popularity scores for cases with nothing to read (see `scorer`)."""
+    # Set here and not left as found: another rung trained in this process may have changed it.
+    torch.set_float32_matmul_precision(str(c.get("matmul_precision", "highest")))
     vocab = Vocab.from_training(tr)
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     select = ev["select"]

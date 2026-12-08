@@ -26,6 +26,7 @@ OPTIONAL_KEYS = {
     ("gbdt", "n_tower"),
     ("two_tower", "reject_session_targets"),
     ("content", "logq"),  # absent: the correction per sampler (gvcr.m2.content)
+    ("sasrec", "matmul_precision"),  # absent: float32 products (gvcr.m2.sasrec)
 }
 # Optional keys that are switches: absent means off. A switch takes true or false, as booleans (a
 # capitalised True or False would arrive as a string). False is removed once the configuration is

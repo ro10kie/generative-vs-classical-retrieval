@@ -21,9 +21,10 @@ collision_codes = 1024
 max_steps = 150000                # about 8 passes over the training examples, under 2 hours of an
 eval_every = 10000                # H100 with 15 evaluations on the tenth (8.9-e, timing run)
 
-[sasrec]                          # an epoch here is about 29 of Video_Games' (8.9-e, timing run)
-max_epochs = 30
-patience = 3
+[sasrec]                          # shared by every run of the search (8.11-c); an epoch here is
+max_epochs = 30                   # about 29 of Video_Games' (8.9-e, timing run)
+patience = 6                      # the first runs' 3 followed the movement between evaluations
+matmul_precision = "high"         # TF32 products, as the other two rungs train
 
 [popularity]
 days = 365                        # chosen again on the tenth among days_grid (8.9-e, 2026-12-07)
@@ -45,3 +46,29 @@ window = [20]                     # lay on the grid's edge, as Video_Games' stag
 distance_decay = [1.0]
 recency_decay = [0.6, 1.0]
 top_k = [200, 500]
+
+[covisit_grid.home3]              # 8.11-f: home2 followed the recency decay's edge and kept the
+window = [50, 100]                # window at 20, although home's best had the larger one
+distance_decay = [1.0]
+recency_decay = [0.6]
+top_k = [200]
+
+# The rounds of 8.11: variants on top of a rung's own section, seed 0;
+# scripts/m2_<rung>.py valid --config configs/m2_home_and_kitchen.toml --round NAME
+[rounds.sasrec]
+pilot = [  # stage 0: one epoch each, for its time
+  {hidden = 128, inner = 512, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 0.0, max_epochs = 1},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 0.0, max_epochs = 1},
+]
+a = [  # half of the 2 x 2 x 2 grid over width, dropout and weight decay
+  {hidden = 128, inner = 512, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 0.0},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.4, dropout_attn = 0.4, weight_decay = 0.0},
+  {hidden = 128, inner = 512, dropout_hidden = 0.4, dropout_attn = 0.4, weight_decay = 1e-5},
+  {hidden = 256, inner = 1024, dropout_hidden = 0.2, dropout_attn = 0.2, weight_decay = 1e-5},
+]
+
+[rounds.genret]
+pilot = [  # stage 0: 2,000 steps each, for its time per step
+  {width = 256, ff = 2048, max_steps = 2000, eval_every = 1000},
+  {batch_size = 4096, max_steps = 2000, eval_every = 1000},
+]

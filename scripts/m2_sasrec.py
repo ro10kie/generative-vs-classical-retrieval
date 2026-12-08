@@ -18,7 +18,10 @@ all run in parallel.
 slices: the error analysis of a trained seed on validation (8.3-e), from a local checkpoint
 (copy it from the volume with `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
-(8.3-i). Same as notebooks/m2_03_sasrec.ipynb. Logic: gvcr.m2.runs.
+(8.3-i). --round NAME runs the variants of [rounds.sasrec] NAME of the configuration on top of the
+rung's own section (Home_and_Kitchen's search, docs/design.md 8.11), seed 0 unless --seeds says
+otherwise.
+Same as notebooks/m2_03_sasrec.ipynb. Logic: gvcr.m2.runs.
 """
 
 import argparse
@@ -36,6 +39,7 @@ parser.add_argument("--section", default="sasrec", choices=["sasrec_reference", 
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of the section")
 parser.add_argument("--stage", default=None, help="valid: a stage of [sasrec_tuning]")
 parser.add_argument("--variants", default=None, help="valid: a JSON list of overrides")
+parser.add_argument("--round", default=None, help="valid: a list of [rounds.sasrec] (8.11)")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
 parser.add_argument("--gpu", default=None)
@@ -51,10 +55,13 @@ if args.mode == "valid":
     if args.stage:
         listed = load_config(args.config, smoke=args.smoke)["sasrec_tuning"][args.stage]
         section = "sasrec_reference"  # stages vary the reference-size configuration
+    elif args.round:  # on top of the section itself, seed 0 unless --seeds says otherwise
+        listed = load_config(args.config, smoke=args.smoke)["rounds"]["sasrec"][args.round]
     elif args.variants:
         listed = json.loads(args.variants)
     variants = [fixed | v for v in listed] if listed else [fixed]
-    seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
+    one_seed = args.stage or args.round
+    seeds = args.seeds if args.seeds is not None else ([0] if one_seed else None)
     run_valid(args.config, section, variants, seeds, smoke=args.smoke, gpu=args.gpu)
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
     print(slices_remote(args.config, args.section, args.seed, variant=parse_overrides(args.set)))

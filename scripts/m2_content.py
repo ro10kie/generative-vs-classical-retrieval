@@ -21,6 +21,9 @@ checkpoint (copy it from the volume with
 from the checkpoint on the volume.
 test: the frozen configuration, every seed, on the test period, once (8.3-i), on the local CPU;
 --expect names its validation hash, and anything else is refused before any evaluation.
+--round NAME runs the variants of [rounds.content] NAME of the configuration on top of the
+rung's own section (Home_and_Kitchen's search, docs/design.md 8.11), seed 0 unless --seeds says
+otherwise.
 Same as notebooks/m2_05_content_two_tower.ipynb.
 Logic: gvcr.m2.runs, gvcr.m2.content.
 """
@@ -39,6 +42,7 @@ parser.add_argument("--config", default="configs/m2.toml")
 parser.add_argument("--set", action="append", default=[], help="KEY=VALUE of [content]")
 parser.add_argument("--stage", default=None, help="a stage of [content_tuning]")
 parser.add_argument("--variants", default=None, help="a JSON list of overrides")
+parser.add_argument("--round", default=None, help="valid: a list of [rounds.content] (8.11)")
 parser.add_argument("--seeds", type=int, nargs="*", default=None)
 parser.add_argument("--seed", type=int, default=0, help="slices: which seed")
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
@@ -71,8 +75,11 @@ else:
     listed = None
     if args.stage:
         listed = load_config(args.config, smoke=args.smoke)["content_tuning"][args.stage]
+    elif args.round:  # on top of [content] itself, seed 0 unless --seeds says otherwise
+        listed = load_config(args.config, smoke=args.smoke)["rounds"]["content"][args.round]
     elif args.variants:
         listed = json.loads(args.variants)
     variants = [fixed | v for v in listed] if listed else [fixed]
-    seeds = args.seeds if args.seeds is not None else ([0] if args.stage else None)
+    one_seed = args.stage or args.round
+    seeds = args.seeds if args.seeds is not None else ([0] if one_seed else None)
     run_valid(args.config, "content", variants, seeds, smoke=args.smoke, gpu=args.gpu)

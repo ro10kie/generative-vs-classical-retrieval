@@ -198,6 +198,18 @@ def test_overrides_reject_malformed_and_unknown_keys():
     assert cfg["eval"]["setting"] == "strict"
 
 
+def test_every_variant_of_home_and_kitchens_rounds_is_a_valid_override():
+    path = "configs/m2_home_and_kitchen.toml"
+    rounds = load_config(path)["rounds"]
+    assert set(rounds) <= {"sasrec", "genret", "content"}
+    for rung, named in rounds.items():
+        for name, variants in named.items():
+            assert variants, f"{rung} {name} is empty"
+            for variant in variants:  # a misspelt key is refused (gvcr.config)
+                cfg = load_config(path, overrides={rung: variant})
+                assert all(cfg[rung][k] == v for k, v in variant.items())
+
+
 def test_the_content_towers_correction_is_an_optional_key():
     from gvcr.m2.runs import rung_config
 
