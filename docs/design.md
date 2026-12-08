@@ -1253,7 +1253,7 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
 
 - The low end is runs that stop early with no extra run; the high end has every extra run the rules allow.
 - The checkpoint has spent about $80 of its $150. With this protocol it ends between about $355 and $465.
-- Modal's own ceiling leaves about $175 (an estimate), and checkpoints 4 and 5 are planned at $110. Neither this protocol nor option (b) of 8.11-b ($170 to $225) fits under the ceiling together with those two. Stage 0 and round A cost about $95 to $130. The ceiling is read again before round B.
+- Modal's own ceiling leaves about $175 (an estimate), and checkpoints 4 and 5 are planned at $110. Neither this protocol nor option (b) of 8.11-b ($170 to $225) fits under the ceiling together with those two. Stage 0 and round A cost about $95 to $130. The ceiling is read again before round B. Read on 2026-12-07, during round A: it has been raised to $1,000 and leaves $537, so the rest of this protocol and the two later checkpoints fit under it.
 - Wall-clock, with a rung's runs side by side: stage 0 about an hour; rounds A and B three to four hours each; the final seeds about four and a half; the last steps about two and a half. About 15 hours of running, and the reports between.
 
 Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger catalogue is the point of the milestone); two seeds; a decoder trained for less than the cap in its final runs under option (a), since it is the rung furthest from fitting.
