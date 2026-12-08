@@ -105,8 +105,14 @@ b = [  # 8.11-d, round B, shape, at round A's best row (0.001, neither regularis
   {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15, width = 256, ff = 2048},
 ]
 pilot_width = [  # after round B (8.11-l): width 256 was the best shape and the widest tried; 2,000
-                 # steps of width 512, for its time
+                 # steps of width 512, for its time. Its run was not made: under the cap it would
+                 # train half the steps of width 256
   {lr = 0.001, weight_decay = 0.0, dropout = 0.0, patience = 15, width = 512, ff = 4096, max_steps = 2000, eval_every = 1000},
+]
+final = [  # 8.11-l: round B's row with width 256, for the cap of 4 hours (8.11-d). 10,000 steps with
+           # their evaluation take 532 to 538 s, so 260,000 steps; no run stops early: the patience
+           # is the number of evaluations. Seeds 0, 1 and 2 (--seeds 0 1 2)
+  {lr = 0.001, weight_decay = 0.0, dropout = 0.0, width = 256, ff = 2048, max_steps = 260000, patience = 26},
 ]
 
 [rounds.content]
