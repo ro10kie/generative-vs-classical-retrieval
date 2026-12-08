@@ -209,11 +209,14 @@ def window_valid(
         beam_widths=beam_widths, beams=beams,
         **({} if not_apart is None else {"not_apart": not_apart}),
     )  # fmt: skip
-    kept = Path(REMOTE_M2) / "results" / "window_kept"
-    kept.mkdir(parents=True, exist_ok=True)
-    name = f"{record['rung']}-{record['config_hash']}-seed{seed}.json"
-    (kept / name).write_text(json.dumps(record))
-    volume.commit()
+    try:  # the copy is a convenience: failing to keep it must not cost the scoring
+        kept = Path(REMOTE_M2) / "results" / "window_kept"
+        kept.mkdir(parents=True, exist_ok=True)
+        name = f"{record['rung']}-{record['config_hash']}-seed{seed}.json"
+        (kept / name).write_text(json.dumps(record))
+        volume.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"the record was not kept on the volume: {type(e).__name__}: {e}", flush=True)
     return record
 
 
