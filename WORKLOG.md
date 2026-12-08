@@ -2,6 +2,32 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-08 (milestone 2, checkpoint 3: round B)
+
+Validation only, seed 0. Tables, the order that picks each rung's configuration, and the two points left to decide: `docs/design.md`, 8.11-l.
+
+**Tried.**
+- Round B of the three trained rungs on Home_and_Kitchen (`--round b`), eleven runs on H100s:
+  - SASRec at round A's best row: a learning rate of 0.0005; dropout 0.1; weight decay 1e-4; 4 layers, with the 25 epochs that fit the cap after one epoch was timed at 562 s;
+  - the generative retriever at round A's best row, 150,000 steps: a decoder of 8 layers; four levels; width 256;
+  - the content two-tower at both of its level rows: temperature 0.1; a learning rate of 0.003.
+- The window's term for the seven new SASRec and decoder models, and the error analysis of the four new content rows.
+- The error analysis of popularity and co-visitation by the target's training rows, to see where SASRec stands against them.
+
+**Found.**
+- **SASRec stays where round A left it.** A learning rate of 0.0005 (.00405) and dropout 0.1 (.00406) are level with round A's best row (.00401); 4 layers read .00383, and weight decay 1e-4 costs .0008. With the term the best row reads .00409 and Recall@50 .0214: level with co-visitation (.00411, .0149), not above it. Every run was stopped by its patience, the row with 4 layers after 20 of the 25 epochs its cap allowed.
+- **Where SASRec stands against co-visitation.** On targets with 20 or more training rows, 61% of the cases, it is level in NDCG@10 (.00667 against .00659) and ahead in Recall@50 (.0350 against .0239). On targets with fewer rows co-visitation finds a few and SASRec fewer, in every row of the two rounds (with 5 to 19 rows: Recall@50 .0016 against .0001 to .0010).
+- **The generative retriever gains from width.** Width 256 reads .0047 and Recall@50 .0203, and .0049 with the term, against .0042 and .0045 for round A's best row. A decoder of 8 layers adds .0002, below the threshold; four levels add nothing. With the term its best row is above co-visitation by .0008.
+- **The content two-tower does not move.** Temperature 0.1 and a learning rate of 0.003 leave both rows inside the threshold: with the prior the eight configurations of the two rounds lie between .0044 and .0047. Under round B's changes the wide towers are .0001 to .0002 ahead with the prior; the row with the last item's vector is .0001 to .0002 ahead on content alone under every setting. The order of 8.11-a carries round A's row 3 on.
+- **By the target's training rows.** On targets with 20 or more rows NDCG@10 is .00476 for popularity, .00659 for co-visitation, .00667 for SASRec, .00740 for the content two-tower and .00805 for the generative retriever, each rung at its best row. The generative retriever holds fewer of these targets in its 50 items than SASRec and the content two-tower (Recall@50 .0329, .0350, .0388). Unseen targets are reached only by the content two-tower on content alone (.0055) and by the untrained text-neighbour list (.0093).
+- **A resumed run repeats itself.** The content run that was stopped after its pass 24 ran that pass again from the checkpoint of pass 23 and logged the same loss.
+
+**Failed.**
+- **Every run stopped at once, and it went unnoticed for four hours.** All ten containers were stopped at 15:37 UTC (an account limit, lifted since). The launchers on the laptop wait for a run's result: they neither failed nor ended, so nothing reported it. The seven unfinished runs went on from their checkpoints at 20:07 UTC, after their apps were stopped by hand and launched again: the waiting calls did not start by themselves. Runs left to finish are now watched by a check that compares the running containers with the waiting launchers every five minutes (a script outside the repository).
+- **Co-visitation's record does not repeat exactly.** Scored again for its error analysis, it differs from its first record in one case of 3,187,540 (Recall@50 by 3e-7). Popularity repeats exactly. The cause was not looked for.
+
+**Next.** Two points are open (8.11-l): whether SASRec's best row is frozen or its search extended, and whether the decoder gets one more run at width 512 before its final configuration is chosen. Then the final seeds of each rung, the decoder's at the length the cap allows.
+
 ## 2026-12-08 (milestone 2, checkpoint 3: round A and the window's term)
 
 Validation only, seed 0. Tables and what the rules give for round B: `docs/design.md`, 8.11-j and 8.11-k.

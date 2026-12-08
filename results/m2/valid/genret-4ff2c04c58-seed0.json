@@ -1,0 +1,292 @@
+{
+  "experiment": "m2_valid",
+  "rung": "genret",
+  "period": "valid",
+  "category": "Home_and_Kitchen",
+  "config_hash": "4ff2c04c58",
+  "config": {
+    "data": {
+      "category": "Home_and_Kitchen"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10",
+      "select_on_tenth": true
+    },
+    "encoder": "sentence-t5-base",
+    "genret": {
+      "collision_codes": 512,
+      "levels": 4,
+      "codebook": 256,
+      "kmeans_iter": 100,
+      "width": 128,
+      "layers": 4,
+      "heads": 4,
+      "head_dim": 64,
+      "ff": 1024,
+      "dropout": 0.0,
+      "lr": 0.001,
+      "warmup": 2500,
+      "weight_decay": 0.0,
+      "batch_size": 1024,
+      "max_steps": 150000,
+      "eval_every": 10000,
+      "patience": 15,
+      "beams": 50,
+      "matmul_precision": "high"
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "section": "genret",
+  "checkpoint": "genret-4ff2c04c58-seed0.pt",
+  "hardware": {
+    "device": "cuda",
+    "machine": "x86_64 Linux",
+    "torch": "2.15.0+cu132",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "cuda": "13.2"
+  },
+  "tokenizer": {
+    "items": 706100,
+    "levels": 4,
+    "codebook_size": 256,
+    "codes_used_per_level": [
+      256,
+      256,
+      256,
+      256
+    ],
+    "distinct_prefixes": 565653,
+    "items_sharing_a_prefix": 210902,
+    "largest_group": 214,
+    "collision_code_max": 213
+  },
+  "best_step": 150000,
+  "steps": 150000,
+  "stopped": "max_steps",
+  "metrics": {
+    "all": {
+      "cases": 3187540,
+      "recall@10": 0.007812294120230648,
+      "ndcg@10": 0.004154504600974782,
+      "recall@50": 0.018074753571719886,
+      "ndcg@50": 0.00639827449025443
+    },
+    "seen": {
+      "cases": 2712516,
+      "recall@10": 0.009178932032105985,
+      "ndcg@10": 0.0048816082693650285,
+      "recall@50": 0.021234897784934724,
+      "ndcg@50": 0.007517490519535058
+    },
+    "unseen": {
+      "cases": 475024,
+      "recall@10": 8.420627168311495e-06,
+      "ndcg@10": 2.5452596210027986e-06,
+      "recall@50": 2.9472195089090236e-05,
+      "ndcg@50": 7.24711715291984e-06
+    },
+    "unseen_share": 0.14902526713390263,
+    "random_line": {
+      "unseen_items": 67723,
+      "all": {
+        "recall@10": 2.200511896016163e-05,
+        "ndcg@10": 9.99815637371873e-06,
+        "recall@50": 0.00011002559480080817,
+        "ndcg@50": 2.838161424209602e-05
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.00014766032219482302,
+        "ndcg@10": 6.70903435773422e-05,
+        "recall@50": 0.0007383016109741152,
+        "ndcg@50": 0.00019044833663404534
+      }
+    },
+    "catalogue_items": 706100
+  },
+  "curve": [
+    {
+      "step": 10000,
+      "loss": 3.1729755859375,
+      "ndcg@10": 0.00237527705986369
+    },
+    {
+      "step": 20000,
+      "loss": 2.7538658203125,
+      "ndcg@10": 0.002537628503531467
+    },
+    {
+      "step": 30000,
+      "loss": 2.68189296875,
+      "ndcg@10": 0.0027876187085623355
+    },
+    {
+      "step": 40000,
+      "loss": 2.63722578125,
+      "ndcg@10": 0.002926452040450306
+    },
+    {
+      "step": 50000,
+      "loss": 2.6033580078125,
+      "ndcg@10": 0.00325005454857385
+    },
+    {
+      "step": 60000,
+      "loss": 2.5732771484375,
+      "ndcg@10": 0.003408458325873477
+    },
+    {
+      "step": 70000,
+      "loss": 2.54925,
+      "ndcg@10": 0.0034960692875349703
+    },
+    {
+      "step": 80000,
+      "loss": 2.523218359375,
+      "ndcg@10": 0.0036798807857413222
+    },
+    {
+      "step": 90000,
+      "loss": 2.5029037109375,
+      "ndcg@10": 0.0036893513441272037
+    },
+    {
+      "step": 100000,
+      "loss": 2.4789025390625,
+      "ndcg@10": 0.003768414691870503
+    },
+    {
+      "step": 110000,
+      "loss": 2.4621078125,
+      "ndcg@10": 0.003993969677210206
+    },
+    {
+      "step": 120000,
+      "loss": 2.4427904296875,
+      "ndcg@10": 0.004045604366148772
+    },
+    {
+      "step": 130000,
+      "loss": 2.4311373046875,
+      "ndcg@10": 0.004089764454689579
+    },
+    {
+      "step": 140000,
+      "loss": 2.4205513671875,
+      "ndcg@10": 0.004178318394980034
+    },
+    {
+      "step": 150000,
+      "loss": 2.4160685546875,
+      "ndcg@10": 0.004197013779568461
+    }
+  ],
+  "seconds_this_run": 1397.0,
+  "resumed_after_step": 120000,
+  "segments": [
+    {
+      "from_step": 1,
+      "to_step": 120000,
+      "code_digest": "eb7777a83e572f11"
+    },
+    {
+      "from_step": 120001,
+      "to_step": 150000,
+      "code_digest": "eb7777a83e572f11"
+    }
+  ],
+  "parameters": 4106117,
+  "sizes": [
+    256,
+    256,
+    256,
+    256,
+    513
+  ],
+  "checkpoint_sha256_16": "b8820527351c12f2",
+  "selection": {
+    "on": "tenth",
+    "cases": 315164,
+    "metrics": {
+      "all": {
+        "cases": 315164,
+        "recall@10": 0.00794189691716059,
+        "ndcg@10": 0.004197013779568461,
+        "recall@50": 0.017962076886954094,
+        "ndcg@50": 0.006387540309629041
+      },
+      "seen": {
+        "cases": 269428,
+        "recall@10": 0.009290051516546164,
+        "ndcg@10": 0.004909466168415734,
+        "recall@50": 0.021011179238980358,
+        "ndcg@50": 0.007471839430734471
+      },
+      "unseen": {
+        "cases": 45736,
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen_share": 0.14511809724460917,
+      "random_line": {
+        "unseen_items": 67723,
+        "all": {
+          "recall@10": 2.1428184995438648e-05,
+          "ndcg@10": 9.736023003430986e-06,
+          "recall@50": 0.00010714092497719325,
+          "ndcg@50": 2.7637500235733454e-05
+        },
+        "seen": {
+          "recall@10": 0.0,
+          "ndcg@10": 0.0,
+          "recall@50": 0.0,
+          "ndcg@50": 0.0
+        },
+        "unseen": {
+          "recall@10": 0.00014766032219482302,
+          "ndcg@10": 6.70903435773422e-05,
+          "recall@50": 0.0007383016109741152,
+          "ndcg@50": 0.00019044833663404534
+        }
+      },
+      "catalogue_items": 706100
+    }
+  },
+  "code_digest": "eed1cfdee840680a",
+  "commit": "84d6b2c",
+  "dirty": false,
+  "written_at": "2026-12-08T20:58:20+00:00",
+  "seed": 0,
+  "config_source": [
+    "configs/m2.toml",
+    "configs/m2_home_and_kitchen.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

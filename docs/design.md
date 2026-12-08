@@ -1068,7 +1068,7 @@ What changes:
 
 ### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
 
-*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. The recommended option of each choice is in bold.*
+*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. Round B (8.11-l) leaves two points to decide: SASRec at the gate, and whether the decoder gets one more run at width 512. The recommended option of each choice is in bold.*
 
 This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
 
@@ -1446,3 +1446,94 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
       - It can show a difference of the threshold or more. If the rows are level under every setting it says so again, and the amended rule picks.
       - The rung then has eight configurations, against the decoder's six and SASRec's eight. The extra runs are on the classical side, whose under-tuning is the fault this comparison has most to avoid; the counts are reported with the results.
     - When this point was first laid out, (a) was the recommended option, because the rule was fixed before the runs. That weighs little here: the choice is between configurations that are level on the selection metric, so it cannot raise the number the rung reports; it gives no rung an advantage in the comparison; and it reads nothing of the test period.
+
+**8.11-l Round B (2026-12-08).** Validation only, seed 0, all validation cases; the pass, epoch or step of a run is kept on the tenth. Eleven runs on H100s from commits `953bf52` and `84d6b2c` (`--round b`; single rows through `--variants`). Records: `results/m2/valid/`, `results/m2/window/`, `results/m2/slices/`. Every list at β = 0 of a window record repeats its run's record with a difference of 0, and every slices record repeats its run's metrics.
+
+- **Interrupted runs.** Every container was stopped at 15:37 UTC, and the seven runs that had not finished went on from their checkpoints at 20:07 UTC. Two runs had been preempted before that and went on by themselves: the SASRec row with 4 layers after its epoch 4, and the content row with wide towers and temperature 0.1 after its pass 15. A resumed run's record lists its segments, all under one digest of the training code; its seconds are those of its last segment. The content run that was stopped after its pass 24 had saved pass 23: it ran pass 24 again and logged the loss it had logged the first time, 8.9720.
+- **SASRec**, at round A's row 4 (width 256, dropout 0.2, weight decay 1e-5, a learning rate of 0.001, 2 layers). Every run was stopped by its patience, the row with 4 layers after 20 of its 25 epochs.
+
+  | | Change from row A4 | Best epoch | NDCG@10, Recall@50 | β | With the term |
+  |---|---|---|---|---|---|
+  | A4 | none (round A's row 4) | 18 of 24 | .00401, .0207 | 0.25 | .00401, .0210 |
+  | 1 | a learning rate of 0.0005 | 5 of 11 | .00405, .0212 | 0 | .00405, .0212 |
+  | 2 | dropout 0.1 | 8 of 14 | .00406, .0212 | 0.25 | .00409, .0214 |
+  | 3 | weight decay 1e-4 | 8 of 14 | .00324, .0174 | 0.25 | .00326, .0178 |
+  | 4 | 4 layers, at most 25 epochs | 14 of 20 | .00383, .0204 | 0.25 | .00385, .0206 |
+
+  - No change lifts it. A learning rate of 0.0005 and dropout 0.1 leave it within .0001 of row A4, 4 layers are .0002 below it, and ten times the weight decay costs .0008. With the term rows A4, 1 and 2 stand at .00401 to .00409: level with co-visitation (.00411) and not above it.
+  - At a rate of 0.0005 the training loss goes on falling (10.95 after 11 epochs, where row A4 settles at 11.34) and the validation value falls from its fifth epoch, as it did without weight decay in round A: the lower rate fits the training rows more closely and ranks the validation cases no better.
+  - The term changes little here too: a weight of 0.25 at most is kept, and NDCG@10 moves by .00003 at most.
+  - An epoch takes 472 to 489 s with 2 layers and 557 s with 4.
+- **The generative retriever**, at round A's row 3 (a learning rate of 0.001, neither regulariser; three levels, 4 + 4 layers of width 128). 150,000 steps each, 50 beams.
+
+  | | Change from row A3 | Parameters | Seconds for 10,000 steps | Last training loss | NDCG@10, Recall@50 | β | With the term |
+  |---|---|---|---|---|---|---|---|
+  | A3 | none (round A's row 3) | 4.2M | 429 | 2.89 | .00424, .0187 | 0.75 | .00454, .0187 |
+  | 4 | a decoder of 8 layers | 6.3M | 540 | 2.85 | .00443, .0195 | 0.5 | .00472, .0195 |
+  | 5 | four levels of 256 codes and 512 collision codes | 4.1M | 466 | 2.42 | .00415, .0181 | 0.5 | .00451, .0181 |
+  | 6 | width 256 with a feed-forward size of 2,048 | 12.5M | 532 | 2.81 | .00469, .0203 | 0.5 | .00494, .0203 |
+
+  - Width is the change that counts: row 6 is ahead of row A3 by .00040 with the term and by .00044 without it. The deeper decoder adds .0002, less than the threshold. Four levels change nothing (.00451 against .00454), as the first decoder's misses led to expect (8.11-i).
+  - The loss is a mean over an item's codes. Row 5's 2.42 is over five codes, 12.1 nats an item; the other rows' four codes come to 11.5 (A3), 11.4 (row 4) and 11.3 (row 6).
+  - The kept step is 140,000 in rows 4 and 6 and the last in row 5. On the tenth the last three evaluations of row 6 read .00469, .00471 and .00471: with the rate decayed to zero the curve has flattened.
+  - The term adds .00025 to .00036 at a weight of 0.5, by the order inside a list of 50. Recall@50 on unseen targets stays below .0001 in every row.
+  - Row 6 with the term by the target's training rows (none, 1 to 4, 5 to 19, 20 or more), Recall@50: .0000, .0002, .0009 and .0329.
+  - Each count of seconds holds one evaluation on the tenth for every 10,000 steps; rows 4 to 6 are timed over their last segments.
+- **The content two-tower**, at round A's rows 3 and 4, relevance alone with the prior of 8.11-e. Every run was stopped by its patience.
+
+  | | Configuration | Passes | Seconds a pass | β | NDCG@10, Recall@50 | On content alone | Alone, Recall@50 by the target's training rows: none, 1 to 4, 5 to 19, 20 or more |
+  |---|---|---|---|---|---|---|---|
+  | A3 | the query plus the last history item's vector | 45 | 93 | 0.5 | .00460, .0245 | .00220, .0101 | .0055, .0069, .0077, .0122 |
+  | 1 | A3 with temperature 0.1 | 52 | 94 | 0.5 | .00456, .0244 | .00215, .0099 | .0053, .0066, .0072, .0122 |
+  | 2 | A3 with a learning rate of 0.003 | 52 | 94 | 0.5 | .00445, .0238 | .00196, .0091 | .0049, .0064, .0070, .0111 |
+  | A4 | towers twice as wide | 34 | 113 | 0.5 | .00459, .0242 | .00199, .0093 | .0048, .0065, .0072, .0113 |
+  | 3 | A4 with temperature 0.1 | 40 | 115 | 0.5 | .00470, .0247 | .00200, .0094 | .0049, .0063, .0071, .0116 |
+  | 4 | A4 with a learning rate of 0.003 | 28 | 113 | 0.5 | .00465, .0246 | .00184, .0089 | .0047, .0060, .0070, .0109 |
+
+  - Neither change makes a difference at either row. With the prior the eight configurations of the two rounds lie between .00442 and .00470, inside the threshold.
+  - The two architectures under three settings. With the prior the wide towers are level with the other row at the base and ahead by .0001 and .0002 under round B's two changes. On content alone the row with the last item's vector is ahead under all three, by .0001 to .0002. Neither reaches the threshold: the two rows are level again, as 8.11-k said this round might find.
+  - Temperature 0.1 moves neither list. The higher learning rate lowers the list on content alone at both rows (.00196 against .00220, and .00184 against .00199).
+  - With the prior every row finds targets with 20 or more training rows (Recall@50 .038 to .039) and almost no unseen one.
+- **The baselines and each rung's best row by the target's training rows.** Popularity and co-visitation were scored again with their error analysis (`scripts/m2_baselines.py valid popularity --slices --modal`, and the same for `covisit`). Popularity repeats its record exactly. Co-visitation differs from its record in one case of 3,187,540, which moves into the first 50 (Recall@50 by 3e-7); the cause was not looked for, and the record now holds the later run.
+
+  | | NDCG@10 | Recall@50 | Targets with 20 or more training rows: NDCG@10, Recall@50 | Recall@50 with 5 to 19 | with 1 to 4 | with none |
+  |---|---|---|---|---|---|---|
+  | Share of the cases | | | 61.1% | 15.5% | 8.5% | 14.9% |
+  | Popularity | .00291 | .0156 | .00476, .0255 | .0000 | .0000 | .0000 |
+  | Co-visitation | .00411 | .0149 | .00659, .0239 | .0016 | .0005 | .0000 |
+  | SASRec, row 2 with the term | .00409 | .0214 | .00667, .0350 | .0005 | .0000 | .0000 |
+  | The generative retriever, row 6 with the term | .00494 | .0203 | .00805, .0329 | .0009 | .0002 | .0000 |
+  | The content two-tower, row A3 with the prior | .00460 | .0245 | .00740, .0388 | .0040 | .0017 | .0003 |
+  | The same on content alone | .00220 | .0101 | .00296, .0122 | .0077 | .0069 | .0055 |
+  | The untrained text-neighbour list | .00175 | .0086 | .00158, .0079 | .0102 | .0095 | .0093 |
+
+  - On targets with 20 or more training rows SASRec is level with co-visitation in NDCG@10 and far ahead in Recall@50. What it lacks against co-visitation is on targets with fewer rows, a quarter of the cases: co-visitation finds a few of them and SASRec fewer, in every row of the two rounds (on targets with 5 to 19 rows its NDCG@10 is .0001 at most against co-visitation's .0005, and its Recall@50 .0001 to .0010 against .0016).
+  - The generative retriever ranks frequent targets best (.00805) and holds fewer of them in its 50 items than SASRec and the content two-tower do.
+  - Targets with fewer than 20 rows are reached a little by co-visitation and more by the lists that read the text. Unseen targets are found by the two lists without a count, and hardly by any other (.0003 at most).
+- **Which configuration each rung carries on, by the order of 8.11-a.**
+  - SASRec. Rows A4, 1, 2 and 4 do not differ from the highest (.00409, row 2); row 3 and round A's other rows do.
+    1. Their own lists are within the threshold of the best (.00406): none is set aside.
+    2. An epoch takes 472 to 477 s in rows A4, 1 and 2, and 557 s in row 4, which is set aside.
+    3. The value decides: row 2, dropout 0.1.
+  - The generative retriever. Row 6 (.00494) is ahead of rows A3 and 5 and of round A's other rows by the threshold or more, and of row 4 by .0002. Row 4's own list is .00026 behind row 6's, and 10,000 steps take 540 s against 532: neither sets it aside, and the value decides. Row 6, width 256.
+  - The content two-tower. No configuration of the eight differs from the highest (.00470, row 3).
+    1. On content alone the best is row A3 (.00220). Round A's row 1 (.00102) and round B's row 4 (.00184) are behind it by the threshold or more and are set aside.
+    2. A pass takes 93 to 94 s in rows A3, 1 and 2. It takes more than a tenth longer in rows A4 and 3 (113 and 115 s) and in round A's row 2 (109 s, in a launch of its own), which are set aside.
+    3. Of rows A3, 1 and 2 the value decides: row A3, .00460, which is .0001 below the highest.
+- **The gate (8.11-b).** Against popularity (.00291) and co-visitation (.00411), each rung's best configuration: the generative retriever .00494 and the content two-tower .00460, both above the two by more than the threshold; SASRec .00409, above popularity and level with co-visitation. By the gate SASRec is reported before its final seeds run.
+- **SASRec at the gate: to be decided.**
+  - **(a) Its best configuration is frozen and runs its seeds with the other rungs' (recommended).** The rung is then reported as it stands: level with co-visitation in NDCG@10, ahead of it by .0065 in Recall@50, with the breakdown above.
+    - Rows A4, 1 and 2 lie within .0001 of each other, reached by three ways of regularising as much or less; 4 layers are .0002 below, and more regularisation of either kind costs .0005 to .0008. That reads as a level the model reaches here, not as an optimum that the grid stepped over.
+    - On the targets an item-id model reaches here, SASRec is not behind co-visitation; what it lacks is the targets with few rows, and no setting of the two rounds brought them within reach.
+    - The rung has had eight fully trained configurations, as many as the content two-tower and two more than the decoder.
+  - (b) Two more runs around the one setting with a large effect, weight decay: 3e-6 and 3e-5 at row 2. About $20 to $30 and two to three and a half hours before SASRec's final seeds. The tried values on either side are a factor of ten away (none: .0004 lower over round A's two pairs of runs; 1e-4: .0008 lower). Against expecting a gain of the threshold: a lower learning rate and a lower dropout, which also regularise less, land on the same value, and more regularisation of either kind costs .0005 to .0008.
+  - (c) Another input for rare targets, for example the item's text. Outside the rung as 8.4 defines it: it would be a rung of its own, laid out apart.
+- **The decoder's best shape lies on the edge of the range tried: to be decided.** Width is the one change of shape that counts, and 256 is the widest tried.
+  - **(a) One more search run at width 512 with a feed-forward size of 4,096, timed first; the rung's final configuration is chosen after it (recommended).**
+    - For SASRec the protocol names this step: a setting whose two values differ by more than the threshold goes one step further (8.11-c). For the decoder it names none, because its shape rows are in round B and nothing follows them. Co-visitation's grid was extended when its best lay on an edge (8.9-e), and once more for its window (8.11-f).
+    - The rung then has seven configurations, against eight for each of the other two.
+    - 2,000 steps are timed first. If 150,000 steps do not fit the cap of 4 hours, the run gets the steps that fit, as SASRec's row with 4 layers got its 25 epochs. A guess, from row 6's 532 s against row A3's 429 s: 10,000 steps take 700 to 1,200 s, so the run takes three to four hours under the cap and $15 to $22. The other two rungs' final seeds can run beside it; the decoder's wait for it.
+    - What it costs beyond the run: a wider final model makes fewer steps under the cap in its final runs, and takes longer to decode, which checkpoint 4 measures.
+  - (b) Width 256 is the final configuration, as the protocol stands, and the three rungs' final seeds start together. The rung's result is then stated with this limit: its best shape lies on the edge of the range, and a wider model was not tried.
+- **Fully trained configurations a rung**, the first runs with Video_Games' configurations not counted: SASRec 8, the generative retriever 6, the content two-tower 8.
+- **What the final runs take from this round.** The decoder's final configuration trains for the cap (8.11-d). At width 256, 10,000 steps with their evaluation take 532 to 538 s (this round's last segment and the logged times before the stop), so 260,000 steps, 3.8 to 3.9 hours.
