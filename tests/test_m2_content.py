@@ -269,7 +269,10 @@ def test_a_prior_is_scored_at_every_beta_and_each_keeps_its_best_pass(setup):
     quiet = {"log": lambda _: None}
     counts = np.bincount(tr.item, minlength=tr.n_items).astype(np.float64)
     prior = content.log_prior(counts)
-    assert np.isclose(np.exp(prior).sum(), 1.0) and prior.argmin() == counts.argmin()
+    assert np.isclose(np.exp(prior)[counts > 0].sum(), 1.0) and prior.argmin() == counts.argmin()
+    more = np.concatenate([counts, np.zeros(3)])  # items the later periods add change no value
+    assert np.array_equal(content.log_prior(more)[: len(counts)], prior)
+    assert np.allclose(np.exp(content.log_prior(np.array([0.0, 1.0, 3.0]))), [1 / 6, 2 / 6, 4 / 6])
     c = dict(C, max_epochs=4, patience=9)
     with_prior = dict(c, prior_betas=[0, 1, 1e6])
     plain = content.train(c, cfg["eval"], text, tr, ds, valid, 0, "cpu", tmp / "p.pt", **quiet)
@@ -306,8 +309,8 @@ def test_a_prior_needs_its_betas_and_a_run_resumes_exactly_with_one(setup):
     quiet = {"log": lambda _: None}
     prior = content.log_prior(np.bincount(tr.item, minlength=tr.n_items).astype(np.float64))
     args = (cfg["eval"], text, tr, ds, valid, 0, "cpu")
-    for wrong in ([1, 2], [0, 0], [0, -1], []):  # 0 is always there; distinct; not negative
-        with pytest.raises(ValueError, match="prior_betas must hold 0"):
+    for wrong in ([1, 2], [0, 0], [0, 2, 1], [-1, 0], []):  # from 0 upwards, one spelling
+        with pytest.raises(ValueError, match="prior_betas must start at 0 and rise"):
             content.train(dict(C, prior_betas=wrong), *args, tmp / "x.pt", prior=prior, **quiet)
     with pytest.raises(ValueError, match="prior_beta must be one of"):
         content.prior_betas(dict(C, prior_betas=[0, 1], prior_beta=0.5))
@@ -331,6 +334,76 @@ def test_a_prior_needs_its_betas_and_a_run_resumes_exactly_with_one(setup):
     content.train(dict(c, max_epochs=1), *args, tmp / "d.pt", prior=prior, **quiet)
     with pytest.raises(RuntimeError, match="another prior"):  # nor resume with another prior
         content.train(c, *args, tmp / "d.pt", prior=prior + 1.0, **quiet)
+    with pytest.raises(RuntimeError, match="another prior"):  # nor without one
+        content.train(
+            {k: v for k, v in c.items() if k != "prior_betas"}, *args, tmp / "d.pt", **quiet
+        )
+    # A finished run selects nothing more: it is read again whatever the prior's constant.
+    again = content.train(c, *args, tmp / "a.pt", prior=prior + 1.0, **quiet)
+    assert again["prior"] == straight["prior"] and again["resumed_after_epoch"] == 3
+
+
+@pytest.mark.parametrize("with_prior", [True, False])
+def test_a_run_stops_when_no_pass_improved_for_its_patience(setup, monkeypatch, with_prior):
+    """Scripted selection values for each pass (and beta): what counts as an improvement, when
+    the run stops, which pass each beta keeps with which weights, and the smaller beta on a tie."""
+    cfg, ds, text, tmp = setup
+    tr, valid = training(ds, 3), cases(ds, "valid", 3)
+    select = cfg["eval"]["select"]
+    script = [  # one row a pass; one value for each of the betas 0, 1 and 2
+        [0.1, 0.2, 0.2],  # all improve; 1 and 2 tie: the run's beta is 1
+        [0.1, 0.2, 0.3],  # beta 2 improves: the run's beta is 2
+        [0.3, 0.1, 0.1],  # beta 0 improves and ties with beta 2: the run's beta is 0
+        [0.2, 0.2, 0.2],  # none improves
+        [0.3, 0.2, 0.3],  # none: an equal value is no improvement
+        [0.3, 0.25, 0.3],  # beta 1 improves, so the count starts again
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],  # the third pass in a row without an improvement: the run stops
+        [0.9, 0.9, 0.9],  # never reached
+    ]
+    weights = {}  # the model after each pass, read from its checkpoint
+
+    def metrics(value, tag):
+        return {"all": {select: value}, "tag": tag}
+
+    def many(*args, **kwargs):
+        p = len(weights)
+        return [metrics(v, [p + 1, b]) for b, v in zip((0, 1, 2), script[p], strict=True)]
+
+    monkeypatch.setattr(content, "evaluate_offsets", many)
+    monkeypatch.setattr(content, "evaluate", lambda *a, **k: metrics(script[len(weights)][0], None))
+    c = dict(C, max_epochs=10, patience=3)
+    prior = None
+    if with_prior:
+        c["prior_betas"] = [0, 1, 2]
+        prior = content.log_prior(np.bincount(tr.item, minlength=tr.n_items).astype(np.float64))
+    path = tmp / "s.pt"
+
+    def after():
+        saved = torch.load(path, weights_only=False)
+        weights[saved["state"]["epoch"]] = saved["model"]
+
+    out = content.train(c, cfg["eval"], text, tr, ds, valid, 0, "cpu", path, after_checkpoint=after,
+                        log=lambda _: None, prior=prior)  # fmt: skip
+    state = torch.load(path, weights_only=False)["state"]
+
+    def same(a, b):
+        return all(torch.equal(a[k], b[k]) for k in a)
+
+    if not with_prior:  # one series, beta 0's: best at pass 3, then three passes without a better
+        assert (out["epochs"], out["stopped"], out["best_epoch"]) == (6, "patience", 3)
+        assert state["bad"] == 3 and same(state["best_state"], weights[3])
+        return
+    assert (out["epochs"], out["stopped"], state["bad"]) == (9, "patience", 3)
+    for key, (value, epoch) in {"0": (0.3, 3), "1": (0.25, 6), "2": (0.3, 2)}.items():
+        entry = state["by_beta"][key]
+        assert (entry["best"], entry["best_epoch"]) == (value, epoch)
+        assert entry["best_metrics"]["tag"] == [epoch, int(key)]
+        assert same(entry["best_state"], weights[epoch])  # that pass's weights, not a later one's
+    assert (state["best_beta"], state["best_epoch"], state["best"]) == (0.0, 3, 0.3)
+    assert same(state["best_state"], weights[3]) and out["prior"]["best_beta"] == 0.0
+    assert [(p["epoch"], p["beta"]) for p in out["curve"][:3]] == [(1, 1.0), (2, 2.0), (3, 0.0)]
 
 
 def test_the_scorers_offset_is_the_prior_at_a_beta(batch):

@@ -56,6 +56,7 @@ digest of the text vectors it read.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import math
 import time
 from collections.abc import Callable
@@ -112,8 +113,9 @@ def log_shares(counts: np.ndarray) -> np.ndarray:
 def log_prior(window_counts: np.ndarray) -> np.ndarray:
     """The prior of 8.11-e: the log of each item's add-one share of the popularity rung's
     window. One formula for every item; an item without a row in the window gets its lowest
-    value."""
-    return np.log((window_counts + 1.0) / (window_counts + 1.0).sum())
+    value. The shares sum to one over the items with a row in the window, so that no value
+    depends on how many items the later periods add (as `log_shares`, 8.8-i)."""
+    return np.log((window_counts + 1.0) / (window_counts[window_counts > 0] + 1.0).sum())
 
 
 def beta_key(beta: float) -> str:
@@ -128,8 +130,8 @@ def prior_betas(c: dict) -> list[float] | None:
             raise ValueError("prior_beta needs prior_betas")
         return None
     betas = [float(b) for b in c["prior_betas"]]
-    if 0.0 not in betas or min(betas) < 0 or len(set(betas)) != len(betas):
-        raise ValueError("prior_betas must hold 0 and distinct values that are not negative")
+    if not betas or betas[0] != 0.0 or any(a >= b for a, b in itertools.pairwise(betas)):
+        raise ValueError("prior_betas must start at 0 and rise")  # one spelling, one hash
     if c.get("prior_beta") is not None and float(c["prior_beta"]) not in betas:
         raise ValueError("prior_beta must be one of prior_betas")
     return betas
@@ -313,7 +315,9 @@ def train(
             raise RuntimeError(f"{checkpoint} was trained by other training code")
         if saved.get("text_digest") != vectors:
             raise RuntimeError(f"{checkpoint} was trained on other text vectors")
-        if betas is not None and saved.get("prior_digest") != text_digest(prior):
+        # A finished run selects nothing more; an unfinished one must go on with its prior.
+        this_prior = None if prior is None else text_digest(prior)
+        if not finished and saved.get("prior_digest") != this_prior:
             raise RuntimeError(f"{checkpoint} was selected with another prior")
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
