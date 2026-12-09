@@ -1,0 +1,64 @@
+{
+  "experiment": "m2_codes",
+  "category": "Video_Games",
+  "section": "genret",
+  "settings": {
+    "levels": 3,
+    "codebook": 144,
+    "kmeans_iter": 100,
+    "tokenizer": "rqvae",
+    "rqvae": {
+      "hidden": [
+        2048,
+        1024,
+        512,
+        256,
+        128
+      ],
+      "lr": 0.001,
+      "batch_size": 2048,
+      "epochs": 10000,
+      "beta": 0.25,
+      "decay": 0.99,
+      "restart_unused": true
+    }
+  },
+  "seed": 2,
+  "codes": {
+    "items": 24070,
+    "levels": 3,
+    "codebook_size": 144,
+    "codes_used_per_level": [
+      144,
+      144,
+      144
+    ],
+    "distinct_prefixes": 21594,
+    "items_sharing_a_prefix": 4319,
+    "largest_group": 13,
+    "collision_code_max": 12,
+    "reconstruction_error": 9.215760563344103e-05,
+    "collision_group_sizes": {
+      "1": 0.8205650186954715,
+      "2-4": 0.16663896967179062,
+      "5-19": 0.012796011632737848,
+      "20-99": 0.0,
+      "100+": 0.0
+    }
+  },
+  "commit": "d35225e",
+  "dirty": false,
+  "written_at": "2026-12-09T18:38:56+00:00",
+  "config_source": [
+    "configs/m2.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
