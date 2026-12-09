@@ -146,22 +146,26 @@ class SemanticDecoder(nn.Module):
         self.enc_norm, self.dec_norm = nn.LayerNorm(s.width), nn.LayerNorm(s.width)
         self.head = nn.Linear(s.width, s.vocab)
         self.drop = nn.Dropout(s.dropout)
+        # Each code position's first token, on the model's device; not part of a checkpoint. Kept
+        # here so that building the input copies nothing from the host (a CUDA graph records no
+        # such copy, gvcr.m2.beam.GraphedSearch).
+        self.register_buffer("code_offsets", torch.tensor(s.offsets), persistent=False)
 
     def encoder_input(self, codes: torch.Tensor, n_items: torch.Tensor):
         """codes [b, max_items, L] of the history, oldest first, left-aligned; n_items [b].
         Returns token ids [b, T], their code positions, and the padding mask."""
         b, m, L = codes.shape
-        offsets = torch.tensor(self.s.offsets, device=codes.device)
-        tokens = codes + offsets  # [b, m, L]
+        tokens = codes + self.code_offsets  # [b, m, L]
         present = torch.arange(m, device=codes.device)[None, :] < n_items[:, None]
         tokens = torch.where(present[..., None], tokens, PAD).reshape(b, m * L)
         level = torch.arange(L, device=codes.device).repeat(m)[None, :].expand(b, -1)
         bos = torch.full((b, 1), BOS, device=codes.device)
         ids = torch.cat([bos, tokens, torch.full((b, 1), PAD, device=codes.device)], 1)
-        ids[torch.arange(b), 1 + n_items * L] = EOS  # end token right after the last code
+        rows = torch.arange(b, device=codes.device)
+        ids[rows, 1 + n_items * L] = EOS  # end token right after the last code
         lev = torch.cat([torch.full((b, 1), L, device=codes.device), level,
                          torch.full((b, 1), L, device=codes.device)], 1)  # fmt: skip
-        lev[torch.arange(b), 1 + n_items * L] = L  # the end token, not code position 0
+        lev[rows, 1 + n_items * L] = L  # the end token, not code position 0
         return ids, lev, ids != PAD
 
     def encode(self, ids, lev, keep):
