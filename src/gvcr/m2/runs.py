@@ -49,7 +49,7 @@ from gvcr.m2.harness import (
 )
 from gvcr.m2.heldout import check_allowed, evaluate_test, standing_evaluations
 from gvcr.m2.text import load_embeddings
-from gvcr.m2.tokenizer import semantic_ids
+from gvcr.m2.tokenizer import rqvae_semantic_ids, semantic_ids
 from gvcr.provenance import code_digest, current_git, file_digest, provenance, write_result
 
 SASREC_SECTIONS = ("sasrec_reference", "sasrec")
@@ -243,23 +243,54 @@ def codes_path(cfg: dict, key: str) -> Path:
     return M2Paths.from_config(cfg).processed / "semantic_ids" / f"{key}.npz"
 
 
-def genret_codes(cfg: dict, section: str, seed: int, ds=None) -> tuple[np.ndarray, dict]:
+def tokenizer_vectors(cfg: dict, section: str) -> np.ndarray:
+    """The vectors a section's tokenizer reads: the item text vectors, or with `image` the text
+    vector and the image vector, each scaled to unit length, side by side (8.12-g); an item
+    without an image vector has zeros there."""
+    text = load_embeddings(cfg)
+    if not cfg[section].get("image"):
+        return text
+    from gvcr.m2.images import load_image_embeddings
+
+    image = load_image_embeddings(cfg, str(cfg[section]["image"]))
+
+    def unit(x: np.ndarray) -> np.ndarray:
+        norm = np.linalg.norm(x, axis=1, keepdims=True)
+        return np.where(norm > 0, x / np.where(norm > 0, norm, 1), 0).astype(np.float32)
+
+    return np.concatenate([unit(text), unit(image)], axis=1)
+
+
+def genret_codes(
+    cfg: dict, section: str, seed: int, ds=None, device: str = "cpu"
+) -> tuple[np.ndarray, dict]:
     """Every item's semantic ID from the seed's tokenizer, fitted on the items with a training
     row; the validation catalogue is numbered first (8.8-b). Kept next to the vectors under a
     key of everything they depend on (the vectors, which items are fitted on and numbered first,
     the tokenizer's settings and seed, and its code), so a seed's tokenizer is fitted once: on
-    Home_and_Kitchen that takes long on a CPU (8.9-e)."""
+    Home_and_Kitchen that takes long on a CPU (8.9-e). The tokenizer is residual k-means, or with
+    `tokenizer = "rqvae"` the RQ-VAE of 8.12-f, trained on `device`."""
     c = cfg[section]
     ds = ds or load_dataset(cfg)
-    vectors = load_embeddings(cfg)
+    vectors = tokenizer_vectors(cfg, section)
     fitted_on, first_pass = ds.item_seen, catalogue(ds, "valid")
     settings = (int(c["levels"]), int(c["codebook"]), seed, int(c["kmeans_iter"]))
+    kind = c.get("tokenizer", "kmeans")
+    if kind not in ("kmeans", "rqvae"):
+        raise ValueError(f"unknown tokenizer {kind!r}")
     parts = (_digest(vectors), _digest(fitted_on), _digest(first_pass), settings)
+    if kind == "rqvae":  # the k-means variant keeps the key it had
+        parts = (*parts, kind, c["rqvae"])
     path = codes_path(cfg, config_hash(*parts, code_digest("m2/tokenizer")))
     if path.exists():
         with np.load(path, allow_pickle=False) as z:
             return z["codes"], json.loads(str(z["stats"]))
-    codes, stats = semantic_ids(vectors, fitted_on, first_pass, *settings)
+    if kind == "rqvae":
+        levels, k, _, iters = settings
+        codes, stats = rqvae_semantic_ids(vectors, fitted_on, first_pass, levels, k, seed,
+                                          c["rqvae"], device, iters)  # fmt: skip
+    else:
+        codes, stats = semantic_ids(vectors, fitted_on, first_pass, *settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f"{path.stem}.{uuid.uuid4().hex}.part.npz")  # whole, then moved
     np.savez(part, codes=codes, stats=json.dumps(stats))
@@ -335,7 +366,7 @@ def train_genret_valid(
     ev = cfg["eval"]
     cap = int(ev["history_cap"])
     ds = load_dataset(cfg)
-    codes, tokenizer_stats = genret_codes(cfg, section, seed, ds)
+    codes, tokenizer_stats = genret_codes(cfg, section, seed, ds, device)
     valid = cases(ds, "valid", cap)
     select = selection_cases(cfg, valid)
     path = Path(checkpoint_dir) / checkpoint_name(cfg, section, seed)

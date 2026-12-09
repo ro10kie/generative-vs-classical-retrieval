@@ -28,6 +28,9 @@ OPTIONAL_KEYS = {
     ("content", "logq"),  # absent: the correction per sampler (gvcr.m2.content)
     ("sasrec", "matmul_precision"),  # absent: float32 products (gvcr.m2.sasrec)
     ("genret", "dec_layers"),  # absent: as many decoder layers as encoder layers (gvcr.m2.genret)
+    ("genret", "tokenizer"),  # absent: residual k-means; "rqvae": the RQ-VAE of 8.12-f
+    ("genret", "rqvae"),  # the RQ-VAE's settings, with tokenizer = "rqvae"
+    ("genret", "image"),  # absent: text vectors alone; an image encoder: text and image (8.12-g)
     ("content", "prior_betas"),  # absent: no prior in the score (gvcr.m2.content, 8.11-e)
     ("content", "prior_beta"),  # absent: a run reports at its own best β
     ("content", "query_skip"),  # a switch: the query plus the last history item's vector
