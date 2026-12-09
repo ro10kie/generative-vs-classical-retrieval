@@ -875,10 +875,14 @@ def profile_search(
     total, own = ("device_time_total", "self_device_time_total") if gpu else (
         "cpu_time_total", "self_cpu_time_total")  # fmt: skip
     by_range = {e.key: getattr(e, total) / 1e3 / batches for e in events if e.key in labels}
-    kernels = sum(getattr(e, own) for e in events if e.key not in labels) / 1e3 / batches
+    # On the GPU a kernel appears twice, as its own event and in the operator that launched it:
+    # the total counts kernels, the list operators.
+    cuda = torch.autograd.DeviceType.CUDA
+    kernels = sum(getattr(e, own) for e in events
+                  if (e.device_type == cuda if gpu else e.key not in labels)) / 1e3 / batches  # fmt: skip
     ops = sorted(
         ((e.key, getattr(e, own) / 1e3 / batches, e.count // batches) for e in events
-         if getattr(e, own) > 0 and e.key not in labels),
+         if getattr(e, own) > 0 and e.key.startswith("aten::")),
         key=lambda t: -t[1],
     )[:30]  # fmt: skip
     return {
@@ -935,3 +939,54 @@ def run_profile(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, r
             "machine": machine(device), "matmul_precision": str(lat["matmul_precision"]),
             "decoder": {"checkpoint": name, "sha256_16": digests[name]}, "scoring": scoring,
             "profiles": out}  # fmt: skip
+
+
+def run_compare(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, device: str = "cuda",
+                log: Callable[[str], None] = print) -> dict:  # fmt: skip
+    """One step of the optimisation (8.12-e): rung (2) as it now stands against rung (1), at the
+    settings of `[latency.profile]`, timed as the campaign times a row (three shuffled repeats,
+    the median and its range), with the check of identical lists on the first `check_cases`
+    cases. A change is kept if it gains more than a row's range over its repeats."""
+    from gvcr.m2 import genret_train, runs
+    from gvcr.m2.harness import load_dataset, training
+    from gvcr.provenance import file_digest
+
+    lat = cfg["latency"]
+    torch.set_float32_matmul_precision(str(lat["matmul_precision"]))
+    ds = load_dataset(cfg)
+    in_cat = np.flatnonzero(catalogue(ds, "valid"))
+    cap = int(cfg["eval"]["history_cap"])
+    sample = sample_cases(ds, cap, int(lat["sample"]), int(lat["sample_seed"]))
+    name = runs.checkpoint_name(cfg, "genret", int(lat["seed"]))
+    if file_digest(checkpoint_dir / name) != digests[name]:
+        raise RuntimeError(f"{name} is not the checkpoint its validation record describes")
+    model, codes = genret_train.load_best(checkpoint_dir / name, device)
+    trie = Trie.build(codes, in_cat, model.s.sizes).to(device)
+    window = scoring["genret"]["window"]
+    term = float(window["beta"]) * runs.window_term(
+        training(ds, cap), int(window["days"]), int(cfg["split"]["valid_start_ms"]))  # fmt: skip
+    reported, own = int(window["beams"]), int(lat["own_beams"])
+    cache: dict = {}
+
+    def path(rung: int, beams: int) -> DecoderPath:
+        key = (rung, beams)
+        if key not in cache:
+            cache[key] = DecoderPath(model, codes, in_cat, rung, beams,
+                                     term if beams == reported else None, device, trie=trie)  # fmt: skip
+        return cache[key]
+
+    checks = {}
+    n = min(int(lat["check_cases"]), len(sample))
+    for beams in (own, reported):
+        ref = _search_outputs(path(1, beams), sample, n, int(lat["check_chunk"]))
+        got = _search_outputs(path(2, beams), sample, n, int(lat["check_chunk"]))
+        checks[str(beams)] = compare_searches(*got, *ref)
+    log(json.dumps(checks, default=float)[:600])
+    rows = [{"path": "decoder", "rung": r, "list": "reported" if b == reported else "own",
+             "beams": int(b), "batch": int(batch)}
+            for b, batch in lat["profile"]["settings"] for r in (1, 2)]  # fmt: skip
+    timed = run_grid(rows, lambda row: path(row["rung"], row["beams"]), sample, lat, device, log)
+    return {"experiment": "m2_latency_compare", "category": cfg["data"]["category"],
+            "machine": machine(device), "matmul_precision": str(lat["matmul_precision"]),
+            "decoder": {"checkpoint": name, "sha256_16": digests[name]}, "scoring": scoring,
+            "identity": checks, "rows": timed}  # fmt: skip

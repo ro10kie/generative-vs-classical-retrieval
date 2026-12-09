@@ -765,15 +765,19 @@ def latency_collect(config: str, launch_id: str, gpu: str) -> Path:
 
 def profile_remote(config: str, rungs: list, smoke: bool = False) -> Path:
     """The profile of decoding (8.12-e, item 2) for `rungs` on `[latency] gpu`, written to
-    <results_dir>/latency/profile-*.json; with `smoke`, on this machine's CPU."""
+    <results_dir>/latency/profile-*.json; with `rungs` ["compare"], one step of the optimisation
+    (rung 2 against rung 1, to compare-*.json). With `smoke`, on this machine's CPU."""
     from gvcr.m2.latency import campaign_inputs, run_profile
     from gvcr.provenance import provenance, write_result
 
     cfg = load_config(config, smoke=smoke)
     scoring, digests = campaign_inputs(cfg)
     if smoke:
-        record = run_profile(cfg, Path(cfg["paths"]["data_dir"]) / "checkpoints", scoring,
-                             digests, rungs, device="cpu")  # fmt: skip
+        from gvcr.m2.latency import run_compare
+
+        ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
+        record = (run_compare(cfg, ck, scoring, digests, device="cpu") if rungs == ["compare"]
+                  else run_profile(cfg, ck, scoring, digests, rungs, device="cpu"))  # fmt: skip
     else:
         from gvcr.m2.modal_app import app, latency_profile
 
@@ -785,6 +789,7 @@ def profile_remote(config: str, rungs: list, smoke: bool = False) -> Path:
         with app.run(detach=True):
             record = wait_for(fn.spawn(config, {"_git": state}, scoring, digests, rungs))
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
-    name = f"profile-{record['category']}-rungs{'-'.join(map(str, rungs))}-{stamp}.json"
+    kind = "compare" if rungs == ["compare"] else "profile"
+    name = f"{kind}-{record['category']}-rungs{'-'.join(map(str, rungs))}-{stamp}.json"
     out = {**record, **provenance(cfg, seed=int(cfg["latency"]["seed"]))}
     return write_result(Path(cfg["paths"]["results_dir"]) / "latency" / name, out)

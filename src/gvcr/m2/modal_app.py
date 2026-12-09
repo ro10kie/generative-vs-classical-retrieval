@@ -330,7 +330,8 @@ def latency_profile(
     config: str, overrides: dict, scoring: dict, digests: dict, rungs: list
 ) -> dict:
     """The profile of decoding (gvcr.m2.latency.run_profile, 8.12-e): where each rung spends a
-    batch, on the GPU the caller sets. Returns the record; the caller writes it."""
+    batch, on the GPU the caller sets; with `rungs` ["compare"], one step of the optimisation
+    instead (gvcr.m2.latency.run_compare). Returns the record; the caller writes it."""
     import os
 
     from gvcr.config import load_config
@@ -339,6 +340,10 @@ def latency_profile(
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
+    if rungs == ["compare"]:  # one step of the optimisation: rung 2 against rung 1
+        from gvcr.m2.latency import run_compare
+
+        return run_compare(cfg, Path(REMOTE_M2) / "checkpoints", scoring, digests)
     return run_profile(cfg, Path(REMOTE_M2) / "checkpoints", scoring, digests, rungs)
 
 
