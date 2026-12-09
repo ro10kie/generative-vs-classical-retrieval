@@ -35,7 +35,9 @@ image = (
     # image (-march=native), which need not be the CPU it runs on. It is built for x86-64-v3
     # (AVX2, FMA) instead, which current x86 server CPUs run; the timing campaign records the
     # CPU's flags with its rows (checkpoint 4's ANN rows, 8.12-d).
-    .env({"HNSWLIB_NO_NATIVE": "1", "CFLAGS": "-march=x86-64-v3"})
+    # setuptools compiles C++ with CXXFLAGS (not CFLAGS), which replace the interpreter's own
+    # flags: hence -DNDEBUG -O3 restated.
+    .env({"HNSWLIB_NO_NATIVE": "1", "CXXFLAGS": "-DNDEBUG -O3 -march=x86-64-v3"})
     .uv_sync(str(REPO), extra_options="--no-dev")
     .add_local_dir(str(REPO / "configs"), "/root/configs")
     .add_local_python_source("gvcr")

@@ -2,6 +2,37 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 4: the timing harness and the RQ-VAE)
+
+Validation cases only; no row of the test period is read. `docs/design.md`, 8.12, holds what the campaign measures; no number of the campaign is measured yet.
+
+**Tried.**
+- The two reference searches of 8.12-e kept beside `gvcr.m2.beam.beam_search`: rung (1), the search as checkpoint 2 left it, and rung (0), the same search without a cache (the encoder's output repeated for every beam, the decoder run over the whole prefix at every position).
+- The RQ-VAE of 8.12-f in `gvcr.m2.tokenizer`, and the two optional keys of a generative section that name its tokenizer and an image encoder; no frozen configuration's hash changes.
+- The timing harness, `gvcr.m2.latency`, and `scripts/m2_latency.py`: a seeded sample of validation cases; the decoder's rungs, half precision, the content two-tower's exact scoring on the GPU, and an HNSW index on the CPU whose extra coordinate carries the prior; a row's timing, the grid in three shuffled repeats, the checks of identical lists and of the index's share of the exact lists; one Modal container per campaign, with the GPU pinned and the cores capped.
+- The campaign on the smoke stand-in on the laptop's CPU, and in two Modal containers (an H100 and an L4) on the same stand-in, copied into the image: a rehearsal of the remote path. Its numbers are of tiny models and are not results.
+
+**Found.**
+- hnswlib searches with max(ef, k) (`hnswalg.h`, `searchKnn`, hnswlib 0.8.0): with lists of 50, an ef of 16 or 32 searches as 50. The record carries the ef that was in effect.
+- On the stand-in the extra coordinate makes the inner-product graph hard to search: at ef 64 the index's lists hold 9% of the exact lists' items, at an ef as large as the catalogue all of them, and without the prior's coordinate 99% at ef 64. Whether the real vectors behave so is what the campaign measures (8.12-d).
+- On the L4, rung (0) swapped 113 of 256 cases' near-tied neighbours against rung (1), by at most 0.0009 in a score: TF32 rounding of the stand-in's very flat scores. On the H100 and on the CPU, the three rungs returned the same lists.
+- A Modal container with 8 cores requested and capped shows 8 CPUs to the process and names no cgroup limit; the harness takes the CPU affinity as its thread count.
+- Modal may run an H100 request on an H200 unless the GPU is named "H100!" (modal.com/docs/guide/gpu); the campaign pins it.
+- hnswlib is built from source in the image, by default with -march=native for the builder's CPU (its `setup.py`); it is now built for x86-64-v3. setuptools compiles C++ with CXXFLAGS, not CFLAGS (its `_distutils/compilers/C/unix.py`), so the target is set there; the compiled library was checked for AVX2 instructions with objdump in a container. The rehearsal's CPUs had AVX2, FMA and AVX-512.
+- SpecGR's RQ-VAE code (models/genrec/TIGER/rqvae.py at f0ded88) starts its codebooks from k-means centroids reshaped with `.view(dim, K)` instead of transposed, and starts the moving averages at the centroids with full-data counts, so its k-means start does not survive the first update. The design text (8.12-f) says the codebooks start from the k-means; the RQ-VAE here does that, with moving averages consistent with it. Which of the two the ablation uses is open.
+- 25,609 of Video_Games' 25,612 items have a main ("MAIN") image; 25,611 have any image (8.12-g said 25,611 have a main one).
+
+**Failed.**
+- The full test suite crashed (segmentation fault) once the ANN path set torch's thread count to 2 in a process with two OpenMP runtimes (macOS). The path now changes the thread count only when it differs, in a row's warm-up, and the tests run it on one thread.
+- The first local smoke grid refused a published setting of 20 beams (a list shorter than 50); the stand-in's setting is now 60 beams.
+- A review of the harness found that the image's CFLAGS never reached hnswlib's C++ compile (it would have been built for SSE only), and that the record's "torch_default" thread count was read after the ANN rows had changed it. Both fixed before any campaign.
+
+**Read for this** (third-party code and documentation): SpecGR at f0ded88 (`models/genrec/TIGER/rqvae.py`, `tokenizer.py`, `configs/base.yaml`, `configs/Video_Games.yaml`; read, not copied); setuptools' `_distutils/compilers/C/unix.py`; hnswlib 0.8.0's `python_bindings/bindings.cpp`, `hnswlib/hnswalg.h`, `hnswlib/space_ip.h`, `setup.py`, `README.md`, `ALGO_PARAMS.md`, issues 74, 214, 579; the Modal 1.6.4 SDK (`app.py`, `_functions.py`, `_resources.py`, `volume.py`) and modal.com/docs/guide/resources, /gpu, /timeouts, /preemption, /volumes, and /pricing (read 2026-12-09).
+
+**Technical decisions.** None beyond 8.12.
+
+**Next.** The owner goes through the harness; then the campaign. Meanwhile the profile of rung (1) and rung (2).
+
 ## 2026-12-09 (milestone 2, checkpoint 4: a timing pilot and the choices)
 
 Validation cases only. `docs/design.md`, 8.12, lays out the checkpoint's choices and holds what was decided; nothing of the checkpoint is built.

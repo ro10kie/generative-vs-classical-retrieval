@@ -400,13 +400,17 @@ def to_json(record: dict) -> str:
 
 def threads_available(fallback: int) -> tuple[int, str]:
     """How many threads "all of the container's cores" is (8.12-d): the CPU time the cgroup
-    allows (cpu.max), else `fallback`. Returns it and where it came from."""
+    allows (cpu.max), else the CPUs this process may run on (a Modal container with 8 cores
+    requested and capped shows 8, and no cgroup limit), else `fallback`. Returns it and where it
+    came from."""
     try:
         quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
         if quota != "max":
             return max(1, round(int(quota) / int(period))), "cgroup cpu.max"
     except (OSError, ValueError):
         pass
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)), "cpu affinity"
     return fallback, "configuration"
 
 
@@ -628,6 +632,7 @@ def run_campaign(
     from gvcr.provenance import file_digest
 
     t0 = time.perf_counter()
+    torch_threads = torch.get_num_threads()  # before any CPU path sets its own
     lat, ev = cfg["latency"], cfg["eval"]
     cap, seed = int(ev["history_cap"]), int(lat["seed"])
     precision = str(lat["matmul_precision"])
@@ -704,7 +709,7 @@ def run_campaign(
         "category": cfg["data"]["category"],
         "headline": headline,
         "machine": machine(device),
-        "threads": {"all": threads, "from": threads_from, "torch_default": torch.get_num_threads()},
+        "threads": {"all": threads, "from": threads_from, "torch_default": torch_threads},
         "matmul_precision": precision,
         "sample": {
             "cases": len(sample),
