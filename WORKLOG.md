@@ -2,6 +2,25 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 4: a timing pilot and the choices)
+
+Validation cases only. `docs/design.md`, 8.12, lays out the checkpoint's choices; nothing of it is decided or built.
+
+**Tried.** A timing pilot, by a script outside the repository that is not kept: 4,096 validation cases (seed 0) through seed 0 of the final decoder on one H100, and 1,024 of them on an L4. The search as built, the same search without a cache, and the content two-tower's exact scoring; and where the search spends a batch.
+
+**Found.** Pilot numbers, to be replaced by the campaign's (8.12-a has the table).
+- The search of checkpoint 2 already keeps a cache and batches its beams, so "before" needs a definition.
+- H100: the search reaches 6,898 cases a second at 50 beams and 1,836 at 200; without a cache, at batches of 32, it is 1.06 and 2.4 times slower. The two-tower's exact scoring reaches 70,759 cases a second: 10 and 39 times the search. A request alone takes 17 to 20 ms for the search and 0.9 ms for the two-tower.
+- L4: the search is 5 times slower than on the H100 and the two-tower 8 times, in a container at a third of the price; the cache buys 3.1 and 3.6 times there.
+- 85% to 89% of a large batch is spent in the decoder's layers; the trie and the top-k take 2% to 3%.
+- 25,611 of Video_Games' 25,612 items have a main image address in the metadata.
+
+**Failed.** The pilot's first L4 run ran out of memory in a probe that decoded 1,024 cases at 200 beams at once; the probe was cut to 256 cases and the run repeated.
+
+**Technical decisions.** None: the choices of 8.12 are open.
+
+**Next.** The choices of 8.12; then the timing harness.
+
 ## 2026-12-09 (milestone 2, checkpoint 3: the test period)
 
 The final step on Home_and_Kitchen (`docs/design.md`, 8.3-i and 8.11-n), once: launch `Home_and_Kitchen-20261209T071801` from commit `4f2c12f`, scored on one NVIDIA H100 (Modal; PyTorch 2.15.0, CUDA 13.2) from 07:18 to 09:33 UTC. Data: Hugging Face commit `2b6d039`; seeds 0, 1, 2. 3,505,061 test cases over all 763,636 items; 1,563,597 of them (44.6%) have a target without a training row.

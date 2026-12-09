@@ -723,7 +723,7 @@ Each before the checkpoint that needs it, with options, trade-offs and a recomme
 
 - **Checkpoint 2** (laid out in 8.8 on 2026-12-06). The text encoder and the item text it reads, including whether the encoder was itself trained on this dataset or on text from after the cut-offs. The tokenizer's levels and codebook sizes, how colliding items are told apart, and how codes are assigned so that validation never depends on test-period items. What a seed covers. The decoder's architecture and size, and its training examples. The beam size, the trie, and what, if anything, is done for unseen items inside the scope of 8.1 and the rule of 8.3-e. The content tower, with the parts of M1's two-tower (6.1, 6.2) it rests on.
 - **Checkpoint 3.** The history cap on Home_and_Kitchen, with the cut cases counted (8.3-b). SASRec's loss at 763.6K items (full softmax or sampled). How the 3.3M validation and 3.6M test rows are decoded at a cost the checkpoint can bear. How much is tuned again on Home_and_Kitchen.
-- **Checkpoint 4.** The hardware and protocol of 8.6. The profiled optimisation. The RQ-VAE ablation. Where the images of the image ablation come from.
+- **Checkpoint 4** (laid out in 8.12 on 2026-12-09). The hardware and protocol of 8.6. The profiled optimisation. The RQ-VAE ablation. Where the images of the image ablation come from.
 - **Checkpoint 5.** The LLM, how histories and semantic IDs are written into its input and output, and its LoRA settings.
 
 ### 8.8 Checkpoint 2: the generative retriever and the content tower (decided 2026-12-06: every recommendation)
@@ -1764,3 +1764,102 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - **Unseen targets are 44.6% of the test cases, and no reported list finds them.** Recall@50 on them: .00022 for the content two-tower, .00001 for the generative retriever, and 0 for SASRec, co-visitation and popularity, which cannot list an item without a training row. The content two-tower without its prior reaches .00463 and the list with nothing fitted .00805, where 50 unseen items drawn at random reach .00040. Both guesses of 8.5 for unseen targets hold: the generative retriever is below the random line, and the content two-tower is above the generative retriever, as reported and on content alone. The tower's reported list is itself below the random line, and the list with nothing fitted is above the tower on content alone.
 - **Levels against validation.** The numbers over all cases are lower than on validation because 44.6% of the targets are unseen, against 14.9% there. On seen targets each rung's reported list is at or above its validation level in Recall@50: the generative retriever .03054 against .02934; the content two-tower .02999 against .02866; SASRec .02579 against .02533; co-visitation .01785 against .01748; popularity .01904 against .01830. The content two-tower on content alone (.01011 against .01033) and the list with nothing fitted (.00811 against .00846) are below theirs.
 - **What stands behind the numbers.** Every record names the launch, its commit and its checkpoints, whose digests are those of the validation records; every record splits the cases into the same seen and unseen counts; read once after the launch through `gvcr.m2.modal_app.kept_scores`, the scores the container kept on the volume equal `metrics_per_seed` of the nine records (compared by hand; no script of the repository repeats it). No number of the test period is computed a second time by other code, because a configuration is read once (8.3-i). Before the launch the step's scoring ran on the smoke stand-in on CUDA and on the CPU with the same lists up to one case of 6,603 at a list's last place (a rehearsal by a script that is not kept in the repository; `WORKLOG.md`, the entry of the freeze), and in the tests each list is set against a scoring written by hand (8.11-n).
+
+### 8.12 Checkpoint 4: the cost of decoding, and two ablations (laid out 2026-12-09)
+
+*Status: laid out on 2026-12-09, before anything of the checkpoint is built or measured; nothing is decided. The recommended option of each choice is in bold. The numbers of 8.12-a are a pilot's, taken to lay the options out: they are not results, and the campaign of 8.12-c replaces them.*
+
+**8.12-a What is there, and what a pilot shows.**
+
+- The search of checkpoint 2 (8.8-e, `gvcr.m2.beam`) already keeps a cache and batches its beams. The encoder runs once a case. The keys and values of the cross-attention are computed once a case and shared by its beams, which are the queries of one attention over the case's encoder output. Each beam keeps the keys and values of its own self-attention, reordered with the beams after every position. So "before" and "after" need a definition (8.12-e).
+- A pilot (2026-12-09). A script outside the repository, not kept. 4,096 validation cases drawn with seed 0, histories of 8.6 items on average; seed 0 of the final decoder (12.5M parameters, 4 + 4 layers of width 256, codes of 256, 256, 256 and 1,025); one H100 with TF32 matrix products; two warm-up batches, then every batch timed with the device synchronised before and after. The median time of a batch, and cases a second over the sample:
+
+  | | Beams | Batch 1 | Batch 32 | Batch 128 | Batch 256 | Batch 1,024 |
+  |---|---|---|---|---|---|---|
+  | The search as built | 50 | 17.3 ms, 57/s | 20.9 ms, 1,465/s | | 43.9 ms, 5,842/s | 148.1 ms, 6,898/s |
+  | | 100 | | | 43.7 ms, 2,924/s | | |
+  | | 200 | 19.5 ms, 49/s | 23.9 ms, 1,322/s | | 139.5 ms, 1,836/s | |
+  | The same search without a cache | 50 | 21.1 ms, 47/s | 23.1 ms, 1,380/s | | | |
+  | | 200 | 22.5 ms, 44/s | 58.0 ms, 548/s | | | |
+  | The content two-tower, exact scoring | - | 0.92 ms, 1,087/s | 1.42 ms, 22,272/s | | 4.41 ms, 48,103/s | 14.5 ms, 70,759/s |
+
+  - "Without a cache": the encoder's output is repeated for every beam, and at every position the decoder runs over the whole prefix. The two searches return the same items with the same scores for the 64 cases compared.
+  - The two-tower's row: the query, one product with the 763,636 item vectors, the prior at β 0.5, and the first 50. The item vectors are computed once, as an index would hold them.
+  - What a cache can save is bounded by the four code positions. Without it the decoder runs over 1 + 2 + 3 + 4 = 10 positions a beam, with it over 4, and the cross-attention's keys and values are computed for every beam where the search as built computes them once a case; the encoder's part is the same. The pilot, at batches of 32: 2.4 times at 200 beams and 1.06 times at 50 beams on the H100, where the fixed cost of a batch hides it; 3.6 and 3.1 times on the L4.
+  - Where the search as built spends a batch: the decoder's layers 89% at 200 beams and batches of 256, 85% at 50 beams and 1,024, and 63% at 50 and 32; the encoder 3%, 7% and 15%; the trie and the top-k 3%, 2% and 9%; the head and its softmax 3%; reordering the cache 1% to 3%.
+  - On the H100 a request alone takes 17 to 20 ms at either beam width, and a batch of 32 takes 21 to 24 ms: a fixed cost of the four positions' operations, not of their arithmetic.
+  - On the H100, each at the batch size where it is fastest, the two-tower's exact scoring handles 10 times as many cases a second as the search at 50 beams, and 39 times as many as the search at 200 beams. A request alone takes 0.9 ms against 17 to 20 ms.
+  - On an L4 (1,024 of the cases): a request alone takes 26 ms with the search as built, which reaches 1,313 cases a second at 50 beams (batches of 256) and 365 at 200 beams (batches of 32); the two-tower's exact scoring takes 2.7 ms alone and reaches 9,302 cases a second. The search is 5 times slower than on the H100 and the two-tower 8 times, in a container that costs 3.2 times less ($1.63 an hour with the same cores and memory): a request costs more on the L4 for both, and the two-tower's lead is 7.1 and 25.5 times where it is 10.3 and 38.5 on the H100.
+- Prices (modal.com/pricing, read 2026-12-09; an hour is the printed second times 3,600): an H100 $4.29, an L40S $1.99, an A10 $0.99, an L4 $0.74 and a T4 $0.54 an hour; a physical core $0.047 and a GiB of memory $0.008 an hour. A container with an H100, 8 cores and 64 GiB is $5.18 an hour.
+- Published points (8.6): 320 samples/s without a cache and 424 with one, at 50 beams and batches of 32 on an RTX A6000, for a 4.59M-parameter model and about 25K items; 521 users/s at 100 beams and batches of 128 on an H100 with 207,649 items, against 65,922 users/s for SASRec's exact scoring.
+
+**8.12-b The hardware of the campaign.** 8.6's rule: both sides on the same hardware in the same campaign.
+
+- (a) One H100 container (8 cores, 64 GiB) for everything: the decoder, the two-tower's exact scoring, and the ANN index on the container's cores. It is the GPU of every run of the milestone and of one published point.
+- (b) One cheaper GPU, an L4, for everything. Closer to what retrieval is usually served on; further from the published points.
+- **(c) The whole grid on the H100, and its headline rows again on an L4 (recommended).** In the pilot the two-tower's lead and what the cache buys both depend on the GPU (8.12-a), so one GPU class alone leaves open how far the comparison holds on another. The L4's rows cost about a dollar.
+- Under each: the CPU model of a container is recorded with its rows. The ANN index runs on it, and Modal does not promise the same CPU under both GPUs.
+
+**8.12-c The protocol.**
+
+- What is offered:
+  - **(a) Batches, one after another (recommended).** For each batch size, the time of each batch (median and 99th percentile) and the cases a second. Both published points are of this kind. It is not a serving measurement: no queue, no network, no arrivals, and the write-up says so.
+  - (b) Requests arriving at a rate and batched as they arrive, as M1's service was loaded (6.4), so that latency includes waiting. It needs a serving loop for the decoder, which 8.1 leaves out of scope; a loop in Python around the search would measure Python.
+- Under (a), fixed before the campaign:
+  - Cases: 16,384 validation cases drawn with a fixed seed, the same for every row, with their histories as they are. A row times up to 256 batches of them. No test-period row is read: timing needs no label.
+  - A request: a history of up to 20 items in, a list of 50 item indices out, on the device. For the decoder two lists: 200 beams with the window's term at 0.5 and the first 50 (the reported list; 8.11-d, 8.11-j), and 50 beams without a term (the run's own list, and the beam width of one published point).
+  - Batch sizes 1, 8, 32, 128 and 512, and 2,048 for the two-tower; and the two published settings (50 beams at 32; 100 beams at 128).
+  - A row: three warm-up batches, then each batch timed with the device synchronised before and after. The whole grid three times, in an order shuffled each time; a row is reported as the median of its three with their range.
+  - Precision as evaluated: float32 with TF32 matrix products.
+  - Recorded with every row: the GPU, the CPU model and its cores, the PyTorch and CUDA versions, the commit, and the price with the date it was read.
+- Cost a request: the container's price an hour over the cases an hour at the row's best batch size. For the ANN index, which uses no GPU, both at the container's price and at the price of its cores and memory alone.
+
+**8.12-d The classical side.** The content two-tower's reported list (the prior at β 0.5), seed 0.
+
+- (a) Exact scoring on the GPU: the query (a GRU over the history's item vectors), one product with the item vectors, the prior, the first 50. It is the list of the results table.
+- (b) An ANN index on the container's cores: hnswlib's HNSW with M1's settings (6.3: M 32, efConstruction 200) over the 763,636 item vectors, with the prior as one more coordinate so that the inner product is the reported score. For each ef from 16 to 512: how much of the exact list it returns, Recall@50 and NDCG@10 on the sample's cases, the cases a second on all cores, and a request alone on one thread. The query is computed on the CPU too, so that this path uses no GPU.
+- **(c) Both (recommended).** They answer different questions: what the same GPU does with a dense model, which is the published comparison, and what retrieval of this kind is usually served with, which is what "two-tower + ANN" names.
+
+**8.12-e Before and after.** The checkpoint's target is the throughput and latency of decoding before and after, with identical outputs.
+
+- **(a) Three rungs (recommended).** (0) Without a cache, as in the pilot. (1) The search as built in checkpoint 2. (2) The search after what a profile of (1) shows worth changing. Before and after are (0) and (2), with (1) between them, so that what the cache and the batching bought and what this checkpoint adds are both stated.
+- (b) Two rungs, (1) and (2): "before" is checkpoint 2's search. The step the checkpoint is named for was then taken before it began, and is not shown.
+- (c) Rungs (0) and (1) only: nothing new is optimised. It is not what the checkpoint asks for.
+- Identical outputs, under each: for every case of the sample the same 200 items in the same order as rung (1), and scores that differ by rounding at most; the largest difference is reported. A change that breaks this is not part of the claim.
+- What rung (2) may change, in the order the pilot suggests. Each is measured alone and kept if it gains more than a row's range over its repeats:
+  1. The first position with one row a case. A case starts with one live beam, and the search carries `beams` rows from the start, so the layers run on rows whose score is -inf. With the cache every position costs about the same, so this is about a quarter of the layers' time.
+  2. A profile inside the layers (self-attention, cross-attention, feed-forward, norms), which the pilot did not take, and what it shows.
+  3. The fixed cost of a request alone: fewer and larger operations, or `torch.compile`, each measured for what it gives.
+  4. The trie step at the collision position, where 1,025 codes a beam are scored and few are allowed. It is 3% of a large batch, so it comes last.
+- A guess, with its evidence: the changes that keep the outputs identical gain 1.2 to 1.5 times at large batches (the first position is a quarter of 85% to 89% of the time; the rest is not profiled), and nothing changes the order of magnitude against the two-tower.
+- Half precision:
+  - **(a) One more row, outside the claim (recommended).** The search under bfloat16, with the share of cases whose list is identical and the lists' overlap. It is what a deployment would try first, and it is not "identical outputs".
+  - (b) Not measured.
+
+**8.12-f The RQ-VAE ablation.** The tokenizer's other variant (8.1), against residual k-means with everything after it unchanged.
+
+- **(a) Video_Games, SpecGR's published RQ-VAE configuration, three seeds (recommended).** Three levels of 144 codes, an encoder of 2048, 1024, 512, 256 and 128 units, Adagrad at 0.001, β 0.25, 10,000 epochs on the items with a training row, then applied to every item (8.5). Written here from the paper and from SpecGR's configuration and code, which are read again when it is built and not copied: the repository has no licence. The collision code, the frozen decoder configuration and the seeds are those of the k-means rows. Validation only: the table's metrics over all, seen and unseen cases, and the codes' own statistics (codes used a level, items sharing their first three codes, reconstruction error). A decoder run on Video_Games is 36 minutes of an H100: about $10 for the three.
+- (b) (a), with the RQ-VAE's own settings tuned (epochs, learning rate). Fairer to the variant; more runs, and the ablation is then no longer of the tokenizer as published.
+- (c) (a), and one seed on Home_and_Kitchen: four H100-hours, half of the checkpoint's limit, for one seed.
+- Not claimed under (a): that an RQ-VAE tuned for this data would do the same.
+
+**8.12-g The image ablation on Video_Games.**
+
+- Where the images come from:
+  - **(a) Each item's main image at the metadata's "large" address (recommended).** 25,611 of the 25,612 items have one (`meta_Video_Games.jsonl`: `images[].large`, the entry whose `variant` is MAIN; all on m.media-amazon.com). About 25.6K files, downloaded once at a slow rate and kept outside the repository like every data file; their size is a guess until the first are fetched, 1 to 1.5 GB at 40 to 60 KB a file. The item without an image gets a zero vector.
+  - (b) The "hi_res" address where there is one (23,922 items): larger files, and 1,690 items without.
+  - (c) No image ablation.
+- The encoder: **(a) CLIP ViT-B/32 (recommended)**, pinned to a commit as the text encoder is: 512 dimensions, and loaded by the library that already loads the text encoder (to be confirmed from its documentation when it is built). (b) SigLIP base: newer, and another loading path. Whether either saw these product images in its own training is not known.
+- How images enter: **(a) the text vector and the image vector, each normalised, side by side into the same residual k-means (recommended)**: one new set of codes, the decoder unchanged, three seeds, validation only, against the text-only rows. (b) Codes from the images alone, as a second arm. (c) Levels of their own for the image.
+- What it could be swapped for. 8.1 leaves a second retriever for unseen items out of scope and names the image ablation as what it could replace. Checkpoint 3 gives a reason to ask: no reported list finds unseen targets, which are 44.6% of the test cases, and the list with nothing fitted finds the most of them (8.11-p). Such an arm needs a decision under 8.3-e, which lets no rule reserve places for items without training rows, a new list on validation, and more than this checkpoint's day. It is named so that the choice is made knowingly. The recommendation is to keep the image ablation and to decide about that arm after checkpoint 4.
+
+**8.12-h Order and cost.**
+
+1. The timing harness with rungs (0) and (1) and the classical side. Its code is gone through before any of its numbers is reported.
+2. The profile and rung (2).
+3. The campaign: about an hour of an H100 container and half an hour of an L4, about $7.
+4. The RQ-VAE and its three runs, about $10.
+5. The images: the download, the encoder (minutes of a GPU) and three runs, about $11.
+6. Notebook `m2_07` (the optimisation's steps and the two ablations; the campaign stays a script), the README, and the draft of `docs/m2-writeup.md`.
+
+About $28 of the checkpoint's $40, before reruns.
