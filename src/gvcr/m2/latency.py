@@ -896,6 +896,7 @@ def profile_search(
     the CPU (`device` "cpu", for tests) the times are the operators' CPU times."""
     from torch.profiler import ProfilerActivity, profile, record_function
 
+    plain = time_row(path, sample, batch, device, batches, warmup)  # before any hook
     names = _ranges(path.model)
     stack: list = []
     handles = []
@@ -910,7 +911,6 @@ def profile_search(
             stack.pop().__exit__(None, None, None)
 
         handles += [module.register_forward_pre_hook(enter), module.register_forward_hook(leave)]
-    plain = time_row(path, sample, batch, device, batches, warmup)  # without the profiler
     gpu = device == "cuda"
     activities = [ProfilerActivity.CPU, *([ProfilerActivity.CUDA] if gpu else [])]
     try:
@@ -932,8 +932,8 @@ def profile_search(
     # On the GPU a kernel appears twice, as its own event and in the operator that launched it:
     # the total counts kernels, the list operators.
     cuda = torch.autograd.DeviceType.CUDA
-    kernels = sum(getattr(e, own) for e in events
-                  if (e.device_type == cuda if gpu else e.key not in labels)) / 1e3 / batches  # fmt: skip
+    kernels = sum(getattr(e, own) for e in events if e.key not in labels
+                  and (e.device_type == cuda or not gpu)) / 1e3 / batches  # fmt: skip
     ops = sorted(
         ((e.key, getattr(e, own) / 1e3 / batches, e.count // batches) for e in events
          if getattr(e, own) > 0 and e.key.startswith("aten::")),
