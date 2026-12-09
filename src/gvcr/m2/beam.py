@@ -59,15 +59,22 @@ class Trie:
 
 def _layer_step(layer, x, mem_kv, mem_mask, cache):
     """One decoder layer for one new position of every beam. x [b, B, w]; mem_kv: this layer's
-    cross-attention keys and values [b, h, T, d]; cache: (keys, values) [b*B, h, t, d] or None."""
+    cross-attention keys and values [b, h, T, d]; cache: (keys, values) [b*B, h, t, d] or None.
+
+    The self-attention is one query a row over the row's positions so far (at most the length of
+    a semantic ID), computed directly: products, a softmax and a sum over those few positions.
+    It is the layer's attention (its projections, a scale of 1 / sqrt(head_dim)); SDPA's
+    kernels, made for long sequences, spent most of a large batch on it (8.12-e)."""
     b, beams, w = x.shape
+    sa = layer.self_attn
     h = layer.norm1(x).reshape(b * beams, 1, w)
-    k = layer.self_attn.split(layer.self_attn.k(h))
-    v = layer.self_attn.split(layer.self_attn.v(h))
+    q = sa.split(sa.q(h))  # [b*B, heads, 1, d]
+    k, v = sa.split(sa.k(h)), sa.split(sa.v(h))
     if cache is not None:
         k, v = torch.cat([cache[0], k], 2), torch.cat([cache[1], v], 2)
-    a = layer.self_attn(h, k, v)  # the newest position sees all of its beam's positions
-    x = x + layer.drop1(a.reshape(b, beams, w))
+    weights = ((q * k).sum(-1) * sa.head_dim**-0.5).softmax(-1)  # [b*B, heads, t]
+    a = (weights[..., None] * v).sum(2)  # [b*B, heads, d]
+    x = x + layer.drop1(sa.out(a.reshape(b, beams, -1)))
     x = x + layer.drop2(layer.cross_attn(layer.norm2(x), *mem_kv, mask=mem_mask))
     return x + layer.drop3(layer.ff(layer.norm3(x))), (k, v)
 
@@ -87,7 +94,8 @@ def beam_search(
     (`beam_search_checkpoint2`) with these changes, each kept because it was faster by more than
     the spread of its timings and returned the same lists:
     - the first position runs one row per case, the only live beam, and the caches are then
-      expanded to the beams, instead of carrying `beams` rows of which all but one are dead.
+      expanded to the beams, instead of carrying `beams` rows of which all but one are dead;
+    - the self-attention over the cache is computed directly (`_layer_step`).
     The head's output is cast to float32 before the log-softmax (a no-op in float32; under
     bfloat16 it keeps the log-probabilities in float32)."""
     model.eval()
