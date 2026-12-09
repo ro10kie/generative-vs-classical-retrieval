@@ -473,24 +473,52 @@ def overlap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 # --- The hardware a record names ------------------------------------------------------------
 
 
+# The CPU's instruction sets a record names: enough to tell its generation apart (AVX-512 and
+# its VNNI and bfloat16 extensions came with later Xeons; AMX tiles with Sapphire Rapids).
+CPU_FLAGS = ("avx2", "fma", "avx512f", "avx512_vnni", "avx512_bf16", "avx512_fp16", "amx_tile")
+
+
+def cpu_identity(text: str) -> dict:
+    """What /proc/cpuinfo says of the first CPU: its vendor, family, model number, stepping and
+    clock, its model name, and which of `CPU_FLAGS` it has. A Modal container runs in gVisor,
+    whose /proc/cpuinfo gives "unknown" as the model name and stepping; a field that is
+    "unknown" is left out rather than recorded as a value. The model number with the family
+    names the generation (docs/design.md, 8.12-b)."""
+    fields: dict = {}
+    for line in text.splitlines():
+        if not line.strip():
+            break  # the first CPU's block only
+        key, _, value = line.partition(":")
+        fields.setdefault(key.strip(), value.strip())
+    out: dict = {}
+    for key, name, kind in (("vendor_id", "vendor", str), ("cpu family", "family", int),
+                            ("model", "model_number", int), ("stepping", "stepping", int),
+                            ("cpu MHz", "mhz", float), ("model name", "model_name", str)):  # fmt: skip
+        value = fields.get(key)
+        if value in (None, "", "unknown"):
+            continue
+        try:
+            out[name] = kind(value)
+        except ValueError:
+            continue
+    have = set(fields.get("flags", "").split())
+    out["flags"] = [f for f in CPU_FLAGS if f in have]
+    return out
+
+
 def machine(device: str) -> dict:
-    """The GPU, the CPU model and the cores this process may use, and the library versions."""
-    cpu, flags = platform.processor(), []
+    """The GPU, the CPU (`cpu_identity`) and the cores this process may use, and the library
+    versions."""
     try:
-        for line in Path("/proc/cpuinfo").read_text().splitlines():
-            if line.startswith("model name") and cpu == platform.processor():
-                cpu = line.split(":", 1)[1].strip()
-            if line.startswith("flags") and not flags:
-                have = set(line.split(":", 1)[1].split())
-                flags = [f for f in ("avx2", "fma", "avx512f") if f in have]
+        cpu = cpu_identity(Path("/proc/cpuinfo").read_text())
     except OSError:
-        pass
+        cpu = {"model_name": platform.processor() or platform.machine(), "flags": []}
     try:
         cpu_max = Path("/sys/fs/cgroup/cpu.max").read_text().strip()
     except OSError:
         cpu_max = None
     affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
-    out = {"device": device, "cpu_model": cpu, "cpu_flags": flags, "os_cpu_count": os.cpu_count(),
+    out = {"device": device, "cpu": cpu, "os_cpu_count": os.cpu_count(),
            "cpus_in_affinity": affinity, "cgroup_cpu_max": cpu_max,
            "omp_num_threads": os.environ.get("OMP_NUM_THREADS"), "torch": torch.__version__}  # fmt: skip
     if device == "cuda":
@@ -690,13 +718,40 @@ def check_identity(paths: dict, sample: Sample, lat: dict) -> dict:
     return out
 
 
+def check_reported(paths: dict, sample: Sample, lat: dict) -> dict:
+    """On the first `check_cases` cases (8.12-e, as reworded on 2026-12-09): each rung's reported
+    50 items (after the window's term, where the list has it) against rung (1)'s: on how many
+    cases they differ in order and on how many as a set; and rung (2) replayed from its CUDA
+    graph against rung (2) run directly, search output against search output."""
+    n = min(int(lat["check_cases"]), len(sample))
+    chunk = int(lat["check_chunk"])
+    out: dict = {}
+    for name in ("own", "reported"):
+        lists = {r: _reported(paths[(r, name)], sample, n, chunk)[0][:, :LIST_SIZE]
+                 for r in (0, 1, 2, "graph", "half")}  # fmt: skip
+        for rung in (0, 2, "graph", "half"):
+            a, b = lists[rung], lists[1]
+            out[f"rung{rung}_{name}"] = {
+                "cases": n,
+                "differ_in_order": int((a != b).any(1).sum()),
+                "differ_as_sets": int(sum(set(x) != set(y) for x, y in zip(a, b, strict=True))),
+            }
+        if paths[("graph", name)].graphed is not None:
+            graph = _search_outputs(paths[("graph", name)], sample, n, chunk)
+            eager = _search_outputs(paths[(2, name)], sample, n, chunk)
+            out[f"graph_against_direct_{name}"] = compare_searches(*graph, *eager)
+    return out
+
+
 def check_identity_float32(paths: dict, sample: Sample, lat: dict, precision: str) -> dict:
-    """`check_identity` once more with float32 matrix products (precision "highest") instead of
-    the campaign's (TF32): a list that differs under TF32 and not here differs by the rounding of
-    TF32 (decided 2026-12-09, 8.12-e). The campaign's precision is restored afterwards."""
+    """`check_identity` and `check_reported` once more with float32 matrix products (precision
+    "highest") instead of the campaign's (TF32): a list that differs under TF32 and not here
+    differs by the rounding of TF32 (decided 2026-12-09, 8.12-e). The campaign's precision is
+    restored afterwards."""
     torch.set_float32_matmul_precision("highest")
     try:
-        return {"matmul_precision": "highest", "identity": check_identity(paths, sample, lat)}
+        return {"matmul_precision": "highest", "identity": check_identity(paths, sample, lat),
+                "reported": check_reported(paths, sample, lat)}  # fmt: skip
     finally:
         torch.set_float32_matmul_precision(precision)
 
@@ -709,8 +764,8 @@ def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
     n = min(int(lat["check_cases"]), len(sample))
     chunk = int(lat["check_chunk"])
     target, seen = sample.target[:n], sample.seen[:n]
-    out: dict = {"cases": n, "identity": check_identity(paths, sample, lat), "metrics": {},
-                 "half": {}}  # fmt: skip
+    out: dict = {"cases": n, "identity": check_identity(paths, sample, lat),
+                 "reported": check_reported(paths, sample, lat), "metrics": {}, "half": {}}  # fmt: skip
     for name in ("own", "reported"):
         for rung in (0, 1, 2, "graph", "half"):
             items, scores = _reported(paths[(rung, name)], sample, n, chunk)

@@ -182,6 +182,21 @@ def test_a_row_keeps_the_most_memory_its_repeats_held():
     assert median_of_repeats(reps)["peak_memory_gb"] == 3.5
 
 
+def test_the_cpu_is_named_by_what_cpuinfo_gives_and_unknown_is_left_out():
+    from gvcr.m2.latency import cpu_identity
+
+    gvisor = ("processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 143\n"
+              "model name\t: unknown\nstepping\t: unknown\ncpu MHz\t\t: 2900.000\n"
+              "flags\t\t: fpu avx2 fma avx512f avx512_vnni amx_tile\n\n"
+              "processor\t: 1\nvendor_id\t: Other\n")  # fmt: skip
+    cpu = cpu_identity(gvisor)
+    assert cpu == {"vendor": "GenuineIntel", "family": 6, "model_number": 143, "mhz": 2900.0,
+                   "flags": ["avx2", "fma", "avx512f", "avx512_vnni", "amx_tile"]}  # fmt: skip
+    plain = "vendor_id\t: AuthenticAMD\ncpu family\t: 25\nmodel\t\t: 1\nstepping\t: 1\nmodel name\t: EPYC\n"
+    assert cpu_identity(plain) == {"vendor": "AuthenticAMD", "family": 25, "model_number": 1,
+                                   "stepping": 1, "model_name": "EPYC", "flags": []}  # fmt: skip
+
+
 def test_an_error_other_than_memory_stops_the_grid():
     def make_path(row):
         def run(h, n):
@@ -398,6 +413,12 @@ def test_a_campaign_runs_end_to_end_and_its_rungs_agree(world):
     assert all(v["cases_differing"] == 0 for v in ident.values()), ident
     f32 = record["checks"]["decoder_float32"]
     assert f32["matmul_precision"] == "highest" and set(f32["identity"]) == set(ident)
+    for checked in (record["checks"]["decoder"]["reported"], f32["reported"]):
+        assert {"rung0_own", "rung2_reported", "runggraph_own", "runghalf_reported"} <= set(checked)
+        assert all(v["differ_as_sets"] <= v["differ_in_order"] for k, v in checked.items()
+                   if k.startswith("rung"))  # fmt: skip
+        assert checked["rung2_own"]["differ_in_order"] == 0  # on the CPU: the same lists
+    assert "cpu" in record["machine"] and "cpu_model" not in record["machine"]
     assert torch.get_float32_matmul_precision() == "high"  # the campaign's, restored
     torch.set_float32_matmul_precision("highest")
     m = record["checks"]["decoder"]["metrics"]
