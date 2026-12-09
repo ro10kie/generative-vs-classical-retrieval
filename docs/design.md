@@ -1068,7 +1068,7 @@ What changes:
 
 ### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
 
-*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. Round B's two open points (8.11-l) were decided on 2026-12-08: SASRec's best row is frozen and runs its seeds; for the decoder a run at width 512 was decided first and given up as a candidate once its 2,000 steps were timed, so that width 256 is its final configuration; one run at width 512 is made beside the final seeds as a third point of the width comparison, and a wider decoder at the final length is left as future work. The recommended option of each choice is in bold.*
+*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. Round B's two open points (8.11-l) were decided on 2026-12-08: SASRec's best row is frozen and runs its seeds; for the decoder a run at width 512 was decided first and given up as a candidate once its 2,000 steps were timed, so that width 256 is its final configuration; one run at width 512 is made beside the final seeds as a third point of the width comparison, and a wider decoder at the final length is left as future work. The final configurations' seeds are in (8.11-m, 2026-12-09): the decoder decodes with 200 beams and takes the window's term at β 0.5, and the run at width 512 is behind both other widths; which lists count for the threshold of 8.11-a from here on is open. The recommended option of each choice is in bold.*
 
 This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
 
@@ -1196,6 +1196,7 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
   - A record keeps three lists when the width is not the run's: the run's own (its 50 beams, no term), which must repeat the run's record; the chosen width's without the term; and the chosen width's with it.
   - Reported with each width: the seconds of its beam search over the selection cases, and those of its whole scoring with the ranking at seven βs.
   - The threshold is 8.11-a's, which names two values: .0003, and from the time the final configurations' seeds are in, twice the largest spread over seeds. The scoring takes it as a setting (`--not-apart`, .0003 unless given), and which of the two holds for this choice is stated with the choice.
+  - Chosen (2026-12-09, 8.11-m): 200 beams with β 0.5. That width has the highest NDCG@10 and the highest Recall@50 of the three, so the choice is the same under either value of the threshold. It is the widest tried.
 - Not searched: the number of heads and their size, the codebook's size, how collisions are numbered (8.8-b), the warm-up.
 
 **8.11-e The content two-tower: where popularity comes from.** 8.10's third outcome leaves this as the rung's open point. With a correction the tower's lists are at the popularity rung's level (.0028 against .0029) and it finds no rare or unseen target. Without one it ranks without popularity. A reading, not a tested statement: an item's text says little about how often the item is bought.
@@ -1544,11 +1545,89 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
   - (b) Width 256 is the final configuration, as the protocol stands, and the three rungs' final seeds start together. The rung's result is then stated with this limit: its best shape lies on the edge of the range, and a wider model was not tried.
   - **What the timing changed.** At width 512 the run took 155 s from step 1,000 to step 2,000, one evaluation on the tenth included (`--round pilot_width`; read from the run's logged lines, since its launcher ended before a record was written). With an evaluation of 54 to 80 s (width 256: 54 s), 10,000 steps with their evaluation take 830 to 1,060 s, 1.6 to 2 times row 6's 532 s. Under the cap of 4 hours width 512 then trains 130,000 to 170,000 steps, about the length of its search run, where width 256 trains 260,000. Option (a) was recommended before that number existed and took for granted that a wider final model could still train longer than its search run. It cannot under this cap: to become the final configuration, width 512 would have to be ahead by the threshold on half the steps.
   - **As decided, (b).** Width 256 is the final configuration, and the limit is stated with the rung's result: width was the one change of shape that counted, 256 is the widest decoder trained, and at the cap of this comparison a decoder of width 512 trains half as many steps.
-  - **Future work.** A decoder of width 512 at the steps of width 256: 260,000 steps, about 8 H100-hours a seed, twice the cap that every rung of this comparison is held to.
+  - **Future work.** A decoder of width 512 at the steps of width 256: 260,000 steps, about 8 H100-hours a seed, twice the cap that every rung of this comparison is held to. After the run at width 512 (8.11-m) it would also need a learning rate and a regularisation of its own: at the settings of width 256 the wider decoder is worse at equal steps.
   - **A third width after all (decided later the same day).** One run at width 512 with a feed-forward size of 4,096 for 150,000 steps, seed 0, beside the final seeds (`--round b_width`): with round A's row 3 (width 128) and round B's row 6 (width 256) it gives three widths at the same steps, the same learning rate and no regulariser, which says whether the gain from width goes on.
     - It is a point of that comparison and not a candidate. By its timing it takes 3.8 to 4.4 hours, at the cap or a little over it, which is reported with it; the final configuration is width 256, whose seeds are running.
     - If it is ahead of width 256 at 260,000 steps by the threshold, that is reported and decided apart.
     - About $20, and no more time than the final seeds take.
+    - Result (8.11-m): at 150,000 steps width 512 is below both other widths, and far from width 256 at 260,000 steps. Nothing follows from it for the final configuration.
 - **Fully trained configurations a rung**, the first runs with Video_Games' configurations not counted: SASRec 8, the generative retriever 6, the content two-tower 8. The decoder's run at width 512 comes on top, after its configuration was chosen.
 - **What runs next.** The final seeds of the three rungs: seeds 1 and 2 of SASRec's row 2 and of the content two-tower's row A3, the latter at the β its seed 0 kept, 0.5 (`prior_beta`); and seeds 0, 1 and 2 of the decoder's row 6 at 260,000 steps (`--round final`). Beside them, the decoder's run at width 512 (`--round b_width`). SASRec's and the content two-tower's were launched while the decoder's point was still open: no rung's choice reads another rung's result.
 - **What the final runs take from this round.** The decoder's final configuration trains for the cap (8.11-d). At width 256, 10,000 steps with their evaluation take 532 to 538 s (this round's last segment and the logged times before the stop), so 260,000 steps, 3.8 to 3.9 hours.
+
+**8.11-m The final configurations' seeds (2026-12-09).** Validation only, all validation cases; the pass, epoch or step of a run is kept on the tenth. Three seeds of each rung's final configuration (8.11-l) and the decoder's run at width 512, on H100s: SASRec's and the content two-tower's seeds 1 and 2 from commit `554c305`, the decoder's three seeds from `202f135`, the run at width 512 from `29554eb`, the scorings of this stage from `e2b19c3`. Records: `results/m2/valid/`, `results/m2/window/`, `results/m2/slices/`. Every list at β = 0 of a window record repeats its run's record with a difference of 0, and the content two-tower's slices records repeat their runs' metrics.
+
+- **Records written by a second launch.** The launchers of SASRec's and the content two-tower's seeds 1 and 2 ended before their runs did. The runs finished on Modal, and their records were written from the finished checkpoints by launching the same commands again (`gvcr.m2.launch.run_valid`). Such a record names the commit of the second launch, `e2b19c3`, where the training was launched from `554c305`, and its seconds are 0; the digest of the training code in its segments is that of its seed 0's record. Their times are read from the runs' logged lines: an epoch of SASRec's seed 2 takes 482 s.
+- **The three rungs.** Mean and spread over the three seeds; the spread is the standard deviation with n − 1, as in the tables of `gvcr.m2.report`. The baselines and the untrained list have no seed.
+
+  | | List | NDCG@10 of seeds 0, 1 and 2 | NDCG@10 | Recall@50 | NDCG@10 on seen targets | Recall@50 on unseen targets |
+  |---|---|---|---|---|---|---|
+  | Popularity | | | .00291 | .0156 | .00342 | .0000 |
+  | Co-visitation | | | .00411 | .0149 | .00483 | .0000 |
+  | SASRec | its own | .00406, .00413, .00413 | .00411 ± .00004 | .0213 ± .0002 | .00482 | .0000 |
+  | SASRec | with the term at β 0.25 | .00409, .00412, .00413 | .00411 ± .00002 | .0216 ± .0002 | .00483 | .0000 |
+  | The content two-tower | with the prior at β 0.5 | .00460, .00463, .00457 | .00460 ± .00003 | .0244 ± .0002 | .00540 | .0003 |
+  | The content two-tower | on content alone | .00220, .00197, .00208 | .00208 ± .00011 | .0096 ± .0005 | .00231 | .0055 |
+  | The generative retriever | its own, 50 beams | .00500, .00494, .00499 | .00498 ± .00003 | .0208 ± .0003 | .00585 | .0000 |
+  | The generative retriever | 200 beams | .00514, .00508, .00508 | .00510 ± .00004 | .0242 ± .0002 | .00599 | .0000 |
+  | The generative retriever | 200 beams with the term at β 0.5 | .00526, .00521, .00521 | .00523 ± .00003 | .0250 ± .0002 | .00614 | .0000 |
+  | The untrained text-neighbour list | | | .00175 | .0086 | .00171 | .0093 |
+
+  - In NDCG@10 the generative retriever is ahead of the content two-tower by .0006, the content two-tower of SASRec and of co-visitation by .0005, and SASRec is level with co-visitation. In Recall@50 the generative retriever and the content two-tower are close (.0250 and .0244, each with a spread of .0002) and ahead of SASRec (.0216), popularity (.0156) and co-visitation (.0149).
+  - No reported list of a trained rung finds unseen targets, which are 14.9% of the validation cases and 44.6% of the test cases: the content two-tower's list with the prior finds .0003 of them, the others fewer. Its list on content alone finds .0055 and the untrained list .0093.
+- **SASRec**, round B's row 2. The three seeds kept epochs 8 of 14, 9 of 15 and 22 of 28, each stopped by its patience. Seed 2's value on the tenth moves between .00399 and .00425 from its epoch 7 on, and its highest point came late; over all validation cases its kept model reads what seed 1's does. With the term at seed 0's β the three seeds read .00409 to .00413, and the term moves a seed by .00003 at most. The rung stays level with co-visitation in NDCG@10 and ahead of it by .0067 in Recall@50, as round B left it.
+- **The content two-tower**, round A's row 3. The three seeds kept passes 32 of 45, 41 of 51 and 46 of 56 with the prior. On content alone the kept passes are 35, 3 and 20: on the tenth that list moves between .0015 and .0022 from one pass to the next from the first passes on, and its kept pass is the highest point of a level and uneven curve. Its spread over seeds, .00011, is the largest of any list here.
+- **The generative retriever: its length.** Width 256, 260,000 steps.
+  - The three seeds kept steps 230,000, 220,000 and 260,000. They trained 13,807, 14,461 and 14,538 s: 3.84, 4.02 and 4.04 hours. Seeds 1 and 2 are 0.4% and 1.0% over the cap of 4 hours: their 10,000 steps took 556 and 559 s, where seed 0's took 531 and round B's row 532 to 538, from which the 260,000 steps were set.
+  - Against the run of 150,000 steps (round B's row 6, seed 0, 50 beams): .00500 against .00469 in NDCG@10 and .0209 against .0203 in Recall@50. The 110,000 further steps add .0003.
+  - Seed 0's last four evaluations on the tenth read .00504, .00501, .00504 and .00504, while its training loss still falls (2.783 to 2.775): the curve is level at the end of a rate that decays to zero. Convergence is not claimed (8.11-d).
+- **The generative retriever: its beam width (8.11-d).** Seed 0, on the cases the run selected on (315,164), each width at the β that suits it; one H100.
+
+  | Beams | β | NDCG@10 | Recall@50 | Seconds of the beam search | Cases a second | Seconds of the whole scoring |
+  |---|---|---|---|---|---|---|
+  | 50 | 0.5 | .00516 | .0211 | 47 | 6,775 | 92 |
+  | 100 | 0.25 | .00526 | .0240 | 88 | 3,599 | 131 |
+  | 200 | 0.5 | .00527 | .0254 | 174 | 1,811 | 219 |
+
+  - 200 beams with β 0.5 are chosen. That width has the highest NDCG@10 and the highest Recall@50, so the choice is the same under any threshold, and the open point of 8.11-d (which of 8.11-a's two values holds for it) does not bear on it.
+  - 100 and 200 beams are level in NDCG@10 and differ in Recall@50 by .0014. 50 beams are .0001 behind in NDCG@10 and .0042 behind in Recall@50: with 706K items a search of 50 beams drops targets that the model would list, as the first decoder showed (8.10).
+  - 200 is the widest tried, so the chosen width lies on the edge of the range (8.11-d). Its search takes 3.7 times as long as that of 50 beams.
+  - The seconds are the scoring's own, with its batches (a batch shrinks as the beam widens); the comparison of decoding cost is checkpoint 4's, on its own protocol.
+  - Over all validation cases, seed 0: its own list .00500 and .0209; 200 beams without the term .00514 and .0243; with the term .00526 and .0250. The wider beam adds .0001 to NDCG@10 and .0034 to Recall@50, and the term another .0001 and .0008: with 200 beams the term also changes which 50 items a list holds.
+  - Seeds 1 and 2 are decoded with 200 beams and scored at β 0.5.
+- **Three widths of the decoder at 150,000 steps**, seed 0, 50 beams: round A's row 3, round B's row 6 and the run of 8.11-l (`--round b_width`). The same learning rate, no regulariser.
+
+  | Width, feed-forward size | Parameters | Seconds for 10,000 steps | Last training loss | NDCG@10, Recall@50 | β | With the term |
+  |---|---|---|---|---|---|---|
+  | 128, 1,024 | 4.2M | 429 | 2.89 | .00424, .0187 | 0.75 | .00454, .0187 |
+  | 256, 2,048 | 12.5M | 532 | 2.81 | .00469, .0203 | 0.5 | .00494, .0203 |
+  | 512, 4,096 | 41.8M | 928 | 2.84 | .00375, .0174 | 0.75 | .00427, .0174 |
+
+  - The gain from width does not go on. Width 512 is below both other widths on both lists: by .0007 and .0003 with the term, and by .0009 and .0005 without it.
+  - Its training loss lies between the other two. It fits the training rows better than width 128 and ranks the validation cases worse, and it fits them less well than width 256 at the same steps. A reading, not a tested statement: at this rate and without a regulariser a decoder of 41.8M parameters learns the training rows more slowly than one of 12.5M and carries less of what it learns over to the validation cases; round A took the regularisers out at width 128, where they held the model back.
+  - One run with one seed at the settings of the other two rows: it is not a tuned decoder of width 512.
+  - It took 13,918 s, 3.87 hours, for its 150,000 steps: inside the cap.
+  - Against width 256 at 260,000 steps (8.11-l): .00375 against .00500 on their own lists, seed 0. It is not ahead, and nothing is to decide.
+  - The future work of 8.11-l reads differently with it: a decoder of width 512 at 260,000 steps would also need a learning rate and a regularisation of its own.
+- **The final configurations by the target's training rows**, means over the three seeds; the baselines and the untrained list as in 8.11-l.
+
+  | | NDCG@10 | Recall@50 | Targets with 20 or more training rows: NDCG@10, Recall@50 | Recall@50 with 5 to 19 | with 1 to 4 | with none |
+  |---|---|---|---|---|---|---|
+  | Share of the cases | | | 61.1% | 15.5% | 8.5% | 14.9% |
+  | Popularity | .00291 | .0156 | .00476, .0255 | .0000 | .0000 | .0000 |
+  | Co-visitation | .00411 | .0149 | .00659, .0239 | .0016 | .0005 | .0000 |
+  | SASRec with the term | .00411 | .0216 | .00672, .0351 | .0005 | .0000 | .0000 |
+  | The generative retriever, 200 beams with the term | .00523 | .0250 | .00851, .0404 | .0015 | .0003 | .0000 |
+  | The content two-tower with the prior | .00460 | .0244 | .00739, .0386 | .0041 | .0017 | .0003 |
+  | The same on content alone | .00208 | .0096 | .00276, .0115 | .0076 | .0069 | .0055 |
+  | The untrained text-neighbour list | .00175 | .0086 | .00158, .0079 | .0102 | .0095 | .0093 |
+
+  - With 200 beams the generative retriever holds more of the frequent targets in its 50 items than any other list (.0404, against .0386 for the content two-tower and .0351 for SASRec), where its own list of 50 beams holds fewer than both (.0337). It also ranks them best (.00851).
+  - On targets with fewer than 20 training rows it finds little (.0015 and .0003), less than the content two-tower with the prior (.0041 and .0017), and it finds no unseen target.
+  - SASRec stands as in round B: level with co-visitation on frequent targets in NDCG@10, ahead in Recall@50, and behind it on targets with fewer rows.
+- **The threshold from here on (8.11-a).** The final configurations' seeds are in, so a difference counts from twice the largest spread over seeds.
+  - The spreads of NDCG@10 over all validation cases: SASRec .00004 on its own list and .00002 with the term; the content two-tower .00003 with the prior and .00011 on content alone; the generative retriever .00003 on its own list, .00004 at 200 beams and .00003 with the term.
+  - The largest is the list on content alone: twice it is .00023. Without that list the largest is .00004, SASRec's own list and the generative retriever's at 200 beams, and twice it .00008.
+  - 8.11-a does not say which lists count. The wider reading, .00023, is used from here on, and the point is open until it is confirmed.
+  - Nothing of this stage turns on it: the beam width is the same under any threshold, the run at width 512 is behind, and the order of the rungs in the table above holds under either value.
+- **What is left before the test period** (8.11-b). The error analysis of 8.3-e on each final configuration, for the decoder at 200 beams with the term (8.11-g); the freeze; the prior, the two rungs' β and the decoder's beam width in the test paths and in the held-out log's configuration, and the untrained list as a logged read of the test period (8.11-g, 8.11-j); the validation table's lines from `results/m2/window/`; a review of the code that reads the test period; then the test period once (8.3-i).

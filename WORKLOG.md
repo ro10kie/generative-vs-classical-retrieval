@@ -2,6 +2,39 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 3: the final seeds, the beam width, a third width)
+
+Validation only. Tables, the beam width's choice and the threshold from here on: `docs/design.md`, 8.11-m.
+
+**Tried.**
+- The final seeds of the three trained rungs on Home_and_Kitchen, on H100s: seeds 1 and 2 of SASRec's and of the content two-tower's final configurations, and seeds 0, 1 and 2 of the decoder at width 256 for 260,000 steps (`--round final`).
+- One run of the decoder at width 512 for 150,000 steps (`--round b_width`), as a third width beside 128 and 256 at the same steps.
+- The decoder's beam width as a scoring setting (`gvcr.m2.runs.window_scores` with `beam_widths`, `scripts/m2_genret.py window --beam-widths 50 100 200`). Seed 0 decodes the cases it selected on with each width, each width takes the weight of the window's term that suits it, and the width is chosen by NDCG@10 and then Recall@50; all validation cases are decoded with that width, and seeds 1 and 2 follow seed 0's width and weight. The search itself is unchanged.
+- The window's term for SASRec's seeds 1 and 2, for the decoder's three seeds and for the run at width 512; the error analysis of the content two-tower's seeds 1 and 2.
+
+**Found.**
+- **The ladder on validation, three seeds.** NDCG@10 over all validation cases: popularity .00291, co-visitation .00411, SASRec .00411 ± .00002, the content two-tower with its prior .00460 ± .00003, the generative retriever .00523 ± .00003. Recall@50: .0156, .0149, .0216, .0244 and .0250.
+- **SASRec is level with co-visitation**, as its search left it: its three seeds read .00409 to .00413 with the term. It is ahead by .0067 in Recall@50.
+- **The decoder gains from its length.** At 260,000 steps seed 0 reads .00500 on its own list, against .00469 at 150,000 steps. Its last evaluations are level, at the end of a rate that decays to zero, while its training loss still falls: convergence is not claimed.
+- **The decoder gains from a wider beam, mostly in Recall@50.** On the cases seed 0 selected on, 50, 100 and 200 beams read .00516, .00526 and .00527 in NDCG@10 and .0211, .0240 and .0254 in Recall@50, each at its best weight. 200 beams are chosen under any threshold; it is the widest tried. The search takes 3.7 times as long as with 50 beams (1,811 cases a second on an H100 against 6,775).
+- **The gain from width does not go on.** At 150,000 steps width 512 reads .00427 with the term, below width 256 (.00494) and below width 128 (.00454). Its training loss lies between the two: it fits the training rows better than width 128 and ranks the validation cases worse. It is one run at the other rows' settings, not a tuned decoder of that width.
+- **No reported list of a trained rung finds unseen targets**, which are 14.9% of the validation cases and 44.6% of the test cases. The content two-tower's list on content alone finds .0055 of them in 50 items and the untrained text-neighbour list .0093.
+- **The list on content alone is the least stable over seeds** (.00220, .00197, .00208): on the tenth it moves between .0015 and .0022 from one pass to the next, and its kept pass is 35, 3 and 20 for the three seeds.
+- A record written by a second launch, from a finished checkpoint, repeats what the run would have written: the content two-tower's slices records and every window record's list at a weight of 0 repeat their runs' metrics with a difference of 0.
+
+**Failed.**
+- **Two launchers ended before their runs did.** The runs of SASRec's and the content two-tower's seeds 1 and 2 finished on Modal, and their records were written by launching the commands again. Such a record names the second launch's commit and holds no training time; the times are read from the runs' logged lines.
+- **A watch on two apps missed both of their ends.** It ended only when both had stopped, so the first end went unseen for 35 minutes; later the first app left the list of apps, a missing row was counted as a running app, and the second end went unseen for 40 minutes. Each app has its own watch now, and a missing row counts as stopped (scripts outside the repository).
+- **Two of the decoder's three seeds ran over the cap**, by 0.4% and 1.0% (4.02 and 4.04 hours). The 260,000 steps were set from 532 to 538 s for 10,000 steps; seed 0 took 531 s and seeds 1 and 2 took 556 and 559 s on their containers.
+- **The first version of the beam-width scoring**, found before it was used. Seed 0 could be scored again while another seed's record still followed its earlier choice; the threshold was a constant inside the function, where 8.11-a names two values; a width's seconds mixed the beam search with the ranking at seven weights; a later seed was not held to be given seed 0's width; a wrong argument was found only on the GPU, after the launch; and a scoring whose launcher had ended had to be made again. Each is now refused, a setting, timed apart, checked before the launch, or kept on the volume, with a test. The tests' first fixture listed the same first items at every width, so that deliberate faults in the choice went unseen; the fixture now has widths whose lists differ.
+
+**Technical decisions** (8.11-m).
+- The generative retriever decodes with 200 beams and takes the window's term at a weight of 0.5.
+- No further run at width 512: it is behind both other widths at equal steps.
+- From here on a difference counts from .00023, twice the spread of the list on content alone, which is the largest over seeds. Without that list it would be .00008; no choice so far turns on which of the two is used.
+
+**Next.** The error analysis of each final configuration, the decoder's at 200 beams with the term; the freeze; the prior, the weights and the beam width in the test paths; the untrained list as a logged read of the test period; then the test period once.
+
 ## 2026-12-08 (milestone 2, checkpoint 3: round B)
 
 Validation only, seed 0. Tables, the order that picks each rung's configuration, and the two points left to decide: `docs/design.md`, 8.11-l.
