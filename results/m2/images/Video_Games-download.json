@@ -1,0 +1,60 @@
+{
+  "experiment": "m2_images",
+  "category": "Video_Games",
+  "mode": "download",
+  "items": 25612,
+  "with_main_image": 25609,
+  "no_main_image": [
+    18719,
+    23489,
+    25103
+  ],
+  "fetched": 25604,
+  "failed": [
+    {
+      "item": 8789,
+      "url": "https://m.media-amazon.com/images/I/51M1D9AC6GL.jpg",
+      "error": "HTTP 404"
+    },
+    {
+      "item": 16446,
+      "url": "https://m.media-amazon.com/images/I/51Z7MYFJSCL.jpg",
+      "error": "HTTP 404"
+    },
+    {
+      "item": 18556,
+      "url": "https://m.media-amazon.com/images/I/517YE1NBPPL.jpg",
+      "error": "HTTP 404"
+    },
+    {
+      "item": 18634,
+      "url": "https://m.media-amazon.com/images/I/51OdycturuL.jpg",
+      "error": "HTTP 404"
+    },
+    {
+      "item": 19847,
+      "url": "https://m.media-amazon.com/images/I/41egSPAMM0L.jpg",
+      "error": "HTTP 404"
+    }
+  ],
+  "bytes": 1032038841,
+  "mean_bytes": 40307.719145446026,
+  "estimated_total_bytes": 1032240379.5957273,
+  "seconds": 193.05176496505737,
+  "workers": 8,
+  "commit": "1f41ce3",
+  "dirty": false,
+  "written_at": "2026-12-09T17:20:59+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}

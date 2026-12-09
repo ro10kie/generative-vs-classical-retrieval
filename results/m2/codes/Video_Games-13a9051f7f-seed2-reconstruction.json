@@ -1,0 +1,35 @@
+{
+  "experiment": "m2_codes_reconstruction",
+  "category": "Video_Games",
+  "section": "genret",
+  "config_hash": "13a9051f7f",
+  "seed": 2,
+  "codes": {
+    "items": 24070,
+    "levels": 3,
+    "codebook_size": 144,
+    "codes_used_per_level": [
+      144,
+      144,
+      144
+    ],
+    "distinct_prefixes": 16478,
+    "items_sharing_a_prefix": 11178,
+    "largest_group": 56,
+    "reconstruction_error": 8.50820572751039e-05
+  },
+  "commit": "723a898",
+  "dirty": false,
+  "written_at": "2026-12-09T17:22:18+00:00",
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
