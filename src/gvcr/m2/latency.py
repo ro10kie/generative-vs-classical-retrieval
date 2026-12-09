@@ -389,6 +389,9 @@ def median_of_repeats(repeats: list[dict]) -> dict:
         if values:
             out[key] = float(statistics.median(values))
             out[f"{key}_range"] = [float(min(values)), float(max(values))]
+    peaks = [r["peak_memory_gb"] for r in repeats if "peak_memory_gb" in r]
+    if peaks:  # the most a repeat held
+        out["peak_memory_gb"] = float(max(peaks))
     out["repeats"] = len(repeats)
     return out
 
@@ -591,11 +594,15 @@ def _is_oom(e: BaseException) -> bool:
 
 
 def run_grid(rows: list[dict], make_path: Callable[[dict], Callable], sample: Sample,
-             lat: dict, device: str, log: Callable[[str], None] = print) -> list[dict]:  # fmt: skip
+             lat: dict, device: str, log: Callable[[str], None] = print,
+             before_row: Callable[[Callable], None] | None = None) -> list[dict]:  # fmt: skip
     """Time every row `repeats` times, each time in an order shuffled with `order_seed` plus the
     repeat; a row's numbers are the median of its repeats with their range (8.12-c). A row that
     does not fit the GPU's memory in its first repeat is recorded as not fitting and not tried
-    again; a "largest" row takes, in its first repeat, the largest size that fits."""
+    again; a "largest" row takes, in its first repeat, the largest size that fits.
+    `before_row(path)` runs before each timing (the campaign frees there what other rows hold
+    on the GPU, so that whether a row fits is the row's own matter). On a GPU each timing also
+    records its peak of allocated memory, counted from before its warm-up."""
     repeats, seed = int(lat["repeats"]), int(lat["order_seed"])
     timed: dict[int, list[dict]] = {i: [] for i in range(len(rows))}
     resolved: dict[int, int] = {}
@@ -613,8 +620,15 @@ def run_grid(rows: list[dict], make_path: Callable[[dict], Callable], sample: Sa
             )
             for b in sizes:
                 try:
-                    r = time_row(make_path(row), sample, b, device, int(lat["max_batches"]),
+                    path = make_path(row)
+                    if before_row is not None:
+                        before_row(path)
+                    if device == "cuda":
+                        torch.cuda.reset_peak_memory_stats()
+                    r = time_row(path, sample, b, device, int(lat["max_batches"]),
                                  int(lat["warmup"]))  # fmt: skip
+                    if device == "cuda":
+                        r["peak_memory_gb"] = torch.cuda.max_memory_allocated() / 1e9
                 except Exception as e:
                     if not _is_oom(e):
                         raise
@@ -877,9 +891,18 @@ def run_campaign(
                               {ann_key(c): make_path({"path": "ann", **c, "threads": "all"})
                                for c in configs}, sample, lat)  # fmt: skip
     log(f"checks: {json.dumps(checks['decoder']['identity'], default=float)[:400]}")
-    rows = run_grid(
-        grid(lat, beams["reported"], headline, ann), make_path, sample, lat, device, log
-    )
+
+    def only_its_own(path) -> None:
+        """Before a row is timed, the CUDA graph recordings of the other paths are dropped and
+        the cache emptied: a recording holds the memory of its batch until it is dropped."""
+        for other in cache.values():
+            if getattr(other, "graphed", None) is not None and other is not path:
+                other.graphed.recorded = None
+        if device == "cuda":
+            torch.cuda.empty_cache()
+
+    rows = run_grid(grid(lat, beams["reported"], headline, ann), make_path, sample, lat, device,
+                    log, before_row=only_its_own)  # fmt: skip
     checks["ann"]["chosen"] = choose_ann(checks["ann"], rows, float(lat["ann_share"]))
     return {
         "experiment": "m2_latency",

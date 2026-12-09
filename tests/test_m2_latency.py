@@ -159,6 +159,29 @@ def test_a_batch_that_does_not_fit_is_recorded_and_the_largest_that_fits_is_foun
     assert tried.count((0, 512)) == 2  # tried once by each row, in the first repeat only
 
 
+def test_each_row_runs_after_what_frees_the_other_rows():
+    calls = []
+
+    def make_path(row):
+        def run(h, n):
+            return np.zeros((len(h), 50), np.int64)
+
+        run.name = row["path"]
+        return run
+
+    rows = [{"path": "a", "batch": 1}, {"path": "b", "batch": 2}]
+    lat = {**LAT, "repeats": 2, "warmup": 0, "max_batches": 1}
+    run_grid(rows, make_path, _Sample(8), lat, "cpu", log=lambda s: None,
+             before_row=lambda path: calls.append(path.name))  # fmt: skip
+    assert sorted(calls) == ["a", "a", "b", "b"]  # once before each timing
+
+
+def test_a_row_keeps_the_most_memory_its_repeats_held():
+    reps = [{"batch": 8, "batches": 3, "median_ms": 1.0, "cases_per_s": 8.0, "peak_memory_gb": m}
+            for m in (2.0, 3.5, 3.0)]  # fmt: skip
+    assert median_of_repeats(reps)["peak_memory_gb"] == 3.5
+
+
 def test_an_error_other_than_memory_stops_the_grid():
     def make_path(row):
         def run(h, n):
