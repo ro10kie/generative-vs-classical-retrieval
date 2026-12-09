@@ -636,7 +636,8 @@ def test_remote(
 def test_remote_resume(config: str, launch_id: str) -> list[dict]:
     """Close a launch of the final test step that has no outcome, without reading the test period
     again: record the scores its call kept on the volume, with the launch's own commit; or, if
-    there are none, ask the call: log "failed" if it raised, or say that it still runs. The
+    there are none, ask the call: log "failed" if it raised, or say that it still runs (it has
+    no output yet; nothing is logged, so that a resume asked too early costs nothing). The
     configuration here must be the one the launch scored."""
     import modal
 
@@ -674,8 +675,13 @@ def test_remote_resume(config: str, launch_id: str) -> list[dict]:
         except (modal.exception.OutputExpiredError, modal.exception.FunctionTimeoutError) as e:
             log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
             raise
-        except modal.exception.TimeoutError:
-            raise RuntimeError(f"the call of {launch_id} still runs: resume once it has ended")
+        except (TimeoutError, modal.exception.TimeoutError):
+            # No output yet: Modal answers a poll without a wait with the built-in TimeoutError
+            # (modal._functions, poll_function), which is not its own class of that name.
+            raise RuntimeError(
+                f"the call of {launch_id} still runs: resume once it has ended (its app is "
+                "listed by `uv run modal app list` until then)"
+            ) from None
         except (modal.exception.ConnectionError, modal.exception.ServiceError,
                 modal.exception.InternalError):  # fmt: skip
             raise  # nothing is known about the call: try again

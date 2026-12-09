@@ -1222,9 +1222,9 @@ class _FakeModal:
     """The Modal side of the final test step, run here on the CPU. `test_scores.spawn` starts a
     call that scores and keeps its scores for `kept_scores`, unless `fail` (an exception of the
     scoring); `client_error`, if set, is what the caller's wait raises although the call went on;
-    `running`: the call has not ended."""
+    `running`: the call has not ended; the error a poll of it is answered with."""
 
-    def __init__(self, every, ck, monkeypatch, fail=None, client_error=None, running=False):
+    def __init__(self, every, ck, monkeypatch, fail=None, client_error=None, running=None):
         import contextlib
 
         import modal
@@ -1252,7 +1252,9 @@ class _FakeModal:
 
             def get(self, timeout=None):
                 if running:
-                    raise modal.exception.TimeoutError()
+                    # A wait without a bound never ends by itself: its caller is stopped. A poll
+                    # without a wait is answered with `running`, the error for "no output yet".
+                    raise KeyboardInterrupt if timeout is None else running()
                 if client_error is not None and not self.waited:
                     self.waited = True
                     self._run()  # the call goes on and keeps its scores
@@ -2106,8 +2108,9 @@ def test_a_failed_scoring_is_closed_by_resume_and_frees_the_next_launch(cfg, tmp
     assert len(launch.test_remote("x", plan, allow_heldout=True)) == 5
 
 
+@pytest.mark.parametrize("builtin", [True, False], ids=["the built-in error", "Modal's error"])
 def test_resume_waits_for_a_running_call_and_refuses_another_configuration(
-    cfg, tmp_path, monkeypatch
+    cfg, tmp_path, monkeypatch, builtin
 ):
     import modal
 
@@ -2117,14 +2120,21 @@ def test_resume_waits_for_a_running_call_and_refuses_another_configuration(
     ck = tmp_path / "ck"
     every = _every_rung(cfg, ck)
     plan = runs.final_test_plan(every)
-    fake = _FakeModal(every, ck, monkeypatch, running=True)
+    # Modal 1.6 answers a poll of an unfinished call with the built-in TimeoutError, which its
+    # own class of that name does not derive from; either is "still runs", never "failed".
+    assert not issubclass(TimeoutError, modal.exception.TimeoutError)
+    assert not issubclass(modal.exception.TimeoutError, TimeoutError)
+    error = TimeoutError if builtin else modal.exception.TimeoutError
+    fake = _FakeModal(every, ck, monkeypatch, running=error)
     launch = _home_launch(monkeypatch, every)
-    with pytest.raises(modal.exception.TimeoutError):
-        launch.test_remote("x", plan, allow_heldout=True)  # the wait gives up: still running
+    with pytest.raises(KeyboardInterrupt):
+        launch.test_remote("x", plan, allow_heldout=True)  # the caller is stopped while it waits
     (pending,) = pending_launches(every)
-    with pytest.raises(RuntimeError, match="still runs"):
-        launch.test_remote_resume("x", pending["launch_id"])
-    assert pending_launches(every)  # nothing logged
+    before = read_log(every)
+    for _ in range(2):  # asked too early, and again: nothing is logged
+        with pytest.raises(RuntimeError, match="still runs"):
+            launch.test_remote_resume("x", pending["launch_id"])
+    assert read_log(every) == before and pending_launches(every) == [pending]
     changed = {**every, "covisit": {**every["covisit"], "top_k": 7}}
     monkeypatch.setattr(launch, "load_config", lambda config, **_: changed)
     with pytest.raises(RuntimeError, match="not the one launch"):

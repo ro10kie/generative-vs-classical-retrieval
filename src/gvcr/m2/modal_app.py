@@ -259,10 +259,13 @@ def test_scores(
     out = score_launched_tests(cfg, plan, digests, scoring, Path(REMOTE_M2) / "checkpoints", "cuda")
     keep = {"launch_id": launch_id, "plan": plan, "scoring": scoring or {},
             "git": overrides["_git"], **out}  # fmt: skip
-    path = Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{launch_id}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(keep, default=str))
-    volume.commit()
+    try:  # the copy is for a caller that stopped: failing to keep it must not cost the scoring
+        path = Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{launch_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(keep, default=str))
+        volume.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"the scores were not kept on the volume: {type(e).__name__}: {e}", flush=True)
     return keep
 
 
