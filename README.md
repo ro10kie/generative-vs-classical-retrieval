@@ -595,6 +595,167 @@ with TF32 matrix products, and the test step scored every list on one NVIDIA H10
 2.15.0, CUDA 13.2), from commit `4f2c12f`. Data: Hugging Face commit `2b6d039`; sentence-t5-base
 at Hugging Face commit `fc5d462`. Seeds 0, 1, 2.
 
+### Milestone 2: the cost of decoding, and two tokenizer ablations (checkpoint 4)
+
+What decoding costs against the content two-tower, on the same hardware, for the same 65,536
+validation cases of Home_and_Kitchen (`docs/design.md`, 8.12); then two ablations of the
+generative retriever's tokenizer on Video_Games, validation only. No row of the test period is
+read.
+
+**The beam search, before and after.** Rung 0 is the search without a cache, rung 1 the search
+as checkpoint 2 left it, rung 2 the search after the profiled changes, each measured alone on an
+H100 at the commit that made it (`scripts/m2_latency.py profile` and `compare`): the first code
+position decoded with one row a case; the self-attention over the cache computed directly
+instead of by a kernel made for long sequences; and the whole search recorded once as a CUDA
+graph and replayed, which removes most of a request's cost of launching kernels. The milliseconds
+are the median batch of three shuffled repeats; "differ" counts the search's output (every beam)
+against rung 1's on 16,384 cases:
+
+<!-- results:m2-steps:start -->
+| commit | step | beams | batch | rung 1 ms | rung 2 ms | speed-up | differ, TF32 | differ, float32 | cases |
+|---|---|---|---|---|---|---|---|---|---|
+| 686f460 | 1: first position on one row (TF32 check only) | 50 | 1 | 11.19 | 10.52 | 1.06 | 8581 | - | 16384 |
+| 686f460 | 1: first position on one row (TF32 check only) | 50 | 32 | 11.76 | 11.68 | 1.01 | 8581 | - | 16384 |
+| 686f460 | 1: first position on one row (TF32 check only) | 50 | 512 | 75.46 | 60.59 | 1.25 | 8581 | - | 16384 |
+| 686f460 | 1: first position on one row (TF32 check only) | 200 | 1 | 11.66 | 11.58 | 1.01 | 16382 | - | 16384 |
+| 686f460 | 1: first position on one row (TF32 check only) | 200 | 32 | 21.75 | 19.29 | 1.13 | 16382 | - | 16384 |
+| 686f460 | 1: first position on one row (TF32 check only) | 200 | 128 | 71.23 | 56.96 | 1.25 | 16382 | - | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 50 | 1 | 11.16 | 12.06 | 0.93 | 8599 | 60 | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 50 | 32 | 11.76 | 13.58 | 0.87 | 8599 | 60 | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 50 | 512 | 75.95 | 27.67 | 2.74 | 8599 | 60 | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 200 | 1 | 12.04 | 12.87 | 0.94 | 16382 | 752 | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 200 | 32 | 21.84 | 13.83 | 1.58 | 16382 | 752 | 16384 |
+| da35cf6 | 1-2: and the self-attention computed directly | 200 | 128 | 70.97 | 24.56 | 2.89 | 16382 | 752 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 50 | 1 | 18.27 | 2.42 | 7.54 | 8599 | 12145 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 50 | 32 | 19.14 | 3.66 | 5.23 | 8599 | 12145 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 50 | 512 | 76.35 | 26.34 | 2.90 | 8599 | 12145 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 200 | 1 | 19.07 | 2.67 | 7.15 | 16382 | 16384 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 200 | 32 | 23.40 | 7.25 | 3.23 | 16382 | 16384 | 16384 |
+| 723a898 | 1-3: and the CUDA graph (its float32 check void: a graph recorded under TF32 replayed TF32 products; fixed in 45093e2) | 200 | 128 | 73.31 | 21.79 | 3.36 | 16382 | 16384 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 50 | 1 | 10.95 | 2.34 | 4.68 | 8599 | 60 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 50 | 32 | 11.86 | 3.56 | 3.33 | 8599 | 60 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 50 | 512 | 75.96 | 26.06 | 2.91 | 8599 | 60 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 200 | 1 | 11.37 | 2.59 | 4.39 | 16382 | 752 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 200 | 32 | 21.75 | 7.14 | 3.04 | 16382 | 752 | 16384 |
+| 6db41a5 | 1-3: the CUDA graph recorded for each precision | 200 | 128 | 71.54 | 21.66 | 3.30 | 16382 | 752 | 16384 |
+<!-- results:m2-steps:end -->
+
+**The campaign.** One container with an H100 (pinned against an upgrade), 8 cores and 64 GiB for
+the full grid; one with an L4 and the same cores and memory for the headline rows. A request is
+a history of up to 20 items in host memory, its answer 50 item indices in host memory; a row
+times up to 256 batches after three warm-up batches, and is the median of three shuffled repeats
+(p99 where a row has 100 batches, else its slowest batch). Rung 2 is timed run directly and
+replayed from its CUDA graph; half precision is that graph in bfloat16, outside the claim of
+identical lists. The two-tower's list is its reported one (cosine plus the popularity prior),
+scored exactly on the GPU, or on the CPU by the configuration chosen by a rule fixed beforehand:
+of those whose lists hold 95% of the exact lists' items, the fastest on all threads. Costs are
+the container's price an hour over the cases an hour at a path's best batch size, at the prices
+of the day named; the CPU row also at the price of its cores and memory alone.
+
+<!-- results:m2-latency:start -->
+| GPU | path | request alone, ms | p99, ms | best cases/s | at batch | $ per million | $ per million, cores only | not fitting | prices read |
+|---|---|---|---|---|---|---|---|---|---|
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 50 beams | 19.50 | 20.19 | 2,366 | 512 | 0.61 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 200 beams + term | 20.25 | 22.60 | 600 | 128 | 2.40 | - | 512 | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 50 beams | 18.23 | 20.41 | 6,731 | 512 | 0.21 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 200 beams + term | 19.12 | 19.68 | 1,879 | 512 | 0.77 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 50 beams | 18.15 | 19.35 | 17,890 | 512 | 0.08 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 200 beams + term | 18.86 | 20.39 | 6,489 | 512 | 0.22 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 50 beams | 2.43 | 2.48 | 19,528 | 512 | 0.07 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 200 beams + term | 2.67 | 2.74 | 6,642 | 512 | 0.22 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 50 beams | 1.82 | 1.92 | 31,418 | 512 | 0.05 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 200 beams + term | 2.01 | 2.09 | 10,401 | 512 | 0.14 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 100 beams (published setting) | - | - | 1,170 | 128 | 1.23 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 100 beams (published setting) | - | - | 3,170 | 128 | 0.45 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 100 beams (published setting) | - | - | 5,839 | 128 | 0.25 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 100 beams (published setting) | - | - | 9,986 | 128 | 0.14 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower, exact on the GPU | 0.98 | 1.00 | 77,177 | 2048 | 0.02 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 2.34 | 3.68 | 7,678 | 2048 | 0.19 | 0.03 | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 1.94 | 2.06 | 515 | 1 | 2.79 | 0.48 | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, exact, no index, all cores | 53.19 | 96.22 | 971 | 512 | 1.48 | 0.25 | - | 2026-12-09 |
+| NVIDIA L4 | beam search, no cache (0), 50 beams | 26.76 | 29.99 | 414 | 32 | 1.09 | - | 512 | 2026-12-09 |
+| NVIDIA L4 | beam search, no cache (0), 200 beams + term | 27.80 | 29.81 | 103 | 32 | 4.38 | - | 128, 512 | 2026-12-09 |
+| NVIDIA L4 | beam search, checkpoint 2 (1), 50 beams | 25.47 | 27.39 | 1,278 | 512 | 0.35 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, checkpoint 2 (1), 200 beams + term | 25.38 | 28.60 | 371 | 32 | 1.22 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, changes 1-2 (2), 50 beams | 26.54 | 28.68 | 2,439 | 512 | 0.19 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, changes 1-2 (2), 200 beams + term | 26.97 | 29.09 | 759 | 32 | 0.60 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph (2), 50 beams | 2.61 | 2.70 | 3,004 | 32 | 0.15 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph (2), 200 beams + term | 3.21 | 3.32 | 885 | 32 | 0.51 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph, bfloat16, 50 beams | 2.06 | 2.14 | 5,207 | 32 | 0.09 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph, bfloat16, 200 beams + term | 2.34 | 2.43 | 1,574 | 32 | 0.29 | - | - | 2026-12-09 |
+| NVIDIA L4 | two-tower, exact on the GPU | 2.75 | 2.84 | 10,129 | 2048 | 0.04 | - | - | 2026-12-09 |
+| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 2.86 | 3.90 | 8,286 | 2048 | 0.05 | 0.03 | - | 2026-12-09 |
+| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 3.34 | 4.35 | 295 | 1 | 1.54 | 0.84 | - | 2026-12-09 |
+<!-- results:m2-latency:end -->
+
+![Cases a second by batch size on the H100](docs/figures/m2-decoding-throughput.png)
+
+![The cost of a million requests on each GPU's container](docs/figures/m2-cost-per-million.png)
+
+The two-tower on the CPU (8 threads, hnswlib 0.8.0 built for x86-64-v3, M 32, efConstruction
+200): the inner-product index over [item, prior] that was first planned, given up; the same
+vectors made of one length by one more coordinate (Bachrach et al., RecSys 2014) in a Euclidean
+index; the items of the highest prior and a cosine index's first k′ re-ranked exactly; and exact
+scoring with no index. Share, Recall@50 and NDCG@10 on the first 16,384 cases:
+
+<!-- results:m2-ann:start -->
+| GPU | configuration | share of exact | recall@50 | ndcg@10 | best cases/s | request alone, 1 thread, ms | cost row |
+|---|---|---|---|---|---|---|---|
+| NVIDIA H100 80GB HBM3 | exact on the GPU | 1 | 0.0261 | 0.0048 | - | - |  |
+| NVIDIA H100 80GB HBM3 | inner-product index ef 2048 (given up) | 0.454 | 0.0191 | 0.0047 | 2,069 | 4.183 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 512 | 0.801 | 0.0245 | 0.0047 | 4,711 | 2.503 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 1024 | 0.896 | 0.0254 | 0.0047 | 2,649 | 3.439 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 2048 | 0.955 | 0.0258 | 0.0048 | 1,580 | 5.337 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 4096 | 0.983 | 0.0258 | 0.0047 | 770 | 9.292 |  |
+| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 100, re-ranked | 0.891 | 0.0257 | 0.0048 | 10,383 | 1.685 |  |
+| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 500, re-ranked | 0.971 | 0.0261 | 0.0048 | 4,705 | 2.358 |  |
+| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 100, re-ranked | 0.966 | 0.0261 | 0.0048 | 7,678 | 1.935 | yes |
+| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 500, re-ranked | 0.995 | 0.0261 | 0.0048 | 4,181 | 2.722 |  |
+| NVIDIA H100 80GB HBM3 | exact, no index | 0.999 | 0.0261 | 0.0048 | 971 | - |  |
+<!-- results:m2-ann:end -->
+
+**Identical within rounding.** Each rung's reported 50 items against rung 1's on the first 16,384
+cases, under the campaign's TF32 products and under float32 products; and the CUDA graph's
+replay against the search run directly:
+
+<!-- results:m2-identity:start -->
+| GPU | rung against rung 1 | list | cases | 50 items differ in order, TF32 / float32 | as a set, TF32 / float32 | every beam differs, TF32 / float32 |
+|---|---|---|---|---|---|---|
+| NVIDIA H100 80GB HBM3 | 0 | own | 16384 | - / - | - / - | 0 / 0 |
+| NVIDIA H100 80GB HBM3 | 2 | own | 16384 | - / - | - / - | 8599 / 60 |
+| NVIDIA H100 80GB HBM3 | graph | own | 16384 | - / - | - / - | 8599 / 60 |
+| NVIDIA H100 80GB HBM3 | 0 | reported | 16384 | - / - | - / - | 0 / 0 |
+| NVIDIA H100 80GB HBM3 | 2 | reported | 16384 | - / - | - / - | 16382 / 752 |
+| NVIDIA H100 80GB HBM3 | graph | reported | 16384 | - / - | - / - | 16382 / 752 |
+| NVIDIA L4 | 0 | own | 16384 | - / - | - / - | 0 / 58 |
+| NVIDIA L4 | 2 | own | 16384 | - / - | - / - | 9018 / 60 |
+| NVIDIA L4 | graph | own | 16384 | - / - | - / - | 9018 / 60 |
+| NVIDIA L4 | 0 | reported | 16384 | - / - | - / - | 0 / 671 |
+| NVIDIA L4 | 2 | reported | 16384 | - / - | - / - | 16384 / 807 |
+| NVIDIA L4 | graph | reported | 16384 | - / - | - / - | 16384 / 807 |
+<!-- results:m2-identity:end -->
+
+**Two ablations of the tokenizer, Video_Games, validation.** The frozen generative configuration
+with SpecGR's RQ-VAE in place of residual k-means (as its description gives it; `docs/design.md`,
+8.12-f), with a control that restarts the RQ-VAE's unused codes, and with each item's CLIP
+ViT-B/32 image vector beside its text vector (8.12-g); three seeds each. "Rebuilt vector's
+error" is the mean squared error a dimension of an item's vector rebuilt from its codes (for the
+image row the vectors are text and image side by side, so it is not shown):
+
+<!-- results:m2-ablations:start -->
+| rung | configuration | config | seeds | recall@10 | ndcg@10 | recall@50 | ndcg@50 | recall@50 seen | ndcg@50 seen | recall@50 unseen | ndcg@50 unseen | unseen share | codes used a level | alone with their codes | largest group | rebuilt vector's error |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| generative | residual k-means (frozen) | 13a9051f7f | 3 | 0.0412 ± 0.0005 | 0.0213 ± 0.0005 | 0.1042 ± 0.0008 | 0.0350 ± 0.0005 | 0.1443 ± 0.0009 | 0.0485 ± 0.0007 | 0.0004 ± 0.0004 | 0.0001 ± 0.0001 | 0.279 | 144 ± 0 / 144 ± 0 / 144 ± 0 | 0.543 ± 0.007 | 51 ± 16 | 8.51 ± 0.04 e-5 |
+| generative | RQ-VAE (SpecGR's settings) | b19022eaf1 | 3 | 0.0388 ± 0.0006 | 0.0204 ± 0.0005 | 0.0991 ± 0.0012 | 0.0334 ± 0.0006 | 0.1374 ± 0.0017 | 0.0463 ± 0.0008 | 0.0001 ± 0.0001 | 0.0000 ± 0.0000 | 0.279 | 5 ± 3 / 144 ± 0 / 144 ± 0 | 0.365 ± 0.066 | 45 ± 18 | 10.27 ± 0.32 e-5 |
+| generative | text and image vectors, residual k-means | 1028334d11 | 3 | 0.0374 ± 0.0001 | 0.0191 ± 0.0002 | 0.0972 ± 0.0010 | 0.0321 ± 0.0004 | 0.1348 ± 0.0014 | 0.0445 ± 0.0006 | 0.0001 ± 0.0001 | 0.0000 ± 0.0000 | 0.279 | 144 ± 0 / 144 ± 0 / 144 ± 0 | 0.499 ± 0.018 | 40 ± 5 | - |
+| generative | RQ-VAE, unused codes restarted (control) | 70a98e207a | 3 | 0.0402 ± 0.0009 | 0.0211 ± 0.0006 | 0.1024 ± 0.0015 | 0.0346 ± 0.0007 | 0.1419 ± 0.0021 | 0.0480 ± 0.0010 | 0.0002 ± 0.0002 | 0.0000 ± 0.0000 | 0.279 | 144 ± 0 / 144 ± 0 / 144 ± 0 | 0.820 ± 0.001 | 14 ± 2 | 9.28 ± 0.09 e-5 |
+<!-- results:m2-ablations:end -->
+
+Hardware, versions and prices are in each record: `results/m2/latency/` (the newest pair of
+records makes the tables and figures; the first campaign's records stay there, see
+`docs/design.md`, 8.12), `results/m2/valid/` for the ablations. Every model ran on Modal with
+PyTorch 2.15.0 and CUDA 13.2.
+
 ## How results are verified
 
 - The validation split, labels and competition metric are tested for exact agreement with

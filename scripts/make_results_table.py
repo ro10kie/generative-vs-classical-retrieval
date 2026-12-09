@@ -5,8 +5,10 @@
 m1: results/m1/ (same as notebooks/m1_07_results_table.ipynb; logic: gvcr.report).
 m2: results/m2/: the data counts against SpecGR's Table A2, the ladder on validation as frozen
 in configs/m2.toml, and every test-period evaluation; then the same for Home_and_Kitchen as
-frozen in configs/m2_home_and_kitchen.toml, with its counts against the dataset site's table
-(logic: gvcr.m2.report). A table with no result yet leaves its README block as it is.
+frozen in configs/m2_home_and_kitchen.toml, with its counts against the dataset site's table;
+checkpoint 4's tokenizer ablations on Video_Games, and its optimisation steps, timing campaign
+(the newest pair of records), CPU configurations and checks of identical lists on
+Home_and_Kitchen (logic: gvcr.m2.report). A table with no result yet leaves its README block as it is.
 Only results produced at a clean commit (no uncommitted changes in src/, scripts/, configs/)
 and outside smoke runs count.
 """
@@ -24,10 +26,11 @@ args = parser.parse_args()
 if args.milestone == "m1":
     tables = m1_tables(load_config("configs/m1.toml"))
 else:
-    from gvcr.m2.report import m2_home_tables, m2_tables
+    from gvcr.m2.report import m2_checkpoint4_tables, m2_home_tables, m2_tables
 
     tables = m2_tables(load_config("configs/m2.toml"))
     tables |= m2_home_tables(load_config("configs/m2_home_and_kitchen.toml"))
+    tables |= m2_checkpoint4_tables(load_config("configs/m2_home_and_kitchen.toml"))
 for block, table in tables.items():
     if table.is_empty():
         print(f"{block}: no result yet\n")

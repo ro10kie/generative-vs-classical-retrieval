@@ -316,6 +316,21 @@ def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
         "m2-data": specgr_table(record),
         "m2-valid": valid_ladder(cfg),
         "m2-test": test_ladder(cfg),
+        "m2-ablations": ablation_table(cfg),
+    }
+
+
+def m2_checkpoint4_tables(home: dict) -> dict[str, pl.DataFrame]:
+    """The README's checkpoint 4 tables of Home_and_Kitchen (docs/design.md, 8.12): the
+    optimisation's steps, the campaign's paths and their cost, the CPU configurations, and the
+    checks of identical lists, from the campaign's newest pair of records."""
+    results = Path(home["paths"]["results_dir"])
+    category = home["data"]["category"]
+    return {
+        "m2-steps": steps_table(results),
+        "m2-latency": latency_table(results, category),
+        "m2-ann": ann_table(results, category),
+        "m2-identity": identity_table(results, category),
     }
 
 
@@ -385,6 +400,14 @@ def ablation_table(cfg: dict, digits: int = 4) -> pl.DataFrame:
     return pl.DataFrame(rows, strict=False)
 
 
+# Which step of 8.12-e each comparison record measured, by the commit it ran from.
+STEPS = {"686f460": "1: first position on one row (TF32 check only)",
+         "da35cf6": "1-2: and the self-attention computed directly",
+         "723a898": "1-3: and the CUDA graph (its float32 check void: a graph recorded under "
+                    "TF32 replayed TF32 products; fixed in 45093e2)",
+         "6db41a5": "1-3: the CUDA graph recorded for each precision"}  # fmt: skip
+
+
 def steps_table(results_dir: Path) -> pl.DataFrame:
     """The optimisation's steps (8.12-e): each comparison record of rung 2 against rung 1 on an
     H100, by the commit it measured, at each beam width and batch size: both medians, the
@@ -406,7 +429,8 @@ def steps_table(results_dir: Path) -> pl.DataFrame:
                     # the first comparison checked under TF32 only, with the beam width as key
                     ident[parts[0] if len(parts) > 1 else "high"] = v["cases_differing"]
             rows.append({
-                "commit": r["commit"], "beams": beams, "batch": batch,
+                "commit": r["commit"], "step": STEPS.get(r["commit"], "-"), "beams": beams,
+                "batch": batch,
                 "rung 1 ms": f"{x['median_ms']:.2f}", "rung 2 ms": f"{y['median_ms']:.2f}",
                 "speed-up": f"{x['median_ms'] / y['median_ms']:.2f}",
                 "differ, TF32": str(ident.get("high", "-")),
