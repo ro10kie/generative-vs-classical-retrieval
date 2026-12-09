@@ -4,9 +4,9 @@
 and cost against a tuned classical ladder: in recall over all targets, in recall on items unseen
 in training, and in the cost of decoding against a two-tower model with nearest-neighbour search?
 
-*Draft of checkpoint 4. The section on the cost of decoding is filled from the campaign's records
-once they are reported; every other number here comes from a record in `results/m2/` made by a
-script of this repository, with its commit, configuration and seed. Design decisions and the
+*Draft of checkpoint 4. Every number here comes from a record in `results/m2/` made by a script of
+this repository, with its commit, configuration and seed; the campaign's numbers are checked
+against its rerun's records before this draft is final. Design decisions and the
 alternatives rejected are in [`design.md`](design.md), section 8; what was tried and what failed,
 day by day, is in [`WORKLOG.md`](../WORKLOG.md).*
 
@@ -81,26 +81,54 @@ the model was never trained to end on a code with no training row.
 
 ## The cost of decoding
 
-*Pending the campaign's records (`results/m2/latency/`, `scripts/m2_latency.py`): the three rungs
-of the beam search and half precision against the content two-tower scored exactly on the same
-GPU and served from a nearest-neighbour index on the CPU; requests a second and the cost of a
-million requests on an H100 and an L4, at the prices of the day; the figures from
-`scripts/make_figures.py`.*
+The campaign (`scripts/m2_latency.py`; records in `results/m2/latency/`) times, for the same
+65,536 validation cases of Home_and_Kitchen, what a request costs from a history in host memory
+to a list of 50 item indices in host memory: the beam search (seed 0's decoder, 12.5M
+parameters, 4 + 4 layers of width 256, codes of 256, 256, 256 and 1,025) and the content
+two-tower (seed 0). One container with an H100, 8 cores and 64 GiB times the full grid, one with
+an L4 the headline rows. Batches run one after another; there is no queue, network or arrival
+process. Each row is the median of three shuffled repeats.
 
-What is already measured, on one H100 (Modal), with Home_and_Kitchen's decoder (seed 0, 12.5M
-parameters, 4 + 4 layers of width 256, codes of 256, 256, 256 and 1,025), against the search as
-checkpoint 2 left it (`results/m2/latency/compare-*.json`, `profile-*.json`):
+*[Numbers below: first campaign; to be checked against the rerun's records.]*
+
+| On the H100 | A request alone | Cases a second, best batch | $ a million requests |
+|---|---|---|---|
+| Beam search as checkpoint 2 left it, 200 beams + term | 19.1 ms | 1,879 | 0.77 |
+| Optimised, from its CUDA graph, 200 beams + term | 2.7 ms | 6,642 | 0.22 |
+| Optimised, from its CUDA graph, 50 beams | 2.4 ms | 19,528 | 0.07 |
+| Content two-tower, exact on the GPU | 0.98 ms | 77,177 | 0.02 |
+| Content two-tower, index on the CPU (8 threads) | 1.9 ms (1 thread) | 7,678 | 0.19 (0.03 for its cores alone) |
+
+![Cases a second by batch size on the H100](figures/m2-decoding-throughput.png)
+
+- The reported list (200 beams and the window's term) costs eleven times what the two-tower's
+  exact scoring costs on the same GPU, and a request alone takes almost three times as long.
+  At 50 beams the gap is four times. On the L4 container the order is the same.
+- The optimisation divided the search's cost by about three at large batches and by about
+  seven for a request alone; it did not change the order of magnitude against the two-tower,
+  as the design guessed.
+- Serving the two-tower's reported score from an index is harder than its exact scoring
+  suggests, because the score adds a popularity prior to a cosine: an index over the vectors
+  with the prior as one more coordinate returned less than half of the exact lists' items. Two
+  ways do better: the vectors made of one length by one more coordinate (Bachrach et al., 2014)
+  in a Euclidean index (.955 of the exact lists at ef 2,048), and the 20,000 items of the highest
+  prior with a cosine index's first 100, re-ranked exactly (.966, and the fastest of those above
+  95%). On 8 CPU threads this serves 7,678 cases a second.
+
+![The cost of a million requests on each GPU's container](figures/m2-cost-per-million.png)
+
+What the optimisation consisted of, each change measured alone against the search as checkpoint
+2 left it (`results/m2/latency/compare-*.json`, `profile-*.json`):
 
 - Where the time went. At the largest batches, 50 of 70 to 76 ms went to the self-attention over
   the cache: one query a row over at most four positions, which PyTorch's fused attention ran with
   a kernel made for long sequences. A request alone took 11 to 19 ms with the GPU busy 14% of it:
   the cost of launching a few hundred small kernels one by one.
-- Three changes, each measured alone at its commit: the first position decoded with one row a
-  case instead of one a beam (1.25 times faster at the largest batches); the self-attention over
-  the cache computed directly (2.7 to 2.9 times at the largest batches, a little slower at small
-  ones); and the search recorded once as a CUDA graph and replayed (a request alone 2.3 to 2.6 ms
-  against 11.0 to 11.4, about 4.5 times faster; 3.0 to 3.3 times at batches of 32). The replay
-  returns the search's own lists, bit for bit.
+- Three changes: the first position decoded with one row a case instead of one a beam (1.25
+  times faster at the largest batches); the self-attention over the cache computed directly (2.7
+  to 2.9 times at the largest batches, a little slower at small ones); and the search recorded
+  once as a CUDA graph and replayed (a request alone 2.3 to 2.6 ms against 11.0 to 11.4; 3.0 to
+  3.3 times at batches of 32). The replay returns the search's own lists, bit for bit.
 - Identical within rounding. Under float32 products, the reported lists of the optimised search
   differ from the original's in order in 60 and 73 of 16,384 cases (50 beams; 200 beams with the
   term) and as sets in 2 and 2, and Recall@50 and NDCG@10 are the same to five decimals: changing
@@ -110,6 +138,9 @@ checkpoint 2 left it (`results/m2/latency/compare-*.json`, `profile-*.json`):
   sets in 1,756 and 1,530; Recall@50 moves by .00007 and NDCG@10 by .00002. Every list of the
   ladder was scored under TF32; these differences are well under the .00023 that counts, and come
   from 16,384 sampled validation cases, not all of them.
+- Half precision (bfloat16) from the CUDA graph is another 1.3 to 1.6 times faster, and its
+  lists are not those of float32: no case keeps its 50 items in the same order, 96% of the items
+  are in common, and Recall@50 is a little lower at 50 beams (.0216 against .0221).
 
 ## Two ablations of the tokenizer
 
@@ -120,14 +151,17 @@ On Video_Games, validation only, the frozen decoder configuration with three see
 |---|---|---|---|---|---|
 | Residual k-means of text vectors (frozen) | .0213 ± .0005 | .1042 ± .0008 | .1443 | 144 / 144 / 144 | 54% |
 | SpecGR's RQ-VAE | .0204 ± .0005 | .0991 ± .0012 | .1374 | 3–8 / 144 / 144 | 37% |
-| Text and image vectors, residual k-means | .0191 ± .0002 | .0972 ± .0010 | | 144 / 144 / 144 | |
+| SpecGR's RQ-VAE, unused codes restarted (control) | .0211 ± .0006 | .1024 ± .0015 | .1419 | 144 / 144 / 144 | 82% |
+| Text and image vectors, residual k-means | .0191 ± .0002 | .0972 ± .0010 | .1348 | 144 / 144 / 144 | 50% |
 
 - The RQ-VAE, written here from SpecGR's configuration (an MLP encoder and decoder, three levels
   of 144 codes with a moving-average codebook, 10,000 epochs), collapsed its first level to 3 to 8
   of its 144 codes, and fell below residual k-means on every metric. SpecGR's own code starts its
   codebooks in a way that does not keep the k-means start it computes; the start here is the one
-  its description gives (`docs/design.md`, 8.12-f). A control that restarts unused codes is being
-  run. *(Its result goes here.)*
+  its description gives (`docs/design.md`, 8.12-f). A control that changes one thing, restarting
+  a code whose moving-average count falls below one, kept all 144 codes at every level and
+  brought the RQ-VAE level with residual k-means (.0211 against .0213): the collapse, not the
+  RQ-VAE as such, cost the difference.
 - Images did not help. Adding each item's CLIP ViT-B/32 image vector beside its text vector before
   residual k-means (25,604 of 25,612 items have one) lowered NDCG@10 from .0213 to .0191. The
   pictures are those of one crawl in 2023, and CLIP was not trained on these products to anyone's
@@ -152,6 +186,8 @@ On Video_Games, validation only, the frozen decoder configuration with three see
 - No second retriever for unseen items, which no reported list finds; the project's scope leaves
   it out and names it as the next question.
 - One seed of each model is timed; the cost is that of seed 0's checkpoints.
+- The campaign was run twice: the first run's records named no CPU (the containers report
+  "unknown") and counted differences in the search's output rather than in the reported lists.
 - No result on Electronics or any other category; images on Video_Games only.
 - The LLM arm of the original plan (checkpoint 5) is not part of this draft.
 
