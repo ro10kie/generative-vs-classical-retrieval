@@ -1,0 +1,275 @@
+{
+  "experiment": "m2_valid",
+  "rung": "genret",
+  "period": "valid",
+  "category": "Video_Games",
+  "config_hash": "70a98e207a",
+  "config": {
+    "data": {
+      "category": "Video_Games"
+    },
+    "split": {
+      "valid_start_ms": 1628643414042,
+      "test_start_ms": 1658002729837
+    },
+    "eval": {
+      "history_cap": 20,
+      "ks": [
+        10,
+        50
+      ],
+      "select": "ndcg@10"
+    },
+    "encoder": "sentence-t5-base",
+    "genret": {
+      "collision_codes": 144,
+      "levels": 3,
+      "codebook": 144,
+      "kmeans_iter": 100,
+      "width": 128,
+      "layers": 4,
+      "heads": 4,
+      "head_dim": 64,
+      "ff": 1024,
+      "dropout": 0.1,
+      "lr": 0.002,
+      "warmup": 2500,
+      "weight_decay": 0.05,
+      "batch_size": 1024,
+      "max_steps": 50000,
+      "eval_every": 2500,
+      "patience": 5,
+      "beams": 50,
+      "matmul_precision": "high",
+      "tokenizer": "rqvae",
+      "rqvae": {
+        "hidden": [
+          2048,
+          1024,
+          512,
+          256,
+          128
+        ],
+        "lr": 0.001,
+        "batch_size": 2048,
+        "epochs": 10000,
+        "beta": 0.25,
+        "decay": 0.99,
+        "restart_unused": true
+      }
+    }
+  },
+  "dataset": {
+    "repo": "McAuley-Lab/Amazon-Reviews-2023",
+    "revision": "2b6d039ed471f2ba5fd2acb718bf33b0a7e5598e"
+  },
+  "section": "genret",
+  "checkpoint": "genret-70a98e207a-seed1.pt",
+  "hardware": {
+    "device": "cuda",
+    "machine": "x86_64 Linux",
+    "torch": "2.15.0+cu132",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "cuda": "13.2"
+  },
+  "tokenizer": {
+    "items": 24070,
+    "levels": 3,
+    "codebook_size": 144,
+    "codes_used_per_level": [
+      144,
+      144,
+      144
+    ],
+    "distinct_prefixes": 21570,
+    "items_sharing_a_prefix": 4350,
+    "largest_group": 16,
+    "collision_code_max": 15,
+    "reconstruction_error": 9.375118039302917e-05
+  },
+  "best_step": 45000,
+  "steps": 50000,
+  "stopped": "max_steps",
+  "metrics": {
+    "all": {
+      "cases": 33094,
+      "recall@10": 0.039130960294917506,
+      "ndcg@10": 0.02045524047660557,
+      "recall@50": 0.10110594065389497,
+      "ndcg@50": 0.0338876178411653
+    },
+    "seen": {
+      "cases": 23871,
+      "recall@10": 0.054249926689288255,
+      "ndcg@10": 0.028358498945699164,
+      "recall@50": 0.1400444053453982,
+      "ndcg@50": 0.04695160401889285
+    },
+    "unseen": {
+      "cases": 9223,
+      "recall@10": 0.0,
+      "ndcg@10": 0.0,
+      "recall@50": 0.00032527377209151036,
+      "ndcg@50": 7.536433920993871e-05
+    },
+    "unseen_share": 0.27869100138998004,
+    "random_line": {
+      "unseen_items": 1094,
+      "all": {
+        "recall@10": 0.0025474497384824503,
+        "ndcg@10": 0.0011574489047592653,
+        "recall@50": 0.01273724869241225,
+        "ndcg@50": 0.0032856325798388784
+      },
+      "seen": {
+        "recall@10": 0.0,
+        "ndcg@10": 0.0,
+        "recall@50": 0.0,
+        "ndcg@50": 0.0
+      },
+      "unseen": {
+        "recall@10": 0.009140767824497258,
+        "ndcg@10": 0.004153162100629201,
+        "recall@50": 0.04570383912248629,
+        "ndcg@50": 0.011789518009019609
+      }
+    },
+    "catalogue_items": 24070
+  },
+  "curve": [
+    {
+      "step": 2500,
+      "loss": 2.8759173828125,
+      "ndcg@10": 0.010994638639035128
+    },
+    {
+      "step": 5000,
+      "loss": 2.1981603515625,
+      "ndcg@10": 0.013638196245605864
+    },
+    {
+      "step": 7500,
+      "loss": 2.1180505859375,
+      "ndcg@10": 0.014281937932895231
+    },
+    {
+      "step": 10000,
+      "loss": 2.078247265625,
+      "ndcg@10": 0.01397570229087381
+    },
+    {
+      "step": 12500,
+      "loss": 2.0503388671875,
+      "ndcg@10": 0.013970534946507854
+    },
+    {
+      "step": 15000,
+      "loss": 2.02975546875,
+      "ndcg@10": 0.015079577654189893
+    },
+    {
+      "step": 17500,
+      "loss": 2.01229140625,
+      "ndcg@10": 0.0169808301644969
+    },
+    {
+      "step": 20000,
+      "loss": 1.9936052734375,
+      "ndcg@10": 0.01680520066340538
+    },
+    {
+      "step": 22500,
+      "loss": 1.9764359375,
+      "ndcg@10": 0.01691201589621791
+    },
+    {
+      "step": 25000,
+      "loss": 1.959574609375,
+      "ndcg@10": 0.0182592991100595
+    },
+    {
+      "step": 27500,
+      "loss": 1.94145390625,
+      "ndcg@10": 0.018460956927894054
+    },
+    {
+      "step": 30000,
+      "loss": 1.922969140625,
+      "ndcg@10": 0.020212330292945585
+    },
+    {
+      "step": 32500,
+      "loss": 1.9040046875,
+      "ndcg@10": 0.018646906284377155
+    },
+    {
+      "step": 35000,
+      "loss": 1.8835353515625,
+      "ndcg@10": 0.020144162623524878
+    },
+    {
+      "step": 37500,
+      "loss": 1.8648765625,
+      "ndcg@10": 0.019906263745669367
+    },
+    {
+      "step": 40000,
+      "loss": 1.846548828125,
+      "ndcg@10": 0.020332023344410553
+    },
+    {
+      "step": 42500,
+      "loss": 1.8306087890625,
+      "ndcg@10": 0.02008170027651709
+    },
+    {
+      "step": 45000,
+      "loss": 1.818596875,
+      "ndcg@10": 0.02045524047660557
+    },
+    {
+      "step": 47500,
+      "loss": 1.8099923828125,
+      "ndcg@10": 0.020438234713128275
+    },
+    {
+      "step": 50000,
+      "loss": 1.805255078125,
+      "ndcg@10": 0.020399233149020476
+    }
+  ],
+  "seconds_this_run": 2098.3,
+  "resumed_after_step": 0,
+  "segments": [
+    {
+      "from_step": 1,
+      "to_step": 50000,
+      "code_digest": "ff8c73ad6fa0b70c"
+    }
+  ],
+  "parameters": 3856581,
+  "sizes": [
+    144,
+    144,
+    144,
+    145
+  ],
+  "checkpoint_sha256_16": "fbd3702d04baf0c9",
+  "code_digest": "3ac717d515a4a621",
+  "commit": "3f1e50e",
+  "dirty": false,
+  "written_at": "2026-12-09T19:14:28+00:00",
+  "seed": 1,
+  "config_source": [
+    "configs/m2.toml",
+    "overrides"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
