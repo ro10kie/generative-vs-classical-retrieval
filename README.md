@@ -572,7 +572,9 @@ On the test period the order of validation holds in NDCG@10: the generative retr
   .00023 from which a difference between two configurations counts (twice the largest
   spread over seeds on validation, fixed before the test period was read; 8.11-a), though each of
   its seeds is above each of the tower's. On targets seen in training the lead is .00040
-  (.00634 against .00593). On validation it was .00063 on all cases.
+  (.00634 against .00593). The two are one difference: neither list finds unseen targets, so the lead
+  on all cases is the lead on seen targets times their share of the cases (0.554). On
+  validation it was .00063 on all cases and .00074 on seen targets.
 - SASRec is level with co-visitation in NDCG@10 and ahead in Recall@50.
 - Unseen targets are 44.6% of the test cases, and no reported list finds them. Recall@50 on
   them is .00022 for the content two-tower and .00001 for the generative retriever;
@@ -582,8 +584,10 @@ On the test period the order of validation holds in NDCG@10: the generative retr
 - The window's term, whose weight was chosen on validation, adds less here: -.00004 in NDCG@10
   for SASRec and +.00004 for the generative retriever, in every seed. The content two-tower's
   prior adds +.00171 on all cases and takes .00441 of Recall@50 from unseen targets.
-- On seen targets every rung's list is at or above its validation level in Recall@50; the
-  numbers over all cases are lower because of the share of unseen targets (14.9% on validation).
+- On seen targets each rung's reported list is at or above its validation level in Recall@50,
+  while the content two-tower on content alone and the list with nothing fitted are below
+  theirs; the numbers over all cases are lower because of the share of unseen targets (14.9%
+  on validation).
 
 The error analysis of the final configurations is on validation (`docs/design.md`, 8.11-o); what
 the test period shows next to it is 8.11-p. Hardware: the final configurations trained on one NVIDIA H100 a run
