@@ -107,7 +107,9 @@ def _sync(device: str) -> None:
 class DecoderPath:
     """A rung of the beam search and the list it reports (8.12-c): `beams` beams; with `term`
     [n_items] (the window's term times its weight, 8.11-j) added to the listed items' scores;
-    then the first 50. `half`: the model's layers in bfloat16 (8.12-e)."""
+    then the first 50. `half`: the model's layers in bfloat16 (8.12-e). `graphed`: rung (2)
+    replayed from a CUDA graph (gvcr.m2.beam.GraphedSearch, change 3) on a GPU; the same kernels,
+    so the same lists as the search run directly."""
 
     def __init__(
         self,
@@ -120,6 +122,7 @@ class DecoderPath:
         device: str,
         half: bool = False,
         trie: Trie | None = None,
+        graphed: bool = False,
     ):
         self.model = copy.deepcopy(model).to(torch.bfloat16) if half else model
         self.model.eval()
@@ -129,10 +132,10 @@ class DecoderPath:
         self.trie = trie or Trie.build(codes, catalogue_items, model.s.sizes).to(device)
         self.term = None if term is None else torch.from_numpy(term.astype(np.float32)).to(device)
         self.width = min(beams, LIST_SIZE)  # a request's answer
-        # Rung (2) on a GPU runs from a CUDA graph (8.12-e, change 3); the same kernels, so the
-        # same lists as `beam_search` itself.
+        if graphed and rung != 2:
+            raise ValueError("only rung (2) is replayed from a CUDA graph")
         self.graphed = (
-            GraphedSearch(self.model, self.trie, beams) if rung == 2 and device == "cuda" else None
+            GraphedSearch(self.model, self.trie, beams) if graphed and device == "cuda" else None
         )
 
     @torch.no_grad()
@@ -446,13 +449,14 @@ def threads_available(fallback: int) -> tuple[int, str]:
 
 
 def grid(lat: dict, reported_beams: int, headline: bool, ann_ef: int | None = None) -> list[dict]:
-    """The rows of a campaign (8.12-b, 8.12-c, 8.12-d). A decoder row is a rung (0, 1, 2, or
-    "half": rung 2 in bfloat16) and a list: "reported" (`reported_beams` beams, as the validation
+    """The rows of a campaign (8.12-b, 8.12-c, 8.12-d). A decoder row is a rung (0, 1, 2 run
+    directly, "graph": rung 2 replayed from a CUDA graph, or "half": that graph in bfloat16) and a
+    list: "reported" (`reported_beams` beams, as the validation
     records chose them, with the window's term), "own" (`[latency] own_beams` beams, no term) or
     "published" (a published setting, no term).
     `headline`: the rows of the second GPU, at batches of 1 and 32 and at the largest size of
     the grid that fits ("largest"), and the ANN index at `ann_ef` only."""
-    rungs = [0, 1, 2, "half"]
+    rungs = [0, 1, 2, "graph", "half"]
     lists = {"own": int(lat["own_beams"]), "reported": int(reported_beams)}
     if headline:
         if ann_ef is None:
@@ -469,7 +473,7 @@ def grid(lat: dict, reported_beams: int, headline: bool, ann_ef: int | None = No
         extra = [(int(beams), int(b)) for beams, b in lat["published"]
                  if not (int(beams) == lists["own"] and int(b) in dec_batches)]  # fmt: skip
         rows += [{"path": "decoder", "rung": r, "list": "published", "beams": beams, "batch": b}
-                 for beams, b in extra for r in (0, 1, 2)]  # fmt: skip
+                 for beams, b in extra for r in (0, 1, 2, "graph")]  # fmt: skip
     rows += [{"path": "exact", "batch": b} for b in tower_batches]
     ann_batches = [int(b) for b in lat["tower_batches"]]  # the CPU has no memory limit to find
     rows += [{"path": "ann", "ef": ef, "threads": "all", "batch": b}
@@ -568,14 +572,15 @@ def _reported(path: DecoderPath, sample: Sample, n: int, chunk: int):
 
 
 def check_identity(paths: dict, sample: Sample, lat: dict) -> dict:
-    """On the first `check_cases` cases (8.12-e): rungs (0) and (2)'s search outputs against rung
-    (1)'s, at both beam widths. `paths[(rung, list)]` is a DecoderPath."""
+    """On the first `check_cases` cases (8.12-e): rungs (0) and (2)'s search outputs, rung (2)
+    run directly and from its CUDA graph, against rung (1)'s, at both beam widths.
+    `paths[(rung, list)]` is a DecoderPath."""
     n = min(int(lat["check_cases"]), len(sample))
     chunk = int(lat["check_chunk"])
     out = {}
     for name in ("own", "reported"):
         ref = _search_outputs(paths[(1, name)], sample, n, chunk)
-        for rung in (0, 2):
+        for rung in (0, 2, "graph"):
             got = _search_outputs(paths[(rung, name)], sample, n, chunk)
             out[f"rung{rung}_{name}"] = compare_searches(*got, *ref)
     return out
@@ -603,7 +608,7 @@ def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
     out: dict = {"cases": n, "identity": check_identity(paths, sample, lat), "metrics": {},
                  "half": {}}  # fmt: skip
     for name in ("own", "reported"):
-        for rung in (0, 1, 2, "half"):
+        for rung in (0, 1, 2, "graph", "half"):
             items, scores = _reported(paths[(rung, name)], sample, n, chunk)
             out["metrics"][f"rung{rung}_{name}"] = list_metrics(
                 list_ranks(items, scores, target), seen
@@ -732,8 +737,9 @@ def run_campaign(
     def decoder(rung, b: int, with_term: bool) -> DecoderPath:
         key = ("decoder", rung, b, with_term)
         if key not in cache:
-            cache[key] = DecoderPath(model, codes, in_cat, 2 if rung == "half" else rung, b,
+            cache[key] = DecoderPath(model, codes, in_cat, rung if isinstance(rung, int) else 2, b,
                                      term if with_term else None, device, half=rung == "half",
+                                     graphed=rung in ("graph", "half"),
                                      trie=trie)  # fmt: skip
         return cache[key]
 
@@ -747,7 +753,7 @@ def run_campaign(
         return cache.setdefault(key, AnnPath(tower_cpu, table, index, int(row["ef"]), n))
 
     decoders = {(r, name): decoder(r, beams[name], name == "reported")
-                for r in (0, 1, 2, "half") for name in beams}  # fmt: skip
+                for r in (0, 1, 2, "graph", "half") for name in beams}  # fmt: skip
     checks = {"decoder": check_decoder(decoders, sample, lat),
               "decoder_float32": check_identity_float32(decoders, sample, lat, precision)}  # fmt: skip
     efs = [int(ann_ef)] if headline else [int(e) for e in lat["efs"]]
@@ -979,7 +985,8 @@ def run_profile(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, r
             with_term = int(beams) == int(window["beams"])
             path = DecoderPath(model, codes, in_cat, 2 if rung == "half" else int(rung),
                                int(beams), term if with_term else None, device,
-                               half=rung == "half", trie=trie)  # fmt: skip
+                               half=rung == "half", trie=trie,
+                               graphed=rung in (2, "half"))  # fmt: skip
             try:
                 graphed = None
                 if path.graphed is not None:  # its time from the graph; its profile run directly
@@ -1036,7 +1043,8 @@ def run_compare(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, d
         key = (rung, beams)
         if key not in cache:
             cache[key] = DecoderPath(model, codes, in_cat, rung, beams,
-                                     term if beams == reported else None, device, trie=trie)  # fmt: skip
+                                     term if beams == reported else None, device, trie=trie,
+                                     graphed=rung == 2)  # fmt: skip
         return cache[key]
 
     checks: dict = {}

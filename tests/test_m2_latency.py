@@ -110,10 +110,11 @@ def test_a_row_is_the_median_of_its_repeats_with_their_range():
 def test_the_grid_holds_every_row_once():
     rows = grid(LAT, 200, headline=False)
     dec = [r for r in rows if r["path"] == "decoder"]
-    assert len([r for r in dec if r["list"] != "published"]) == 4 * 2 * 2  # rungs, lists, sizes
+    assert len([r for r in dec if r["list"] != "published"]) == 5 * 2 * 2  # rungs, lists, sizes
     # (50, 4) is the own list at batches of 4, already in the grid; (60, 2) is not.
-    assert sorted((r["rung"], r["beams"], r["batch"]) for r in dec if r["list"] == "published") == [
-        (0, 60, 2), (1, 60, 2), (2, 60, 2)]  # fmt: skip
+    assert sorted((str(r["rung"]), r["beams"], r["batch"]) for r in dec
+                  if r["list"] == "published") == [
+        ("0", 60, 2), ("1", 60, 2), ("2", 60, 2), ("graph", 60, 2)]  # fmt: skip
     assert {r["beams"] for r in dec if r["list"] == "reported"} == {200}
     assert len([r for r in rows if r["path"] == "exact"]) == 3
     ann = [r for r in rows if r["path"] == "ann"]
