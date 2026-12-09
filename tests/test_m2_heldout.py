@@ -149,6 +149,60 @@ def test_the_test_table_names_a_configuration_by_its_validation_hash(cfg):
     assert configs["sasrec"] == config_hash("sasrec", {"x": 1})
 
 
+def test_a_list_without_its_term_is_one_more_read_of_the_models_of_the_reported_list(
+    cfg, monkeypatch
+):
+    """8.3-i with 8.11-j: where the extra reads are allowed, a trained rung has one evaluation
+    of its list without the term, of the models of its reported list and of no others; and the
+    untrained list is read once as a reference line."""
+    from gvcr.m2 import heldout
+
+    monkeypatch.setattr(heldout, "EXTRA_READS", {"Video_Games"})
+    model = {"x": 1}
+
+    def adds(beta, days=365, of=model):
+        return {**of, "scoring": {"window": {"days": days, "beta": beta}}}
+
+    _run(cfg, config=adds(0.5))
+    with pytest.raises(HeldoutAccessError, match="was evaluated"):  # not under another role
+        _run(cfg, role="without_term", config=adds(0.5))
+    for unnamed in (model, adds(0.25), {**model, "scoring": {}}):  # logged as what it is
+        with pytest.raises(ValueError, match="at a weight of 0"):
+            _run(cfg, role="without_term", config=unnamed)
+    with pytest.raises(HeldoutAccessError, match="not of the models of its final evaluation"):
+        _run(cfg, role="without_term", config=adds(0.0, of={"x": 2}))
+    assert len(read_log(cfg)) == 1
+    _run(cfg, role="without_term", config=adds(0.0))
+    with pytest.raises(HeldoutAccessError, match="has its without_term test evaluation"):
+        _run(cfg, role="without_term", config=adds(0.0, days=30))  # once
+    with pytest.raises(HeldoutAccessError, match="was evaluated"):
+        _run(cfg, role="without_term", config=adds(0.0))
+    # Whichever of the two is logged first, the other is of its models.
+    _run(cfg, rung="two_tower", role="without_term", config=adds(0.0))
+    with pytest.raises(HeldoutAccessError, match="not of the models of its without_term"):
+        _run(cfg, rung="two_tower", config=adds(0.5, of={"x": 2}))
+    _run(cfg, rung="two_tower", config=adds(0.5))
+    # The reference line: the untrained list, once.
+    line = {"-": _flat_fns(cfg)["0"]}
+    evaluate_test(cfg, "text_neighbours", "reference_line", {"e": 1}, line, True)
+    with pytest.raises(HeldoutAccessError, match="has its reference_line test evaluation"):
+        evaluate_test(cfg, "text_neighbours", "reference_line", {"e": 2}, line, True)
+    with pytest.raises(HeldoutAccessError, match="was evaluated"):
+        evaluate_test(cfg, "text_neighbours", "reference_line", {"e": 1}, line, True)
+    roles = [(e["rung"], e["role"]) for e in read_log(cfg)]
+    assert roles == [
+        ("sasrec", "final"), ("sasrec", "without_term"),
+        ("two_tower", "without_term"), ("two_tower", "final"),
+        ("text_neighbours", "reference_line"),
+    ]  # fmt: skip
+    # A smoke run makes these reads on any category; a real run only where 8.3-i names it.
+    monkeypatch.setattr(heldout, "EXTRA_READS", set())
+    assert heldout.extra_reads_allowed({**cfg, "smoke": True})
+    assert not heldout.extra_reads_allowed(cfg)
+    with pytest.raises(HeldoutAccessError, match="no without_term evaluation on Video_Games"):
+        _run(cfg, rung="generative", role="without_term", config=adds(0.0))
+
+
 def test_the_test_table_puts_a_rungs_reference_size_before_its_final_configuration(cfg):
     from gvcr.m2.report import test_ladder
 

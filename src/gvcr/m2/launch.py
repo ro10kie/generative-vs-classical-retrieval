@@ -48,6 +48,20 @@ def clean_state() -> dict:
     return state
 
 
+def _with_seed0_prior(cfg: dict, section: str, seed: int, variant: dict) -> dict:
+    """The overrides a seed runs with. A content tower's seed other than 0 is reported at the β
+    its seed 0 kept (8.11-e): unless the section fixes it (`prior_beta`), it is read here from
+    seed 0's validation record, which the container does not have, and sent with the seed's
+    overrides. It is no part of the model's hash. Refused while seed 0 has no record."""
+    from gvcr.m2.runs import seed0_prior_beta
+
+    c = cfg[section]
+    follows = family(section) == "content" and seed != 0 and c.get("prior_betas") is not None
+    if not follows or c.get("prior_beta") is not None:
+        return variant
+    return {**variant, "prior_beta": seed0_prior_beta(cfg, section)}
+
+
 def run_valid(
     config: str,
     section: str,
@@ -61,12 +75,21 @@ def run_valid(
     process ends they finish on Modal, and launching them again, once `uv run modal app list`
     shows the app stopped, writes their records from the finished checkpoints (scoring all
     validation cases again; such a record's seconds_this_run is about 0). Launching again while
-    they still run would train the same checkpoints twice at once."""
+    they still run would train the same checkpoints twice at once.
+
+    A content tower trained with a prior reports every seed at the β its seed 0 kept (8.11-e):
+    a seed other than 0 is sent that β, read here from seed 0's record, so seed 0 runs first."""
     jobs = []
     for variant in variants:
         cfg = load_config(config, smoke=smoke, overrides={section: variant} if variant else None)
         for seed in seeds if seeds is not None else [int(s) for s in cfg[section]["seeds"]]:
-            jobs.append((variant, seed, cfg))
+            sent = _with_seed0_prior(cfg, section, seed, variant)  # before anything is launched
+            if sent is variant:
+                jobs.append((variant, seed, cfg))
+            else:
+                jobs.append(
+                    (sent, seed, load_config(config, smoke=smoke, overrides={section: sent}))
+                )
     paths = []
     if smoke:
         local = {"genret": train_genret_valid, "content": train_content_valid,
@@ -302,12 +325,16 @@ def slices_remote(
     )
     from gvcr.provenance import write_result
 
+    if window and family(section) == "content":
+        raise ValueError("the content two-tower's analysis reads its prior without --window")
     changed = {section: variant} if variant else {}
     cfg = load_config(config, smoke=smoke, overrides=changed or None)
+    sent = _with_seed0_prior(cfg, section, seed, variant or {})
+    if sent != (variant or {}):  # a content tower's later seed: the β its seed 0 kept
+        changed = {section: sent}
+        cfg = load_config(config, smoke=smoke, overrides=changed)
     term: dict = {}
     if window:
-        if family(section) == "content":
-            raise ValueError("the content two-tower's analysis reads its prior without --window")
         term = {"beta": seed0_beta(cfg, section)}
         if family(section) == "genret":
             term["beams"] = seed0_beams(cfg, section)
@@ -455,24 +482,18 @@ def window_remote(
     return paths
 
 
-def _planned_scoring(cfg: dict, plan: dict, check: bool = False) -> dict:
-    """What each section of a plan adds to its model's scores, for the sections that add
-    something (gvcr.m2.runs.frozen_scoring); with `check`, held to the validation records first
-    (check_frozen_scoring)."""
-    from gvcr.m2.runs import check_frozen_scoring, frozen_scoring
-
-    read = check_frozen_scoring if check else frozen_scoring
-    return {s: added for s in plan if (added := read(cfg, s))}
-
-
-def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[dict]:
+def _record_launch(
+    cfg: dict, plan: dict, keep: dict, launch_id: str, scoring: dict | None
+) -> list[dict]:
     """Write and log each evaluation of a launch's plan from its kept scores
     (gvcr.m2.runs.final_evaluations: a section's reported list, and for a section whose list
     adds something to its scores the list without it), skipping one this launch already
-    recorded (a recording stopped part way); then log the launch done."""
-    from gvcr.m2.heldout import begin_test, log_test_outcome, read_log, record_test
+    recorded (a recording stopped part way); then log the launch done. `scoring`: what the
+    launch logged that each section's list adds; the kept scores must be of it."""
+    from gvcr.m2.heldout import _plain, begin_test, log_test_outcome, read_log, record_test
     from gvcr.m2.runs import UNTRAINED, final_evaluations, rung_config
 
+    scoring = _plain(scoring or {})
     if keep.get("launch_id") != launch_id or keep.get("plan") != plan:
         raise RuntimeError(f"the kept scores are not those of launch {launch_id} and its plan")
     on_disk = {s: rung_config(cfg, s)[0] for s in plan}
@@ -481,12 +502,12 @@ def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[di
             f"the configuration here ({on_disk}) is not the one launch {launch_id} scored "
             f"({plan}): record it from the launch's commit"
         )
-    if keep.get("scoring", {}) != _planned_scoring(cfg, plan):
+    if _plain(keep.get("scoring") or {}) != scoring:
         raise RuntimeError(
-            f"the configuration here does not score as launch {launch_id} did "
-            f"({keep.get('scoring')}): record it from the launch's commit"
+            f"the kept scores add {keep.get('scoring')} to their lists, where launch "
+            f"{launch_id} logged {scoring}"
         )
-    evaluations = final_evaluations(cfg, plan)
+    evaluations = final_evaluations(cfg, plan, scoring)
     for section, _, role, _ in evaluations:
         seeds = {"-"} if section in UNTRAINED else {str(s) for s in cfg[section]["seeds"]}
         scored = keep["sections"][section]
@@ -509,7 +530,11 @@ def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[di
 
 
 def test_remote(
-    config: str, expect: dict | None, allow_heldout: bool = False, smoke: bool = False
+    config: str,
+    expect: dict | None,
+    allow_heldout: bool = False,
+    smoke: bool = False,
+    expect_scoring: dict | None = None,
 ) -> list[dict]:
     """The final test step of a category whose data and checkpoints are on the volume
     (Home_and_Kitchen, docs/design.md 8.3-i and 8.9-a): every rung's frozen configuration, all
@@ -521,9 +546,12 @@ def test_remote(
 
     Every guard runs here first, before the test period is read: the flag; a clean commit; no
     earlier launch of the category without an outcome; `expect`, each section's validation hash
-    (gvcr.m2.runs.final_test_plan); what each section adds at scoring, held to what its seed 0
-    chose and to every seed's validation records (check_frozen_scoring); the protocol and the
-    log for each evaluation; each listed seed's validation record. The launch is logged, then the call
+    (gvcr.m2.runs.final_test_plan); what each section's list adds, read from what its seed 0
+    chose on validation and held to every seed's records (planned_scoring), and
+    `expect_scoring`, the same named by the caller, which anything else is refused against (a
+    smoke run may leave it out: its stand-in's seed 0 chooses during the run); the protocol and
+    the log for each evaluation; each listed seed's validation record. The launch is logged
+    with what its lists add, then the call
     that scores it on a Modal GPU (gvcr.m2.modal_app.test_scores, which first checks the plan and
     each checkpoint against its record); the scores come back and each rung's result is written
     and logged here, then the outcome "done". If anything stops this before the outcome, whether
@@ -547,6 +575,7 @@ def test_remote(
         _require_expected,
         final_evaluations,
         final_test_plan,
+        planned_scoring,
         score_final_tests,
         validated_digests,
     )
@@ -564,9 +593,14 @@ def test_remote(
         )
     plan = final_test_plan(cfg)
     _require_expected(plan, expect)
-    scoring = _planned_scoring(cfg, plan, check=True)  # before a launch is logged
+    scoring = planned_scoring(cfg, plan)  # from the validation records, before any log
+    if scoring != (expect_scoring or {}) and not (smoke and expect_scoring is None):
+        raise ValueError(
+            f"about to evaluate lists that add {scoring} to their scores, expected "
+            f"{expect_scoring}: name what each list adds (expect_scoring)"
+        )
     extra = {"valid_config_hash": "", "checkpoints": {}, "launch_id": ""}  # each record's keys
-    for _, rung, role, evaluated in final_evaluations(cfg, plan):
+    for _, rung, role, evaluated in final_evaluations(cfg, plan, scoring):
         begin_test(cfg, rung, role, evaluated, True, extra)
     digests: dict[str, str] = {}
     for section in plan:
@@ -579,7 +613,9 @@ def test_remote(
     if smoke:
         ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
         try:
-            out = score_final_tests(cfg, list(plan), digests, ck, "cpu", allow_heldout=True)
+            out = score_final_tests(
+                cfg, list(plan), digests, ck, "cpu", allow_heldout=True, scoring=scoring
+            )
         except Exception as e:  # scored here: the failure is known at once
             log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
             raise
@@ -594,7 +630,7 @@ def test_remote(
             keep = wait_for(call)
         if keep is None:  # Modal ends the block quietly on an interruption
             raise RuntimeError(f"launch {launch_id} was interrupted: --resume {launch_id}")
-    return _record_launch(cfg, plan, keep, launch_id)
+    return _record_launch(cfg, plan, keep, launch_id, scoring)
 
 
 def test_remote_resume(config: str, launch_id: str) -> list[dict]:
@@ -648,7 +684,7 @@ def test_remote_resume(config: str, launch_id: str) -> list[dict]:
             raise
     if keep.get("git") != cfg["_git"]:
         raise RuntimeError(f"the kept scores of {launch_id} were made at another commit")
-    return _record_launch(cfg, plan, keep, launch_id)
+    return _record_launch(cfg, plan, keep, launch_id, launch.get("scoring"))
 
 
 def test_remote_close(config: str, launch_id: str, reason: str) -> None:

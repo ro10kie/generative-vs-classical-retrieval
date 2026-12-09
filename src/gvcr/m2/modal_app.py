@@ -242,10 +242,10 @@ def test_scores(
     """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a
     caller that has run every guard, logged the launch, and records and logs the results
     (gvcr.m2.launch.test_remote). `scoring`: what each section's reported list adds to its
-    model's scores, as the caller checked it against the validation records
-    (gvcr.m2.runs.check_frozen_scoring); the configuration here must say the same. The scores
-    are also kept on the volume with the launch, its plan, its scoring and its commit
-    (`kept_scores`), so that a caller that stopped can record them."""
+    model's scores, as the caller read it from the validation records
+    (gvcr.m2.runs.planned_scoring), which are not on the volume. The scores are also kept on
+    the volume with the launch, its plan, its scoring and its commit (`kept_scores`), so that a
+    caller that stopped can record them."""
     import json
     import os
 
@@ -255,7 +255,7 @@ def test_scores(
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    # Before any read: the image holds the configuration planned, and it scores as planned.
+    # Before any read: the image holds the configuration planned.
     out = score_launched_tests(cfg, plan, digests, scoring, Path(REMOTE_M2) / "checkpoints", "cuda")
     keep = {"launch_id": launch_id, "plan": plan, "scoring": scoring or {},
             "git": overrides["_git"], **out}  # fmt: skip

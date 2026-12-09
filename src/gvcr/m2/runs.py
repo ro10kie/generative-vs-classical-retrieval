@@ -60,10 +60,8 @@ TEXT_NEIGHBOURS = "text_neighbours"  # the untrained reference of 8.10: validati
 RECORD_CODE = ("m2/harness", "m2/baselines", "m2/sasrec", "m2/runs", "m2/tokenizer", "m2/genret",
                "m2/beam", "m2/genret_train", "m2/text", "m2/content")  # fmt: skip
 # Which seeds run, where, and how many cases are decoded at once are not the configuration; nor
-# is the β at which a content tower's later seeds are reported, which its seed 0 fixes (8.11-e),
-# nor what a frozen SASRec or decoder configuration's reported list adds at scoring: the weight
-# of the window's term and the decoder's beam width, both chosen by its seed 0 (8.11-j, 8.11-d).
-NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk", "prior_beta", "window_beta", "window_beams"}
+# is the β at which a content tower's later seeds are reported, which its seed 0 fixes (8.11-e).
+NOT_PART_OF_A_MODEL = {"seeds", "gpu", "eval_chunk", "prior_beta"}
 
 
 def _eval_key(cfg: dict) -> dict:
@@ -1564,89 +1562,74 @@ UNTRAINED = ("popularity", "covisit", TEXT_NEIGHBOURS)  # nothing fitted: no see
 
 def final_test_plan(cfg: dict) -> dict[str, str]:
     """What the final test step evaluates: each rung's frozen configuration, by section, with
-    its validation hash, and on a category of gvcr.m2.heldout.EXTRA_READS the untrained
-    text-neighbour list as a reference line (8.11-f). There is no reference-size evaluation on
-    a category without a published number (8.3-i)."""
-    line = (TEXT_NEIGHBOURS,) if cfg["data"]["category"] in heldout.EXTRA_READS else ()
+    its validation hash, and where the final step makes the reads of 8.11-f
+    (gvcr.m2.heldout.extra_reads_allowed) the untrained text-neighbour list as a reference
+    line. There is no reference-size evaluation on a category without a published number
+    (8.3-i)."""
+    line = (TEXT_NEIGHBOURS,) if heldout.extra_reads_allowed(cfg) else ()
     return {s: rung_config(cfg, s)[0] for s in (*FINAL_SECTIONS, *line)}
 
 
-def frozen_scoring(cfg: dict, section: str) -> dict:
-    """What a frozen configuration's reported list adds to its model's scores, as its section
-    names it: for the content two-tower the weight of its prior (`prior_beta`, 8.11-e); for
-    SASRec and the decoder the weight of the window's term (`window_beta`, 8.11-j), and for the
-    decoder the beam width its lists are decoded with (`window_beams`, 8.11-d). Empty for a
-    section that names none, whose reported list is the model's own, and for a rung with
-    nothing trained. These keys are no part of a model's hash; `check_frozen_scoring` holds
-    them to what the configuration's seed 0 chose."""
+def seed0_prior_beta(cfg: dict, section: str) -> float:
+    """The β a content configuration's seed 0 kept, from its validation record: what its other
+    seeds are reported at and what its reported list adds (8.11-e). Refused when that record is
+    not here, holds no prior, or reports seed 0 at another β than the one it kept."""
+    key = rung_config(cfg, section)[0]
+    path = Path(cfg["paths"]["results_dir"]) / "valid" / f"content-{key}-seed0.json"
+    if not path.exists():
+        raise FileNotFoundError(f"no validation record of seed 0 at {path}: its run comes first")
+    prior = json.loads(path.read_text()).get("prior") or {}
+    if "beta" not in prior or "best_beta" not in prior:
+        raise ValueError(f"{path.name} holds no prior that its run kept")
+    if float(prior["beta"]) != float(prior["best_beta"]):
+        raise ValueError(f"{path.name} reports seed 0 at another beta than the one it kept")
+    return float(prior["best_beta"])
+
+
+def reported_scoring(cfg: dict, section: str) -> dict:
+    """What a configuration's reported list adds to its model's scores, as its seed 0 chose it
+    on validation: read from the validation records, where they are kept, and never typed
+    (8.11-e, 8.11-j, 8.11-d). Every listed seed must have been validated with it. Refused
+    otherwise, with the reason. Empty for a rung with nothing trained and for a model whose
+    reported list is its own.
+
+    - The content two-tower with a prior: {"prior": {"days", "beta"}}, the β its seed 0 kept
+      (`seed0_prior_beta`); every listed seed's record reports at it.
+    - SASRec and the decoder: {"window": {"days", "beta"}}, for a decoder with "beams": the
+      weight of the window's term, and the beam width, of seed 0's record with the term; every
+      listed seed has such a record at them, of the checkpoint its validation record describes.
+      Without a record of seed 0 the list is the model's own, except where the final step makes
+      the reads of 8.11-j (`gvcr.m2.heldout.extra_reads_allowed`): there every trained rung's
+      seed 0 has chosen, and a missing record is refused instead of read as "no term"."""
     if section in UNTRAINED:
         return {}
-    c, days, kind = cfg[section], int(cfg["popularity"]["days"]), family(section)
-    if kind == "content":
-        if c.get("prior_betas") is None:
-            return {}
-        if c.get("prior_beta") is None:
-            raise ValueError(f"[{section}] is frozen with the beta its seed 0 kept: set prior_beta")
-        return {"prior": {"days": days, "beta": float(c["prior_beta"])}}
-    beta, beams = c.get("window_beta"), c.get("window_beams")
-    if kind == "sasrec":
-        if beams is not None:
-            raise ValueError("a beam width is the decoder's: SASRec has none")
-        return {} if beta is None else {"window": {"days": days, "beta": float(beta)}}
-    if (beta is None) != (beams is None):
-        raise ValueError(f"[{section}] names window_beta and window_beams together, or neither")
-    if beta is None:
-        return {}
-    return {"window": {"days": days, "beta": float(beta), "beams": int(beams)}}
-
-
-def check_frozen_scoring(cfg: dict, section: str) -> dict:
-    """`frozen_scoring`, held to the validation records, where they are kept: what a section's
-    reported list adds is what its seed 0 chose, and every listed seed was validated with it.
-    Refused otherwise, with the reason; returns the section's scoring.
-
-    - The content two-tower: `prior_beta` is the β its seed 0 kept, and every seed's record
-      reports at it.
-    - SASRec and the decoder, with `window_beta`: it is the weight seed 0's record with the
-      window's term chose (and `window_beams` the beam width); every listed seed has such a
-      record at them, of the checkpoint its validation record describes.
-    - SASRec and the decoder without it: seed 0 has no record with the term. A weight that was
-      chosen and is not frozen is not left out of the final step by an oversight."""
-    scoring = frozen_scoring(cfg, section)
-    if section in UNTRAINED:
-        return scoring
     seeds, kind = [int(s) for s in cfg[section]["seeds"]], family(section)
     key, folder = rung_config(cfg, section)[0], Path(cfg["paths"]["results_dir"])
+    days = int(cfg["popularity"]["days"])
     if kind == "content":
-        if not scoring:
-            return scoring
-        beta = scoring["prior"]["beta"]
+        if cfg[section].get("prior_betas") is None:
+            return {}
+        beta = seed0_prior_beta(cfg, section)
         for seed in seeds:
             path = folder / "valid" / f"content-{key}-seed{seed}.json"
             if not path.exists():
                 raise FileNotFoundError(f"no validation record {path}")
-            prior = json.loads(path.read_text())["prior"]
-            if seed == 0 and float(prior["best_beta"]) != beta:
-                raise ValueError(
-                    f"[{section}] prior_beta {beta:g} is not the {float(prior['best_beta']):g} "
-                    "its seed 0 kept"
-                )
-            if float(prior["beta"]) != beta or int(prior["days"]) != scoring["prior"]["days"]:
-                raise ValueError(f"{path.name} reports at another beta or window than {beta:g}")
-        return scoring
+            prior = json.loads(path.read_text()).get("prior") or {}
+            if prior.get("beta") is None or prior.get("days") is None:
+                raise ValueError(f"{path.name} holds no prior")
+            if float(prior["beta"]) != beta or int(prior["days"]) != days:
+                raise ValueError(f"{path.name} reports at another beta or window than seed 0's")
+        return {"prior": {"days": days, "beta": beta}}
     zero = _window_record_path(cfg, section, 0)
-    if not scoring:
-        if zero.exists():
-            raise ValueError(
-                f"seed 0 of [{section}] chose a weight of the window's term ({zero.name}): "
-                "freeze it as window_beta, with window_beams for a decoder"
+    if not zero.exists():
+        if heldout.extra_reads_allowed(cfg):
+            raise FileNotFoundError(
+                f"no record of the weight of the window's term that seed 0 of [{section}] chose "
+                f"at {zero}: score seed 0 with the term first (8.11-j)"
             )
-        return scoring
-    window = scoring["window"]
-    if seed0_beta(cfg, section) != window["beta"]:
-        raise ValueError(f"[{section}] window_beta is not the weight its seed 0 chose")
-    if seed0_beams(cfg, section) != window.get("beams"):
-        raise ValueError(f"[{section}] window_beams is not the beam width its seed 0 chose")
+        return {}
+    beta, beams = seed0_beta(cfg, section), seed0_beams(cfg, section)
+    window = {"days": days, "beta": beta, **({} if beams is None else {"beams": beams})}
     digests = validated_digests(cfg, section)
     for seed in seeds:
         path = _window_record_path(cfg, section, seed)
@@ -1658,32 +1641,73 @@ def check_frozen_scoring(cfg: dict, section: str) -> dict:
             raise ValueError(f"{path.name} was scored at another window, weight or beam width")
         if record["checkpoint_sha256_16"] != digests[checkpoint_name(cfg, section, seed)]:
             raise RuntimeError(f"{path.name} is not of the checkpoint its run recorded")
+    return {"window": window}
+
+
+def planned_scoring(cfg: dict, plan: dict) -> dict:
+    """`reported_scoring` of every section of a final step's plan that adds something."""
+    return {s: added for s in plan if (added := reported_scoring(cfg, s))}
+
+
+def well_formed_scoring(cfg: dict, sections: list[str], scoring: dict | None) -> dict:
+    """What each scored section's reported list adds, as a scoring is told it (`scoring`, by
+    section; a section it does not name adds nothing). The scoring cannot read the validation
+    records, which are not where it runs: it refuses only what cannot be meant. A prior is the
+    content two-tower's, at a β its run kept a pass for, and a tower trained with one is not
+    scored without; the window's term is SASRec's and the decoder's; a beam width is the
+    decoder's, and a decoder's term names one; the window is the popularity rung's."""
+    scoring = dict(scoring or {})
+    unknown = sorted(set(scoring) - {s for s in sections if s not in UNTRAINED})
+    if unknown:
+        raise ValueError(f"nothing is added to the scores of {unknown}: not trained, or not scored")
+    days = int(cfg["popularity"]["days"])
+    for section in sections:
+        if section in UNTRAINED:
+            continue
+        added, kind = scoring.get(section) or {}, family(section)
+        with_prior = kind == "content" and cfg[section].get("prior_betas") is not None
+        if not added:
+            if with_prior:
+                raise ValueError(f"[{section}] trained with a prior: name the beta it is scored at")
+            scoring.pop(section, None)
+            continue
+        wanted = "prior" if kind == "content" else "window"
+        if list(added) != [wanted] or not with_prior and kind == "content":
+            raise ValueError(f"[{section}] takes a {wanted} and nothing else: {added}")
+        term = added[wanted]
+        keys = {"days", "beta", "beams"} if kind == "genret" else {"days", "beta"}
+        if set(term) != keys or int(term["days"]) != days or not float(term["beta"]) >= 0:
+            raise ValueError(f"[{section}]: {term} is not a {wanted} of {days} days with {keys}")
+        if kind == "content" and float(term["beta"]) not in map(float, cfg[section]["prior_betas"]):
+            raise ValueError(f"[{section}] kept no pass at beta {term['beta']}")
+        if kind == "genret" and int(term["beams"]) < 1:
+            raise ValueError(f"[{section}]: a beam holds at least one item")
     return scoring
 
 
-def final_evaluations(cfg: dict, plan: dict) -> list[tuple[str, str, str, dict]]:
+def final_evaluations(cfg: dict, plan: dict, scoring: dict) -> list[tuple[str, str, str, dict]]:
     """Every evaluation the final step makes, in the plan's order: the section, its rung and
-    role in the held-out log, and the configuration that log entry holds (8.3-i). A section
-    whose reported list adds something (`frozen_scoring`) is evaluated twice: its list as
-    reported, whose configuration names what is added ("final"), and the same models' list with
-    a weight of 0 ("without_term": SASRec's and the decoder's lists without the window's term,
-    the decoder's at the same beam width; the content two-tower's pass kept on content alone).
-    At a frozen weight of 0 the two are one list, evaluated once. The untrained list is a
-    reference line."""
+    role in the held-out log, and the configuration that log entry holds (8.3-i). `scoring`:
+    what each section's reported list adds to its model's scores (`planned_scoring`). A section
+    that adds something is evaluated twice: its list as reported, whose configuration names
+    what is added ("final"), and the same models' list with a weight of 0 ("without_term":
+    SASRec's and the decoder's lists without the window's term, the decoder's at the same beam
+    width; the content two-tower's pass kept on content alone). At a weight of 0 the two are one
+    list, evaluated once. The untrained list is a reference line."""
     out = []
     for section in plan:
         rung, config = TEST_RUNG[section], rung_config(cfg, section)[1]
         if section == TEXT_NEIGHBOURS:
             out.append((section, rung, "reference_line", config))
             continue
-        scoring = frozen_scoring(cfg, section)
-        if not scoring:
+        added = scoring.get(section)
+        if not added:
             out.append((section, rung, "final", config))
             continue
-        ((kind, added),) = scoring.items()
-        out.append((section, rung, "final", {**config, "scoring": scoring}))
-        if added["beta"] != 0.0:
-            plain = {kind: {**added, "beta": 0.0}}
+        ((kind, term),) = added.items()
+        out.append((section, rung, "final", {**config, "scoring": added}))
+        if term["beta"] != 0.0:
+            plain = {kind: {**term, "beta": 0.0}}
             out.append((section, rung, "without_term", {**config, "scoring": plain}))
     return out
 
@@ -1717,6 +1741,7 @@ def score_final_tests(
     checkpoint_dir: Path,
     device: str,
     allow_heldout: bool = False,
+    scoring: dict | None = None,
 ) -> dict:
     """The scoring part of the final test step, with no log: the caller
     (gvcr.m2.launch.test_remote) checks before and records after, and logs the launch first.
@@ -1725,9 +1750,10 @@ def score_final_tests(
     built; then each section is scored on every test case, every seed, with the matrix-product
     precision it trained with.
 
-    A section whose reported list adds something to its model's scores (`frozen_scoring`) is
-    scored as that list ("per_seed") and with a weight of 0 ("without_term"), as
-    `final_evaluations` names the two:
+    `scoring`: what each section's reported list adds to its model's scores, as the caller read
+    it from the validation records (`planned_scoring`; here only `well_formed_scoring` is asked
+    of it). Such a section is scored as that list ("per_seed") and with a weight of 0
+    ("without_term"), as `final_evaluations` names the two:
 
     - SASRec: its scores with the window's term at the frozen weight, and its own. Two scorings:
       a case with nothing to read is ranked by popularity and takes no term.
@@ -1737,7 +1763,7 @@ def score_final_tests(
       pass kept on content alone without a prior."""
     if not allow_heldout:
         raise HeldoutAccessError("the test period is evaluated only with allow_heldout=True")
-    added = {s: frozen_scoring(cfg, s) for s in sections}  # refused first, if not well named
+    added = well_formed_scoring(cfg, sections, scoring)  # refused first, if not well formed
     for section in sections:
         if section in UNTRAINED:
             continue
@@ -1780,13 +1806,13 @@ def score_final_tests(
     built = {}
     for section in sections:  # every scoring function, before the test period is read
         runs, used, chunk = {}, {}, int(ev["case_chunk"])
-        scoring = added[section]
+        named = added.get(section, {})
         if section in UNTRAINED:
             runs["-"] = two_scorings(_scorer(cfg, section, tr, device), None, chunk)
             built[section] = runs, used
             continue
         c, kind = cfg[section], family(section)
-        window = scoring.get("window")
+        window = named.get("window")
         if window is not None:
             term = window_term(tr, int(window["days"]), start)
         if kind == "content":
@@ -1809,11 +1835,11 @@ def score_final_tests(
                 final = _sasrec_term_scorer(model, vocab, fallback, device, shifted)
                 runs[str(seed)] = two_scorings(final, plain if window["beta"] else None, chunk)
             elif kind == "content":
-                if not scoring:
+                if not named:
                     fn = content.scorer(content.load_best(c, path, device, vectors), text, device)
                     runs[str(seed)] = two_scorings(fn, None, chunk)
                     continue
-                beta = float(scoring["prior"]["beta"])
+                beta = float(named["prior"]["beta"])
                 tower = (c, path, vectors, text, prior_t, device)
                 final = _content_prior_scorer(*tower, beta)
                 alone = _content_prior_scorer(*tower, 0.0) if beta else None
@@ -1855,13 +1881,12 @@ def score_launched_tests(
     device: str,
 ) -> dict:
     """The final test step as its container runs it (gvcr.m2.modal_app.test_scores). Before any
-    read, the configuration there must be the one the caller planned: each section's validation
-    hash (`plan`), and what each section's reported list adds to its scores (`scoring`, as the
-    caller held it to the validation records, which the container does not have). Then
+    read, the configuration there must be the one the caller planned, each section's validation
+    hash (`plan`). `scoring` is what each section's reported list adds to its scores, as the
+    caller read it from the validation records, which the container does not have. Then
     `score_final_tests`."""
     if final_test_plan(cfg) != plan:
         raise RuntimeError(f"the configuration here is not the plan {plan}")
-    here = {s: added for s in plan if (added := frozen_scoring(cfg, s))}
-    if here != (scoring or {}):
-        raise RuntimeError(f"the configuration here scores {here}, not as planned: {scoring}")
-    return score_final_tests(cfg, list(plan), digests, checkpoint_dir, device, allow_heldout=True)
+    return score_final_tests(
+        cfg, list(plan), digests, checkpoint_dir, device, allow_heldout=True, scoring=scoring
+    )

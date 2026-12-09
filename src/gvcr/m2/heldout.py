@@ -15,7 +15,9 @@ through `begin_test` and `record_test` around a logged launch (gvcr.m2.launch.te
 - on the categories of EXTRA_READS, the final step makes two more kinds of reads, each once and
   logged like the others (8.3-i as added on 2026-12-07; 8.11-e, 8.11-f, 8.11-j): "without_term",
   a trained rung's frozen models without the term their reported list adds to its scores, and
-  "reference_line", the untrained text-neighbour list, which is no rung;
+  "reference_line", the untrained text-neighbour list, which is no rung. A rung's list without
+  its term is of the models of its reported list: the two logged configurations differ in
+  nothing but what is added;
 - an evaluation stops counting only when `void_result` appends a record that names it and the
   fault that was fixed (8.3-i); the same configuration is then evaluated again only at a
   different commit, since a fix changes the code;
@@ -52,6 +54,15 @@ REFERENCE_ALLOWED = {("Video_Games", "sasrec"), ("Video_Games", "generative")}
 # 8.3-i as added on 2026-12-07: where the final step also reads the lists without their term and
 # the untrained reference line. Video_Games' test period stays closed to both (8.10, 8.11-f).
 EXTRA_READS = {"Home_and_Kitchen"}
+
+
+def extra_reads_allowed(cfg: dict) -> bool:
+    """Whether the configured category's final step makes the reads beyond a rung's reported
+    list (8.3-i): on the categories of EXTRA_READS, and in a smoke run, whose stand-in has no
+    test period of its own (its "test period" lies inside the real training period,
+    gvcr.m2.smoke) and whose numbers are never reported, so that the whole step can be run end
+    to end before the one real launch."""
+    return cfg["data"]["category"] in EXTRA_READS or bool(cfg.get("smoke"))
 
 
 def log_path(cfg: dict) -> Path:
@@ -97,7 +108,7 @@ def check_allowed(cfg: dict, rung: str, role: str, key: str) -> None:
         )
     if role == "without_term" and rung not in WITH_A_TERM:
         raise ValueError(f"only a trained rung has a list without its term: one of {WITH_A_TERM}")
-    if role in ("without_term", "reference_line") and category not in EXTRA_READS:
+    if role in ("without_term", "reference_line") and not extra_reads_allowed(cfg):
         raise HeldoutAccessError(
             f"no {role} evaluation on {category}: 8.3-i allows these reads of the test period "
             f"only on {sorted(EXTRA_READS)}"
@@ -129,6 +140,36 @@ def check_allowed(cfg: dict, rung: str, role: str, key: str) -> None:
             raise HeldoutAccessError(
                 f"{e['id']} was voided for a fault, but the code is still at its commit "
                 f"{commit}: evaluate again once the fix is committed (8.3-i)"
+            )
+
+
+def _plain(value):
+    """A configuration as the log holds it: through JSON, so that one read back compares."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def check_same_models(cfg: dict, rung: str, role: str, config: dict) -> None:
+    """A rung's reported list ("final") and its list without the term ("without_term") are of
+    the same models: against the other's standing evaluation, the configuration differs in
+    nothing but what is added to the scores ("scoring"). And a list without its term is logged
+    as one: with a single thing added, at a weight of 0."""
+    if role not in ("final", "without_term"):
+        return
+    added = config.get("scoring") or {}
+    if role == "without_term" and (
+        len(added) != 1 or next(iter(added.values())).get("beta") != 0.0
+    ):
+        raise ValueError("a list without its term names what is left out, at a weight of 0")
+    other = "without_term" if role == "final" else "final"
+    mine = _plain({k: v for k, v in config.items() if k != "scoring"})
+    category = cfg["data"]["category"]
+    for e in standing_evaluations(cfg):
+        if (e["category"], e["rung"], e["role"]) != (category, rung, other):
+            continue
+        if {k: v for k, v in e["config"].items() if k != "scoring"} != mine:
+            raise HeldoutAccessError(
+                f"{rung}'s {role} list is not of the models of its {other} evaluation "
+                f"({e['id']}): one configuration of a rung is tested (8.3-i)"
             )
 
 
@@ -179,6 +220,7 @@ def begin_test(
         raise HeldoutAccessError("commit the code and configuration before a test evaluation")
     key = config_hash(rung, config)
     check_allowed(cfg, rung, role, key)
+    check_same_models(cfg, rung, role, config)
     return key
 
 
@@ -264,7 +306,7 @@ def log_test_launch(cfg: dict, plan: dict, launch_id: str, scoring: dict | None 
     """Record that a test step scored elsewhere (on Modal) is about to read the test period, before
     it does: if its scores never come back to be recorded, the log still shows the read. Its
     outcome is logged by `log_test_outcome`. `scoring`: what each section's reported list adds to
-    its model's scores (gvcr.m2.runs.frozen_scoring), for the sections that add something."""
+    its model's scores (gvcr.m2.runs.planned_scoring), for the sections that add something."""
     entry = {"kind": "test_launch", "launch_id": launch_id, "category": cfg["data"]["category"],
              "plan": plan, **({"scoring": scoring} if scoring else {})}  # fmt: skip
     _append(cfg, {**entry, **provenance(cfg, seed=None)})
