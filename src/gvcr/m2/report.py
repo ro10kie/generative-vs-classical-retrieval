@@ -344,14 +344,13 @@ def ablation_table(cfg: dict, digits: int = 4) -> pl.DataFrame:
     items alone with their first codes, the largest group, and the mean squared error of a
     vector rebuilt from its codes (for residual k-means from `kmeans_reconstruction`'s record,
     for the RQ-VAE from its run). A row whose seeds are not all recorded is left out."""
-    from gvcr.config import load_config
     from gvcr.m2.runs import rung_config
 
     results = Path(cfg["paths"]["results_dir"])
     rows = []
     for name in (None, *cfg.get("ablations", {}).get("genret", {})):
         over = cfg["ablations"]["genret"][name][0] if name else {}
-        c = load_config(cfg["_source"][-1], overrides={"genret": over} if over else None)
+        c = {**cfg, "genret": {**cfg["genret"], **over}}  # the row on top of [genret]
         key = rung_config(c, "genret")[0]
         seeds = [int(s) for s in c["genret"]["seeds"]]
         recs = [results / "valid" / f"genret-{key}-seed{s}.json" for s in seeds]
