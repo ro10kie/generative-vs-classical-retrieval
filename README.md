@@ -496,6 +496,65 @@ M4 CPU in float32; on validation, metrics computed there differ from the H100 ru
 4 of 33,094 cases in Recall@50. Data: Hugging Face commit `2b6d039`; sentence-t5-base at Hugging
 Face commit `fc5d462`. Seeds 0, 1, 2.
 
+### Milestone 2: Amazon Reviews 2023, Home_and_Kitchen (checkpoint 3)
+
+The same split and protocol on the headline category (`docs/design.md`, 8.9 and 8.11): 763,636
+items and 21.4M training rows; 3,187,540 validation cases and 3,505,061 test cases, of which 14.9%
+and 44.6% target an item without a training row. Validation cases rank the 706,100 items first
+seen before the test period, test cases all of them. What differs from Video_Games:
+
+- Every trained rung was tuned on this category, in rounds of fully trained configurations under
+  one cap of 4 H100-hours of training a run (8.11-a, 8.11-b). A run keeps its epoch or step on a
+  fixed tenth of the validation users; configurations are compared on all validation cases. The
+  generative retriever's length is set by the cap, and its convergence is not claimed.
+- A trained rung's reported list adds a count to its model's scores, at a weight that the
+  configuration's seed 0 chose on validation: the content two-tower the log share of an item in
+  the popularity rung's window of 365 days (8.11-e); SASRec and the generative retriever the log
+  ratio of an item's count in that window to its count in the whole training period (8.11-j). The
+  tables show each list as reported ("tuned", "final") and the same models without what is added.
+- The generative retriever decodes with 200 beams, chosen on validation among 50, 100 and 200,
+  and its list is the first 50 items (8.11-d).
+- A list with nothing fitted, the items nearest in frozen text vectors to a case's last history
+  item, follows each table as a reference line (8.11-f).
+
+The files' counts against the dataset site's 5-core table (in thousands, as the site rounds):
+
+<!-- results:m2-home-data:start -->
+| count | ours | site_k | matches |
+|---|---|---|---|
+| users | 2920001 | 2900.0000 | True |
+| items | 763636 | 763.6000 | True |
+| interactions | 28202600 | 28200.0000 | True |
+| train | 21389082 | 21400.0000 | True |
+| valid | 3261194 | 3300.0000 | True |
+| test | 3552324 | 3600.0000 | True |
+<!-- results:m2-home-data:end -->
+
+Validation, the configurations frozen in `configs/m2_home_and_kitchen.toml`; rows with 3 seeds
+are the mean ± standard deviation over the seeds:
+
+<!-- results:m2-home-valid:start -->
+| rung | configuration | config | seeds | recall@10 | ndcg@10 | recall@50 | ndcg@50 | recall@50 seen | ndcg@50 seen | recall@50 unseen | ndcg@50 unseen | unseen share |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| popularity | frozen | 5e1ff14918 | 1 | 0.00553 | 0.00291 | 0.01557 | 0.00505 | 0.01830 | 0.00594 | 0.00000 | 0.00000 | 0.149 |
+| covisit | frozen | 39345ae13c | 1 | 0.00704 | 0.00411 | 0.01488 | 0.00581 | 0.01748 | 0.00683 | 0.00000 | 0.00000 | 0.149 |
+| sasrec | tuned | 42645f98a3 | 3 | 0.00791 ± 0.00003 | 0.00411 ± 0.00002 | 0.02156 ± 0.00017 | 0.00703 ± 0.00005 | 0.02533 ± 0.00021 | 0.00827 ± 0.00006 | 0.00000 ± 0.00000 | 0.00000 ± 0.00000 | 0.149 |
+| sasrec | tuned, without its term | 42645f98a3 | 3 | 0.00787 ± 0.00005 | 0.00411 ± 0.00004 | 0.02132 ± 0.00016 | 0.00699 ± 0.00006 | 0.02506 ± 0.00019 | 0.00821 ± 0.00007 | 0.00000 ± 0.00000 | 0.00000 ± 0.00000 | 0.149 |
+| two_tower | tuned | 980021a9d4 | 3 | 0.00905 ± 0.00007 | 0.00460 ± 0.00003 | 0.02443 ± 0.00016 | 0.00790 ± 0.00005 | 0.02866 ± 0.00018 | 0.00928 ± 0.00005 | 0.00029 ± 0.00003 | 0.00007 ± 0.00001 | 0.149 |
+| two_tower | tuned, without its term | 980021a9d4 | 3 | 0.00400 ± 0.00021 | 0.00208 ± 0.00011 | 0.00961 ± 0.00052 | 0.00329 ± 0.00018 | 0.01033 ± 0.00059 | 0.00359 ± 0.00020 | 0.00549 ± 0.00021 | 0.00159 ± 0.00008 | 0.149 |
+| generative | tuned | ea6c24f00b | 3 | 0.00974 ± 0.00005 | 0.00523 ± 0.00003 | 0.02497 ± 0.00019 | 0.00851 ± 0.00005 | 0.02934 ± 0.00022 | 0.01000 ± 0.00006 | 0.00003 ± 0.00001 | 0.00001 ± 0.00000 | 0.149 |
+| generative | tuned, without its term | ea6c24f00b | 3 | 0.00947 ± 0.00007 | 0.00510 ± 0.00004 | 0.02419 ± 0.00018 | 0.00826 ± 0.00005 | 0.02842 ± 0.00021 | 0.00971 ± 0.00006 | 0.00002 ± 0.00001 | 0.00000 ± 0.00000 | 0.149 |
+| text_neighbours | reference line | 8595390267 | 1 | 0.00387 | 0.00175 | 0.00858 | 0.00277 | 0.00846 | 0.00272 | 0.00928 | 0.00308 | 0.149 |
+| random unseen items | 8.3-d | - | 0 | 0.00002 | 0.00001 | 0.00011 | 0.00003 | 0.00000 | 0.00000 | 0.00074 | 0.00019 | 0.149 |
+<!-- results:m2-home-valid:end -->
+
+Test period, the standing evaluation of each list, each made once (`docs/design.md`, 8.3-i and
+8.11-n; `results/m2/heldout_log.jsonl`):
+
+<!-- results:m2-home-test:start -->
+Not evaluated yet.
+<!-- results:m2-home-test:end -->
+
 ## How results are verified
 
 - The validation split, labels and competition metric are tested for exact agreement with
