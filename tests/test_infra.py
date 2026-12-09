@@ -5,7 +5,7 @@ import json
 import polars as pl
 import pytest
 
-from gvcr.config import config_hash, load_config
+from gvcr.config import SWITCHES, config_hash, load_config
 from gvcr.covisit import SPECS, specs_from_config
 from gvcr.heldout import HeldoutAccessError, read_test_full
 from gvcr.report import results_table, to_markdown, update_readme
@@ -31,16 +31,25 @@ def test_a_file_that_extends_another_holds_only_what_differs(tmp_path):
     home = load_config("configs/m2_home_and_kitchen.toml")
     assert home["data"] == {"category": "Home_and_Kitchen"} and "extends" not in home
     assert home["_source"] == ["configs/m2.toml", "configs/m2_home_and_kitchen.toml"]
-    for section in ("split", "content"):
-        assert home[section] == base[section]
+    assert home["split"] == base["split"]
     assert home["eval"] == {**base["eval"], "select_on_tenth": True, "case_chunk": 1024}  # 8.9-d
 
     def changed(section):
         return {k for k in base[section] if home[section][k] != base[section][k]}
 
-    # 8.9-e: the tokenizer sizes and the training lengths the scale forces
-    assert changed("genret") == {"codebook", "collision_codes", "max_steps", "eval_every"}
-    assert changed("sasrec") == {"max_epochs", "patience"}
+    def added(section):
+        return set(home[section]) - set(base[section])
+
+    # The three trained rungs' sections hold the configurations frozen on Home_and_Kitchen
+    # (8.11-l, 8.11-m): what the search changed from Video_Games', and no key of what a reported
+    # list adds to its scores, which is read from seed 0's records (8.11-n).
+    assert changed("genret") == {"codebook", "collision_codes", "lr", "weight_decay", "dropout",
+                                 "width", "ff", "max_steps", "eval_every", "patience"}  # fmt: skip
+    assert changed("sasrec") == {"hidden", "inner", "dropout_hidden", "dropout_attn",
+                                 "weight_decay", "max_epochs", "patience"}  # fmt: skip
+    assert changed("content") == {"n_uniform", "batch_size", "max_epochs", "patience"}
+    assert (added("genret"), added("sasrec")) == (set(), {"matmul_precision"})
+    assert added("content") == {"logq", "prior_betas", "query_skip"}
     from gvcr.m2.runs import rung_config
 
     # the category is part of every rung's hash: no name is shared with Video_Games
@@ -207,7 +216,11 @@ def test_every_variant_of_home_and_kitchens_rounds_is_a_valid_override():
             assert variants, f"{rung} {name} is empty"
             for variant in variants:  # a misspelt key is refused (gvcr.config)
                 cfg = load_config(path, overrides={rung: variant})
-                assert all(cfg[rung][k] == v for k, v in variant.items())
+                for k, v in variant.items():
+                    if (rung, k) in SWITCHES and v is False:  # switched off: left out
+                        assert k not in cfg[rung]
+                    else:
+                        assert cfg[rung][k] == v
                 if rung == "content":  # and a value its module would refuse at the first pass
                     from gvcr.m2 import content
 
