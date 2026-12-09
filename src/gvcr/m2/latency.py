@@ -774,6 +774,8 @@ def records(results_dir: Path, category: str | None = None, smoke: bool = False)
     out = []
     for path in sorted((Path(results_dir) / "latency").glob("*.json")):
         r = json.loads(path.read_text())
+        if r.get("experiment") != "m2_latency":  # a profile's record
+            continue
         kept = bool(r.get("smoke")) if smoke else not (r.get("dirty") or r.get("smoke"))
         if not kept or (category and r.get("category") != category):
             continue
@@ -801,3 +803,135 @@ def write_record(cfg: dict, record: dict, gpu: str) -> Path:
            **provenance(cfg, seed=int(cfg["latency"]["seed"]))}  # fmt: skip
     out.pop("git", None)  # the launch's commit is in the provenance (cfg["_git"])
     return write_result(Path(cfg["paths"]["results_dir"]) / "latency" / name, out)
+
+
+# --- Where a search spends a batch (8.12-e, item 2) -----------------------------------------
+
+
+def _ranges(model) -> list[tuple]:
+    """(module, name) pairs whose forward runs inside a named profiler range: the encoder, the
+    memory's keys and values for cross-attention, and in each decoder layer its norms, its
+    self-attention's key and value projections, its self-attention (query, attention, output),
+    its cross-attention and its feed-forward; and the head."""
+    out = [(layer, "encoder") for layer in model.encoder] + [(model.enc_norm, "encoder")]
+    for layer in model.decoder:
+        out += [
+            (layer.cross_attn.k, "memory keys and values"),
+            (layer.cross_attn.v, "memory keys and values"),
+            (layer.norm1, "decoder norms"),
+            (layer.norm2, "decoder norms"),
+            (layer.norm3, "decoder norms"),
+            (layer.self_attn.k, "self-attention keys and values"),
+            (layer.self_attn.v, "self-attention keys and values"),
+            (layer.self_attn, "self-attention"),
+            (layer.cross_attn, "cross-attention"),
+            (layer.ff, "feed-forward"),
+        ]
+    return out + [(model.dec_norm, "head"), (model.head, "head")]
+
+
+def profile_search(
+    path: DecoderPath, sample: Sample, batch: int, batches: int, warmup: int, device: str = "cuda"
+) -> dict:
+    """torch.profiler over `batches` batches of a decoder path after `warmup` batches, with a
+    named range around each part of the model (`_ranges`), pushed and popped by forward hooks so
+    that the search's own code is unchanged. A range's GPU time is the device time of the kernels
+    launched inside it; what no range covers (the cache's growth and reordering, the
+    log-softmax, the trie and the top-k, the copies) is listed by operator. Reported per batch,
+    with the batch's time without the profiler and the share of it the GPU's kernels fill. On
+    the CPU (`device` "cpu", for tests) the times are the operators' CPU times."""
+    from torch.profiler import ProfilerActivity, profile, record_function
+
+    names = _ranges(path.model)
+    stack: list = []
+    handles = []
+    for module, name in names:
+
+        def enter(m, args, name=name):
+            r = record_function(name)
+            r.__enter__()
+            stack.append(r)
+
+        def leave(m, args, out):
+            stack.pop().__exit__(None, None, None)
+
+        handles += [module.register_forward_pre_hook(enter), module.register_forward_hook(leave)]
+    plain = time_row(path, sample, batch, device, batches, warmup)  # without the profiler
+    gpu = device == "cuda"
+    activities = [ProfilerActivity.CPU, *([ProfilerActivity.CUDA] if gpu else [])]
+    try:
+        for i in range(warmup):
+            path(*sample.part(i * batch, (i + 1) * batch))
+        _sync(device)
+        with profile(activities=activities) as prof:
+            for i in range(batches):
+                path(*sample.part(i * batch, (i + 1) * batch))
+            _sync(device)
+    finally:
+        for h in handles:
+            h.remove()
+    events = prof.key_averages()
+    labels = {name for _, name in names}
+    total, own = ("device_time_total", "self_device_time_total") if gpu else (
+        "cpu_time_total", "self_cpu_time_total")  # fmt: skip
+    by_range = {e.key: getattr(e, total) / 1e3 / batches for e in events if e.key in labels}
+    kernels = sum(getattr(e, own) for e in events if e.key not in labels) / 1e3 / batches
+    ops = sorted(
+        ((e.key, getattr(e, own) / 1e3 / batches, e.count // batches) for e in events
+         if getattr(e, own) > 0 and e.key not in labels),
+        key=lambda t: -t[1],
+    )[:30]  # fmt: skip
+    return {
+        "rung": path.rung, "half": path.half, "beams": path.beams, "term": path.term is not None,
+        "batch": batch, "batches": batches, "median_ms": plain["median_ms"],
+        "kernel_ms": kernels, "gpu_busy_share": kernels / plain["median_ms"],
+        "by_range_ms": by_range, "top_ops_ms_calls": ops,
+    }  # fmt: skip
+
+
+def run_profile(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, rungs: list,
+                device: str = "cuda", log: Callable[[str], None] = print) -> dict:  # fmt: skip
+    """The profile of 8.12-e (item 2) for each rung in `rungs` (0, 1, 2 or "half") at the
+    settings of `[latency.profile]` (beam widths and batch sizes), on the sample's first cases,
+    with the reported list's term where a setting's beams are the reported list's."""
+    from gvcr.m2 import genret_train, runs
+    from gvcr.m2.harness import load_dataset, training
+    from gvcr.provenance import file_digest
+
+    lat, prof = cfg["latency"], cfg["latency"]["profile"]
+    torch.set_float32_matmul_precision(str(lat["matmul_precision"]))
+    ds = load_dataset(cfg)
+    in_cat = np.flatnonzero(catalogue(ds, "valid"))
+    sample = sample_cases(ds, int(cfg["eval"]["history_cap"]), int(lat["sample"]),
+                          int(lat["sample_seed"]))  # fmt: skip
+    name = runs.checkpoint_name(cfg, "genret", int(lat["seed"]))
+    if file_digest(checkpoint_dir / name) != digests[name]:
+        raise RuntimeError(f"{name} is not the checkpoint its validation record describes")
+    model, codes = genret_train.load_best(checkpoint_dir / name, device)
+    trie = Trie.build(codes, in_cat, model.s.sizes).to(device)
+    window = scoring["genret"]["window"]
+    term = float(window["beta"]) * runs.window_term(
+        training(ds, int(cfg["eval"]["history_cap"])), int(window["days"]),
+        int(cfg["split"]["valid_start_ms"]))  # fmt: skip
+    out = []
+    for rung in rungs:
+        for beams, batch in prof["settings"]:
+            with_term = int(beams) == int(window["beams"])
+            path = DecoderPath(model, codes, in_cat, 2 if rung == "half" else int(rung),
+                               int(beams), term if with_term else None, device,
+                               half=rung == "half", trie=trie)  # fmt: skip
+            try:
+                r = profile_search(path, sample, int(batch), int(prof["batches"]),
+                                   int(prof["warmup"]), device)  # fmt: skip
+            except Exception as e:
+                if not _is_oom(e):
+                    raise
+                if device == "cuda":
+                    torch.cuda.empty_cache()
+                r = {"rung": rung, "beams": int(beams), "batch": int(batch), "fits": False}
+            out.append(r)
+            log(json.dumps({k: v for k, v in r.items() if k != "top_ops_ms_calls"}, default=float))
+    return {"experiment": "m2_latency_profile", "category": cfg["data"]["category"],
+            "machine": machine(device), "matmul_precision": str(lat["matmul_precision"]),
+            "decoder": {"checkpoint": name, "sha256_16": digests[name]}, "scoring": scoring,
+            "profiles": out}  # fmt: skip

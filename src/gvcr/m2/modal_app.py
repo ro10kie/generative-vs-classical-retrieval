@@ -325,6 +325,23 @@ def latency_campaign(
     return record
 
 
+@app.function(gpu="H100!", cpu=(8.0, 8.0), memory=65536, timeout=3600, volumes={REMOTE: volume})
+def latency_profile(
+    config: str, overrides: dict, scoring: dict, digests: dict, rungs: list
+) -> dict:
+    """The profile of decoding (gvcr.m2.latency.run_profile, 8.12-e): where each rung spends a
+    batch, on the GPU the caller sets. Returns the record; the caller writes it."""
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.latency import run_profile
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    return run_profile(cfg, Path(REMOTE_M2) / "checkpoints", scoring, digests, rungs)
+
+
 @app.function(cpu=1.0, memory=2048, timeout=600, volumes={REMOTE: volume})
 def kept_latency(launch_id: str) -> dict | None:
     """The record a timing campaign kept on the volume, or None if it has not finished."""

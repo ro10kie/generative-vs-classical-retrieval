@@ -49,3 +49,8 @@ published = [[50, 32], [60, 8]]
 efs = [16, 64]
 ann_ef_construction = 40
 fallback_threads = 2
+
+[latency.profile]
+settings = [[50, 8], [60, 1]]
+batches = 2
+warmup = 1

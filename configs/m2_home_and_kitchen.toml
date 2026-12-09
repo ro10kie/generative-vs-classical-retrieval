@@ -195,6 +195,11 @@ headline_gpu = "L4"
 cores = 8.0                       # the container's physical cores, requested and capped
 memory_gib = 64
 
+[latency.profile]                 # where a search spends a batch (8.12-e, item 2): each rung at
+settings = [[200, 128], [200, 32], [200, 1], [50, 512], [50, 32], [50, 1]]  # (beams, batch)
+batches = 8                       # batches profiled, after warmup batches
+warmup = 3
+
 [latency.prices]                  # modal.com/pricing, read again on the day of the campaign:
 read = "2026-12-09"               # dollars a second, as printed
 h100 = 0.001192

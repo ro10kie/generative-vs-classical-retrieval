@@ -348,3 +348,16 @@ def test_a_campaign_runs_end_to_end_and_its_rungs_agree(world):
     short = {**cfg, "latency": {**cfg["latency"], "own_beams": 12}}
     with pytest.raises(ValueError, match="beam widths"):
         run_campaign(short, world["ck"], "cpu", scoring, digests)
+
+
+def test_a_profile_names_where_a_search_spends_a_batch(world):
+    from gvcr.m2.latency import profile_search
+
+    model, codes, items = _decoder(world)
+    s = sample_cases(world["ds"], 3, 12)
+    path = DecoderPath(model, codes, items, 1, 13, None, "cpu")
+    r = profile_search(path, s, 4, 2, 1, device="cpu")
+    assert {"encoder", "self-attention", "cross-attention", "feed-forward", "head"} <= set(
+        r["by_range_ms"])  # fmt: skip
+    assert r["top_ops_ms_calls"] and r["median_ms"] > 0
+    assert not model.decoder[0].self_attn._forward_hooks  # the hooks are removed
