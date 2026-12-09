@@ -2,6 +2,42 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 3: the test period)
+
+The final step on Home_and_Kitchen (`docs/design.md`, 8.3-i and 8.11-n), once: launch `Home_and_Kitchen-20261209T071801` from commit `4f2c12f`, scored on one NVIDIA H100 (Modal; PyTorch 2.15.0, CUDA 13.2) from 07:18 to 09:33 UTC. Data: Hugging Face commit `2b6d039`; seeds 0, 1, 2. 3,505,061 test cases over all 763,636 items; 1,563,597 of them (44.6%) have a target without a training row.
+
+**Tried.** The nine evaluations of the plan, each read once and logged in `results/m2/heldout_log.jsonl` with a record in `results/m2/test/`. Means over the seeds ± their standard deviation; a rung's two lists are of the same three checkpoints, whose validation hashes are `42645f98a3` (SASRec), `980021a9d4` (content two-tower) and `ea6c24f00b` (generative retriever).
+
+| Rung | Role | Logged configuration | What the list adds | Recall@10 | NDCG@10 | Recall@50 | NDCG@50 | Recall@50, seen | Recall@50, unseen |
+|---|---|---|---|---|---|---|---|---|---|
+| Popularity | final | `5e1ff14918` | - | .00417 | .00210 | .01055 | .00346 | .01904 | 0 |
+| Co-visitation | final | `39345ae13c` | - | .00473 | .00275 | .00989 | .00387 | .01785 | 0 |
+| SASRec | final | `655a10aa2d` | the window's term at 0.25 | .00538 ± .00004 | .00279 ± .00002 | .01428 ± .00011 | .00469 ± .00003 | .02579 ± .00021 | 0 |
+| SASRec | without its term | `9690c6da82` | no term | .00544 ± .00005 | .00283 ± .00003 | .01425 ± .00008 | .00472 ± .00003 | .02574 ± .00014 | 0 |
+| The content two-tower | final | `b068421a19` | the prior at β 0.5 | .00643 ± .00001 | .00329 ± .00000 | .01671 ± .00012 | .00550 ± .00002 | .02999 ± .00021 | .00022 ± .00001 |
+| The content two-tower | without its term | `f19011cc81` | no prior: the pass kept on content alone | .00307 ± .00011 | .00158 ± .00006 | .00767 ± .00026 | .00257 ± .00009 | .01011 ± .00050 | .00463 ± .00005 |
+| The generative retriever | final | `b62d395118` | 200 beams, the window's term at 0.5 | .00658 ± .00006 | .00351 ± .00002 | .01692 ± .00008 | .00574 ± .00002 | .03054 ± .00014 | .00001 ± .00000 |
+| The generative retriever | without its term | `5034cd99f2` | 200 beams, no term | .00652 ± .00006 | .00347 ± .00003 | .01658 ± .00008 | .00564 ± .00003 | .02992 ± .00014 | .00001 ± .00000 |
+| The untrained text-neighbour list | reference line | `8595390267` | - | .00370 | .00170 | .00808 | .00265 | .00811 | .00805 |
+
+A list of 50 unseen items drawn at random reaches a Recall@50 of .00040 on unseen targets (8.3-d).
+
+**Found.**
+- **The order of validation holds.** NDCG@10 on all cases: the generative retriever .00351, the content two-tower .00329, SASRec .00279, co-visitation .00275, popularity .00210.
+- **The generative retriever against the content two-tower.** Ahead by .00022 in NDCG@10 on all cases, which is under the .00023 from which a difference between two configurations counts (8.11-a: twice the largest spread over seeds on validation, fixed before this read). Every seed of the one is above every seed of the other (the lowest minus the highest: +.00020). On validation the difference was .00063. On targets seen in training it is .00040 (.00634 against .00593), and in Recall@50 there .03054 against .02999. By the threshold as fixed, the two are level on all test cases, and the generative retriever is ahead on seen targets.
+- **SASRec against co-visitation.** Level in NDCG@10 (+.00003 with the term, +.00008 without) and ahead in Recall@50 (.01428 against .00989), as on validation.
+- **The window's term adds less than on validation.** SASRec: -.00004 in NDCG@10 (seed by seed -.00003, -.00006, -.00004) and +.00003 in Recall@50 (+.00006, -.00003, +.00005); on validation its two rows are .00411 and .00411 in NDCG@10, .02156 and .02132 in Recall@50. The generative retriever: +.00004 in NDCG@10 (+.00003, +.00005, +.00004) and +.00034 in Recall@50 (+.00037, +.00033, +.00033); on validation .00523 and .00510, .02497 and .02419. The weights were chosen on validation, and the window is the last 365 days of the training period: the test period starts 340 days after the validation period does, so the counts are that much older for its cases. That this is why the term adds less is a guess; it is not measured.
+- **The prior of the content two-tower.** +.00171 in NDCG@10 on all cases (+.00164, +.00175, +.00173), and -.00441 in Recall@50 on unseen targets (.00022 against .00463).
+- **Unseen targets are 44.6% of the test cases, and no reported list finds them.** Recall@50 on them: .00022 for the content two-tower, .00001 for the generative retriever, and 0 for SASRec, co-visitation and popularity, which cannot list an item without a training row. The content two-tower without its prior reaches .00463 and the list with nothing fitted .00805, where 50 unseen items drawn at random reach .00040. Both guesses of 8.5 for unseen targets hold: the generative retriever is below the random line, and the content two-tower is above the generative retriever, as reported and on content alone. The tower's reported list is itself below the random line, and the list with nothing fitted is above the tower on content alone.
+- **Levels against validation.** The numbers over all cases are lower than on validation because 44.6% of the targets are unseen, against 14.9% there. On seen targets every rung's list is at or above its validation level in Recall@50: the generative retriever .03054 against .02934; the content two-tower .02999 against .02866; SASRec .02579 against .02533; co-visitation .01785 against .01748; popularity .01904 against .01830.
+- The scores the container kept on the volume equal the nine records, and every record names the launch, its commit and its checkpoints, whose digests are those of the validation records.
+
+**Failed.** Nothing in the step. No number of the test period is computed a second time by other code, because a configuration is read once (8.3-i): what stands behind the numbers is the scoring code as tested on small splits against scorings written by hand, and its agreement between CUDA and the CPU on the smoke stand-in (entry below).
+
+**Technical decisions.** None.
+
+**Next.** Checkpoint 4: the profiled optimisation of decoding and its cost against two-tower + ANN on the same hardware.
+
 ## 2026-12-09 (milestone 2, checkpoint 3: the freeze)
 
 Validation only; nothing of the test period was read. What the final step reads: `docs/design.md`, 8.11-n.
