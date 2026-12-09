@@ -86,8 +86,8 @@ def throughput_by_batch(grid: dict, out: Path) -> Path:
 
 def cost_per_million(records: list[dict], out: Path) -> Path:
     """The cost of a million requests at each path's best batch size, at each record's
-    container price (and the CPU row at its cores and memory alone too), one group a path, one
-    bar a GPU; a log axis."""
+    container price, and the CPU path also at the price of its cores and memory alone, since it
+    uses no GPU (8.12-c); one group a path, one bar a GPU's container; a log axis."""
     from gvcr.m2.latency import ann_key
     from gvcr.m2.report import _prices
 
@@ -98,14 +98,18 @@ def cost_per_million(records: list[dict], out: Path) -> Path:
              ("CUDA graph,\n50 beams", lambda r: r["path"] == "decoder" and r["rung"] == "graph"
               and r["list"] == "own"),
              ("two-tower,\nexact on the GPU", lambda r: r["path"] == "exact"),
-             ("two-tower + index\non the CPU (cost row)", None)]  # fmt: skip
-    fig, ax = plt.subplots(figsize=(9, 3.8), constrained_layout=True)
+             ("two-tower,\nindex on the CPU,\nwhole container", None),
+             ("two-tower,\nindex on the CPU,\ncores and memory only", None)]  # fmt: skip
+    fig, ax = plt.subplots(figsize=(11, 4), constrained_layout=True)
     width = 0.8 / max(1, len(records))
     for j, rec in enumerate(records):
-        price = _prices(rec)["container"]
+        prices = _prices(rec)
         chosen = rec["checks"]["ann"]["chosen"]["key"]
         values = []
-        for _, test in paths:
+        for k, (_, test) in enumerate(paths):
+            # The CPU path uses no GPU: priced at the whole container, and at its cores and
+            # memory alone (8.12-c).
+            price = prices["cores"] if k == len(paths) - 1 else prices["container"]
             if test is None:
                 rows = [r for r in rec["rows"] if r["path"] == "ann" and r["fits"]
                         and r["threads"] != 1 and ann_key(r) == chosen]  # fmt: skip
@@ -124,7 +128,7 @@ def cost_per_million(records: list[dict], out: Path) -> Path:
     ax.set_xticks([i + width * (len(records) - 1) / 2 for i in range(len(paths))])
     ax.set_xticklabels([p for p, _ in paths], fontsize=8, color=TEXT)
     ax.set_yscale("log")
-    ax.set_ylabel("$ per million requests (container)", fontsize=8, color=TEXT)
+    ax.set_ylabel("$ per million requests", fontsize=8, color=TEXT)
     ax.legend(fontsize=8, frameon=False)
     _style(ax)
     out.parent.mkdir(parents=True, exist_ok=True)

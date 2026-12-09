@@ -20,9 +20,12 @@ whole catalogue: for validation cases the items first seen before the test perio
 every item. Recall@K and NDCG@K are computed over that full ranking, with no sampled negatives.
 
 Two categories. Video_Games (25,612 items) is where the pipeline was checked against published
-numbers (SpecGR, arXiv 2410.02939): the test cases match its Table A2, a SASRec of RecBole's
-default sizes lands within 10% of its SASRec, and the generative retriever at its TIGER's sizes
-reaches the floor set from its TIGER on targets seen in training. Home_and_Kitchen (763,636 items,
+numbers (SpecGR, arXiv 2410.02939): the test cases match its Table A2; a SASRec of RecBole's
+default sizes reaches a Recall@50 of .0542 and an NDCG@50 of .0174 on the test period, 14% and 7%
+above SpecGR's SASRec (.0477 and .0162; the floor was no more than 10% below); and on targets seen
+in training the generative retriever's final configuration reaches a Recall@50 of .1457 against
+its TIGER's .1472 (the floor, again, 10% below). SpecGR's SASRec configuration is not published,
+so a result above its number is not a failure. Home_and_Kitchen (763,636 items,
 21.4 million training rows) is the headline category: 3.19 million validation cases and 3.51
 million test cases, of which 14.9% and 44.6% target an item with no training row ("unseen").
 
@@ -99,14 +102,20 @@ process. Each row is the median of three shuffled repeats.
 | Content two-tower, exact on the GPU | 0.98 ms | 77,177 | 0.02 |
 | Content two-tower, index on the CPU (8 threads) | 1.9 ms (1 thread) | 7,678 | 0.19 (0.03 for its cores alone) |
 
+*[Records, commit and hardware: to be filled from the rerun's records: the GPU, the CPU's vendor
+and family and model numbers, PyTorch and CUDA versions, and the date the prices were read.]*
+
 ![Cases a second by batch size on the H100](figures/m2-decoding-throughput.png)
 
 - The reported list (200 beams and the window's term) costs eleven times what the two-tower's
   exact scoring costs on the same GPU, and a request alone takes almost three times as long.
   At 50 beams the gap is four times. On the L4 container the order is the same.
-- The optimisation divided the search's cost by about three at large batches and by about
-  seven for a request alone; it did not change the order of magnitude against the two-tower,
-  as the design guessed.
+- The optimisation divided the search's cost by 2.9 to 3.5 at the largest batches (from the
+  search as checkpoint 2 left it to its CUDA graph) and by about seven for a request alone. The
+  design guessed two things (`docs/design.md`, 8.12-e): that nothing would change the order of
+  magnitude against the two-tower, which held, and that changes keeping the lists identical
+  would gain only 1.2 to 1.5 times at large batches, which did not: the guess counted on the
+  first position's waste and did not know where the rest of the time went.
 - Serving the two-tower's reported score from an index is harder than its exact scoring
   suggests, because the score adds a popularity prior to a cosine: an index over the vectors
   with the prior as one more coordinate returned less than half of the exact lists' items. Two
@@ -115,7 +124,11 @@ process. Each row is the median of three shuffled repeats.
   prior with a cosine index's first 100, re-ranked exactly (.966, and the fastest of those above
   95%). On 8 CPU threads this serves 7,678 cases a second.
 
-![The cost of a million requests on each GPU's container](figures/m2-cost-per-million.png)
+![The cost of a million requests on each GPU's container; the CPU path also at its cores and memory alone](figures/m2-cost-per-million.png)
+
+Every path is priced at its whole container, GPU included. The two-tower on the CPU uses no GPU,
+so it is also priced at its 8 cores and 64 GiB alone, which is what a CPU-only machine of that
+size would cost on Modal.
 
 What the optimisation consisted of, each change measured alone against the search as checkpoint
 2 left it (`results/m2/latency/compare-*.json`, `profile-*.json`):
@@ -154,6 +167,12 @@ On Video_Games, validation only, the frozen decoder configuration with three see
 | SpecGR's RQ-VAE, unused codes restarted (control) | .0211 ± .0006 | .1024 ± .0015 | .1419 | 144 / 144 / 144 | 82% |
 | Text and image vectors, residual k-means | .0191 ± .0002 | .0972 ± .0010 | .1348 | 144 / 144 / 144 | 50% |
 
+(`results/m2/valid/genret-{13a9051f7f,b19022eaf1,70a98e207a,1028334d11}-seed{0,1,2}.json`, from
+commits `66f4c57` and `9fb6320` (residual k-means, checkpoint 2), `da35cf6` (RQ-VAE), `3f1e50e`
+(control) and `6bf3426` (images); each run on one NVIDIA H100 on Modal, PyTorch 2.15.0, CUDA 13.2.
+These training records name the GPU, not the CPU; the tokenizers' statistics are in
+`results/m2/codes/`.)
+
 - The RQ-VAE, written here from SpecGR's configuration (an MLP encoder and decoder, three levels
   of 144 codes with a moving-average codebook, 10,000 epochs), collapsed its first level to 3 to 8
   of its 144 codes, and fell below residual k-means on every metric. SpecGR's own code starts its
@@ -164,8 +183,8 @@ On Video_Games, validation only, the frozen decoder configuration with three see
   RQ-VAE as such, cost the difference.
 - Images did not help. Adding each item's CLIP ViT-B/32 image vector beside its text vector before
   residual k-means (25,604 of 25,612 items have one) lowered NDCG@10 from .0213 to .0191. The
-  pictures are those of one crawl in 2023, and CLIP was not trained on these products to anyone's
-  knowledge; the ablation does not say what a tuned image tower would do.
+  pictures are those of one crawl in 2023, and whether CLIP saw these product pictures in its own
+  training is not known; the ablation does not say what a tuned image tower would do.
 
 ## What failed
 
@@ -178,6 +197,10 @@ On Video_Games, validation only, the frozen decoder configuration with three see
   graph recorded under TF32; the check was void, and recordings are now made for each precision.
 - A first probe of the search's consistency on 256 cases suggested that only the second change
   flipped near-ties; on 16,384 cases the first one already did.
+- The design's guess that the optimisation would gain 1.2 to 1.5 times at large batches was wrong
+  by a factor of about two: the profile found that most of a large batch went to one kernel, the
+  self-attention over the cache, which the guess, made without a profile inside the layers, could
+  not see.
 
 ## What is not shown
 

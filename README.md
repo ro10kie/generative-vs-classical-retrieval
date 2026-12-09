@@ -690,7 +690,10 @@ of the day named; the CPU row also at the price of its cores and memory alone.
 
 ![Cases a second by batch size on the H100](docs/figures/m2-decoding-throughput.png)
 
-![The cost of a million requests on each GPU's container](docs/figures/m2-cost-per-million.png)
+![The cost of a million requests on each GPU's container; the CPU path also at its cores and memory alone](docs/figures/m2-cost-per-million.png)
+
+The cost figure prices every path at its whole container's price, GPU included; the two-tower
+on the CPU uses no GPU, so it is also shown at the price of its 8 cores and 64 GiB alone.
 
 The two-tower on the CPU (8 threads, hnswlib 0.8.0 built for x86-64-v3, M 32, efConstruction
 200): the inner-product index over [item, prior] that was first planned, given up; the same
