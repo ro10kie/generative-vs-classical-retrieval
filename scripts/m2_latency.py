@@ -1,0 +1,38 @@
+"""Checkpoint 4's timing campaign (docs/design.md, 8.12): the beam search's three rungs and half
+precision, against the content two-tower's exact scoring on the GPU and an HNSW index on the
+CPU, for the same 65,536 validation cases, on one Modal container.
+
+    uv run python scripts/m2_latency.py run                 # the full grid on an H100 container
+    uv run python scripts/m2_latency.py run --headline      # the headline rows on an L4 container
+    uv run python scripts/m2_latency.py collect --launch ID --gpu H100!
+    uv run python scripts/m2_latency.py run --smoke         # on this machine's CPU, the stand-in
+
+run: launches one container with the GPU, cores and memory of [latency] and waits for it (about
+an hour for the full grid); the record goes to <results_dir>/latency/. What the reported lists
+add (the decoder's beam width and term, the tower's prior) is read from the validation records
+of the timed seed, and the checkpoints must be the ones those records describe. --headline
+times the ANN index at the ef the full grid's record chose, so the full grid runs first.
+collect: writes the record a campaign kept on the volume, if this process stopped before it
+returned (`uv run modal app list` shows whether it still runs).
+Logic: gvcr.m2.latency, gvcr.m2.launch.
+"""
+
+import argparse
+
+from gvcr.m2.launch import latency_collect, latency_remote
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", choices=["run", "collect"])
+parser.add_argument("--config", default="configs/m2_home_and_kitchen.toml")
+parser.add_argument("--headline", action="store_true", help="run: the second GPU's rows")
+parser.add_argument("--launch", default=None, help="collect: the launch's id")
+parser.add_argument("--gpu", default=None, help="collect: the GPU it ran on, as requested")
+parser.add_argument("--smoke", action="store_true")
+args = parser.parse_args()
+
+if args.mode == "collect":
+    if not (args.launch and args.gpu):
+        parser.error("collect needs --launch and --gpu")
+    print(latency_collect(args.config, args.launch, args.gpu))
+else:
+    print(latency_remote(args.config, headline=args.headline, smoke=args.smoke))

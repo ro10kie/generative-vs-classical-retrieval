@@ -712,3 +712,52 @@ def test_remote_close(config: str, launch_id: str, reason: str) -> None:
         if kept_scores.remote(launch_id) is not None:
             raise RuntimeError(f"{launch_id} kept scores: record them with --resume {launch_id}")
     log_test_outcome(cfg, launch_id, "failed", f"closed by hand: {reason}")
+
+
+def latency_remote(config: str, headline: bool = False, smoke: bool = False) -> Path:
+    """Checkpoint 4's timing campaign (8.12): the full grid on `[latency] gpu`, or with
+    `headline` the second GPU's rows (`headline_gpu`), which time the ANN index at the ef the
+    full grid's record chose. One container, with the cores and memory of `[latency]`; the
+    record is written here. With `smoke`, on this machine's CPU instead (numbers never
+    reported)."""
+    import uuid
+
+    from gvcr.m2.latency import campaign_inputs, chosen_ef, run_campaign, write_record
+
+    cfg = load_config(config, smoke=smoke)
+    lat = cfg["latency"]
+    scoring, digests = campaign_inputs(cfg)  # before anything is launched
+    results = Path(cfg["paths"]["results_dir"])
+    ann_ef = chosen_ef(results, cfg["data"]["category"], smoke) if headline else None
+    gpu = lat["headline_gpu"] if headline else lat["gpu"]
+    if smoke:
+        record = run_campaign(cfg, Path(cfg["paths"]["data_dir"]) / "checkpoints", "cpu",
+                              scoring, digests, headline=headline, ann_ef=ann_ef)  # fmt: skip
+        return write_record(cfg, record, "cpu")
+
+    from gvcr.m2.modal_app import app, latency_campaign
+
+    state = clean_state()
+    launch_id = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + uuid.uuid4().hex[:6]
+    cores = float(lat["cores"])
+    fn = latency_campaign.with_options(gpu=gpu, cpu=(cores, cores),
+                                       memory=int(lat["memory_gib"]) * 1024)  # fmt: skip
+    print(f"launch {launch_id}: {gpu}, {cores:g} cores, {lat['memory_gib']} GiB", flush=True)
+    with app.run(detach=True):
+        call = fn.spawn(config, {"_git": state}, scoring, digests, launch_id, headline, ann_ef)
+        record = wait_for(call)
+    return write_record({**cfg, "_git": state}, record, gpu)
+
+
+def latency_collect(config: str, launch_id: str, gpu: str) -> Path:
+    """Write the record a timing campaign kept on the volume, for a caller that stopped before
+    it returned. Refused if the campaign has not finished."""
+    from gvcr.m2.latency import write_record
+    from gvcr.m2.modal_app import app, kept_latency
+
+    cfg = load_config(config)
+    with app.run():
+        record = kept_latency.remote(launch_id)
+    if record is None:
+        raise RuntimeError(f"launch {launch_id} kept no record: it runs still, or it failed")
+    return write_record({**cfg, "_git": record["git"]}, record, gpu)

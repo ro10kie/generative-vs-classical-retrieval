@@ -1,0 +1,798 @@
+"""The timing campaign of checkpoint 4 (docs/design.md, 8.12): what decoding costs against the
+content two-tower, on the same hardware, for the same validation cases.
+
+What is timed. A request is a case's history (up to 20 item indices) in host memory; its answer
+is the case's list of 50 item indices in host memory (8.12-c). Each path below turns a batch of
+histories into a batch of such lists, and a row times that whole step, the copies to and from
+the GPU included. The paths:
+
+- `DecoderPath`: one of the three rungs of the beam search (8.12-e) at a beam width, and the
+  reported list: with 200 beams the window's term at its weight is added to the listed items'
+  scores and the first 50 kept (8.11-d, 8.11-j); with 50 beams the 50 beams are the list. With
+  `half`, the model's layers run in bfloat16 (8.12-e, outside the claim of identical lists).
+- `ExactPath`: the content two-tower on the GPU: the query, one product with the vectors of the
+  catalogue's items, the prior, and the first 50 (8.12-d (a)).
+- `AnnPath`: the same tower with an HNSW index on the CPU: the query computed on the CPU, the
+  prior carried by one more coordinate of the index's vectors, so that the inner product of
+  [query, 1] with [item, prior] is the exact path's score (8.12-d (b)).
+
+How a row is timed (`time_row`). Three warm-up batches, then up to `max_batches` batches of the
+sample, from its first case on, each timed with `time.perf_counter` and the device synchronised
+before the start and before the stop. A row reports the median time of a batch, the 99th
+percentile when it has at least 100 batches and otherwise its slowest batch, named as that, and
+the cases a second over its batches. The campaign (`run_campaign`) times its grid three times, in
+an order shuffled each time with a fixed seed, and reports each number as the median of the
+three with their range. A batch that does not fit the GPU's memory is recorded as not fitting.
+
+What is checked, on the first `check_cases` cases of the sample (8.12-d, 8.12-e): each rung's
+search output against rung (1)'s; the half-precision lists against rung (2)'s; each ef's lists
+against the exact lists; and Recall@50 and NDCG@10 of every list, read with the harness's rule
+for ties (8.3-f). The sample is of validation cases only: no row of the test period is read.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import platform
+import statistics
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from gvcr.m2.beam import Trie, beam_search, beam_search_checkpoint2, beam_search_no_cache
+from gvcr.m2.genret import SemanticDecoder
+from gvcr.m2.harness import MISS, Dataset, cases, catalogue
+
+LIST_SIZE = 50  # a request's answer: 50 item indices (8.12-c)
+SEARCHES = {0: beam_search_no_cache, 1: beam_search_checkpoint2, 2: beam_search}  # 8.12-e
+RUNG_NAMES = {0: "no cache", 1: "checkpoint 2", 2: "optimised"}
+
+
+# --- The sample -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sample:
+    """Validation cases drawn without replacement, in the order drawn: the same for every row."""
+
+    history: np.ndarray  # int32 [n, cap], -1 after the history
+    hist_len: np.ndarray  # int32 [n]
+    target: np.ndarray  # int32 [n], for the lists' metrics only; no timed path reads it
+    seen: np.ndarray  # bool [n]: the target has a training row (8.3-e)
+    case: np.ndarray  # int64 [n]: the case's index among the period's validation cases
+
+    def __len__(self) -> int:
+        return len(self.case)
+
+    def part(self, start: int, stop: int) -> tuple[np.ndarray, np.ndarray]:
+        return self.history[start:stop], self.hist_len[start:stop]
+
+
+def sample_cases(ds: Dataset, cap: int, n: int, seed: int = 0) -> Sample:
+    """`n` validation cases drawn with `seed`, kept in the order drawn, so that any first part of
+    the sample is itself a random draw (8.12-c). Their histories are as the harness cuts them."""
+    cs = cases(ds, "valid", cap)
+    if n > len(cs):
+        raise ValueError(f"a sample of {n} from {len(cs)} validation cases")
+    pick = np.random.default_rng(seed).choice(len(cs), n, replace=False)
+    return Sample(
+        history=np.ascontiguousarray(cs.history[pick]),
+        hist_len=np.ascontiguousarray(cs.hist_len[pick]),
+        target=cs.target[pick],
+        seen=ds.item_seen[cs.target[pick]],
+        case=pick.astype(np.int64),
+    )
+
+
+# --- The paths ------------------------------------------------------------------------------
+
+
+def _sync(device: str) -> None:
+    if device == "cuda":
+        torch.cuda.synchronize()
+
+
+class DecoderPath:
+    """A rung of the beam search and the list it reports (8.12-c): `beams` beams; with `term`
+    [n_items] (the window's term times its weight, 8.11-j) added to the listed items' scores;
+    then the first 50. `half`: the model's layers in bfloat16 (8.12-e)."""
+
+    def __init__(
+        self,
+        model: SemanticDecoder,
+        codes: np.ndarray,
+        catalogue_items: np.ndarray,
+        rung: int,
+        beams: int,
+        term: np.ndarray | None,
+        device: str,
+        half: bool = False,
+        trie: Trie | None = None,
+    ):
+        self.model = copy.deepcopy(model).to(torch.bfloat16) if half else model
+        self.model.eval()
+        self.search, self.rung, self.beams, self.half = SEARCHES[rung], rung, beams, half
+        self.device = device
+        self.codes = torch.from_numpy(codes).to(device)
+        self.trie = trie or Trie.build(codes, catalogue_items, model.s.sizes).to(device)
+        self.term = None if term is None else torch.from_numpy(term.astype(np.float32)).to(device)
+        self.width = min(beams, LIST_SIZE)  # a request's answer
+
+    @torch.no_grad()
+    def search_output(self, history: np.ndarray, hist_len: np.ndarray):
+        """The search's own output on the device: items [b, beams] (-1: none) and scores."""
+        h = torch.from_numpy(np.where(history >= 0, history, 0)).to(self.device)
+        n = torch.from_numpy(hist_len.astype(np.int64)).to(self.device)
+        return self.search(self.model, self.codes[h], n, self.trie, self.beams)
+
+    @torch.no_grad()
+    def lists(self, history: np.ndarray, hist_len: np.ndarray) -> tuple[torch.Tensor, ...]:
+        """The reported list on the device, before it is cut to 50: items and scores, best
+        first; with the term, the listed items' scores with the term added."""
+        items, scores = self.search_output(history, hist_len)
+        scores = scores.float()
+        if self.term is not None:
+            scores = torch.where(items >= 0, scores + self.term[items.clamp_min(0)], -torch.inf)
+            scores, order = scores.sort(dim=1, descending=True)
+            items = items.gather(1, order)
+        return items, scores
+
+    def __call__(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
+        return self.lists(history, hist_len)[0][:, : self.width].cpu().numpy()  # best first
+
+
+@dataclass
+class TowerTable:
+    """The content two-tower's item vectors of the catalogue, computed once, as an index holds
+    them, with the prior's offset of each (8.12-d), and the map from an item index to its row."""
+
+    vectors: np.ndarray  # float32 [catalogue, dim]
+    offset: np.ndarray  # float32 [catalogue]: what the prior adds to the cosine
+    items: np.ndarray  # int64 [catalogue]: the item index of each row
+    row_of_item: np.ndarray  # int64 [n_items]: the row of an item, -1 outside the catalogue
+
+
+def tower_table(tower, text: np.ndarray, offset: np.ndarray, in_catalogue: np.ndarray,
+                device: str, chunk: int = 65536) -> TowerTable:  # fmt: skip
+    """The tower's vectors of the catalogue's items; `offset` [n_items] is the prior's term."""
+    items = np.flatnonzero(in_catalogue)
+    out = []
+    with torch.no_grad():
+        for s in range(0, len(items), chunk):
+            t = torch.from_numpy(text[items[s : s + chunk]].astype(np.float32)).to(device)
+            out.append(tower.item_vectors(t).float().cpu().numpy())
+    row = np.full(len(in_catalogue), -1, dtype=np.int64)
+    row[items] = np.arange(len(items))
+    return TowerTable(np.concatenate(out), offset[items].astype(np.float32), items, row)
+
+
+def _rows(table: TowerTable, history: np.ndarray) -> np.ndarray:
+    rows = table.row_of_item[np.where(history >= 0, history, 0)]
+    if (rows[history >= 0] < 0).any():
+        raise ValueError("a history item lies outside the catalogue")
+    return np.where(history >= 0, rows, 0)
+
+
+class ExactPath:
+    """The content two-tower's exact scoring on the GPU (8.12-d (a)): the query, one product
+    with every catalogue item's vector, the prior's offset, the first 50."""
+
+    def __init__(self, tower, table: TowerTable, device: str):
+        self.tower, self.table, self.device = tower.eval(), table, device
+        self.vectors = torch.from_numpy(table.vectors).to(device)
+        self.offset = torch.from_numpy(table.offset).to(device)
+        self.items = torch.from_numpy(table.items).to(device)
+        self.width = min(LIST_SIZE, len(table.items))
+
+    @torch.no_grad()
+    def scores(self, history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
+        """[b, catalogue]: cosine plus the prior's offset."""
+        rows = torch.from_numpy(_rows(self.table, history)).to(self.device)
+        n = torch.from_numpy(hist_len.astype(np.int64)).to(self.device)
+        q = self.tower.queries(self.vectors[rows], n)
+        return q @ self.vectors.T + self.offset[None, :]
+
+    @torch.no_grad()
+    def __call__(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
+        top = self.scores(history, hist_len).topk(self.width, dim=1).indices
+        return self.items[top].cpu().numpy()
+
+
+def ann_vectors(table: TowerTable) -> np.ndarray:
+    """The index's vectors: [item vector, prior offset], so that <[q, 1], [v, o]> = q.v + o."""
+    return np.ascontiguousarray(np.concatenate([table.vectors, table.offset[:, None]], 1))
+
+
+def build_ann(table: TowerTable, m: int, ef_construction: int, seed: int, threads: int):
+    """An HNSW index (hnswlib, inner product) over `ann_vectors`, labelled by the table's row.
+    Returns the index and its build time in seconds."""
+    import hnswlib
+
+    x = ann_vectors(table).astype(np.float32)
+    index = hnswlib.Index(space="ip", dim=x.shape[1])
+    index.init_index(max_elements=len(x), ef_construction=ef_construction, M=m,
+                     random_seed=seed)  # fmt: skip
+    t = time.perf_counter()
+    index.add_items(x, np.arange(len(x)), num_threads=threads)
+    return index, time.perf_counter() - t
+
+
+class AnnPath:
+    """The content two-tower with an HNSW index on the CPU (8.12-d (b)): the query on the CPU
+    with `threads` threads, then the index searched at `ef` with as many."""
+
+    def __init__(self, tower_cpu, table: TowerTable, index, ef: int, threads: int):
+        self.tower, self.table, self.index = tower_cpu.eval(), table, index
+        self.ef, self.threads = ef, threads
+        self.vectors = torch.from_numpy(table.vectors)
+        self.width = min(LIST_SIZE, len(table.items))
+
+    @torch.no_grad()
+    def queries(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
+        if torch.get_num_threads() != self.threads:  # a row's warm-up batch sets it, once
+            torch.set_num_threads(self.threads)
+        rows = torch.from_numpy(_rows(self.table, history))
+        q = self.tower.queries(self.vectors[rows], torch.from_numpy(hist_len.astype(np.int64)))
+        return np.concatenate([q.numpy(), np.ones((len(q), 1), np.float32)], 1)
+
+    def labelled(self, history: np.ndarray, hist_len: np.ndarray) -> tuple[np.ndarray, ...]:
+        """The table rows of the list, best first, and their scores (the inner products)."""
+        self.index.set_ef(self.ef)  # hnswlib searches with max(ef, k)
+        rows, dist = self.index.knn_query(self.queries(history, hist_len), k=self.width,
+                                          num_threads=self.threads)  # fmt: skip
+        return rows.astype(np.int64), 1.0 - dist  # hnswlib's "ip" distance is 1 - <a, b>
+
+    def __call__(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
+        return self.table.items[self.labelled(history, hist_len)[0]]
+
+
+# --- A row's timing -------------------------------------------------------------------------
+
+
+def time_row(
+    run: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    sample: Sample,
+    batch: int,
+    device: str,
+    max_batches: int = 256,
+    warmup: int = 3,
+) -> dict:
+    """Time `run` on up to `max_batches` batches of `batch` cases of the sample, from its first
+    case on, after `warmup` batches (8.12-c). Each batch must answer `run.width` items a case
+    (50, or the whole catalogue if it is smaller). Raises torch.OutOfMemoryError when it does
+    not fit."""
+    batches = min(max_batches, len(sample) // batch)
+    if batches < 1:
+        raise ValueError(f"a sample of {len(sample)} has no batch of {batch}")
+    for i in range(warmup):
+        j = i % batches
+        run(*sample.part(j * batch, (j + 1) * batch))
+    times = np.empty(batches)
+    for i in range(batches):
+        h, n = sample.part(i * batch, (i + 1) * batch)
+        _sync(device)
+        t = time.perf_counter()
+        out = run(h, n)
+        _sync(device)
+        times[i] = time.perf_counter() - t
+        width = getattr(run, "width", LIST_SIZE)
+        if not isinstance(out, np.ndarray) or out.shape != (batch, width):
+            raise RuntimeError(f"a path answered {getattr(out, 'shape', type(out))}")
+    tail = (
+        {"p99_ms": float(np.percentile(times, 99) * 1e3)}
+        if batches >= 100
+        else {"slowest_ms": float(times.max() * 1e3)}
+    )
+    return {"batch": batch, "batches": batches, "median_ms": float(np.median(times) * 1e3),
+            **tail, "cases_per_s": float(batch * batches / times.sum())}  # fmt: skip
+
+
+def median_of_repeats(repeats: list[dict]) -> dict:
+    """A row's numbers as the median of its repeats, each with its range (8.12-c)."""
+    out = {k: repeats[0][k] for k in ("batch", "batches")}
+    for key in ("median_ms", "p99_ms", "slowest_ms", "cases_per_s"):
+        values = [r[key] for r in repeats if key in r]
+        if values:
+            out[key] = float(statistics.median(values))
+            out[f"{key}_range"] = [float(min(values)), float(max(values))]
+    out["repeats"] = len(repeats)
+    return out
+
+
+# --- What the lists are worth, and whether two agree ----------------------------------------
+
+
+def list_ranks(items: np.ndarray, scores: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """The target's 1-based rank in each case's list by the harness's rule (8.3-f): 1 + the
+    listed items scored higher + those scored equal with a smaller index; MISS when the target is
+    not listed. Places holding no item (-1, or a score of -inf) do not count."""
+    listed = (items >= 0) & np.isfinite(scores)
+    at = listed & (items == target[:, None])
+    found = at.any(1)
+    t = np.where(found, np.where(at, scores, -np.inf).max(1), -np.inf)
+    higher = (listed & (scores > t[:, None])).sum(1)
+    tied = (listed & (scores == t[:, None]) & (items < target[:, None])).sum(1)
+    return np.where(found, 1 + higher + tied, MISS)
+
+
+def list_metrics(ranks: np.ndarray, seen: np.ndarray) -> dict:
+    """Recall@50 and NDCG@10 over all, seen and unseen cases (8.12-d, 8.12-e)."""
+
+    def block(r: np.ndarray) -> dict:
+        return {"cases": int(r.size), "recall@50": float((r <= 50).mean()),
+                "ndcg@10": float(np.where(r <= 10, 1.0 / np.log2(1.0 + r), 0.0).mean())}  # fmt: skip
+
+    return {"all": block(ranks), "seen": block(ranks[seen]), "unseen": block(ranks[~seen])}
+
+
+def compare_searches(items: np.ndarray, scores: np.ndarray, ref_items: np.ndarray,
+                     ref_scores: np.ndarray, shown: int = 5) -> dict:  # fmt: skip
+    """A rung's search output against rung (1)'s (8.12-e): the cases compared, those whose items
+    differ in any place, the largest difference between two scores at the same place where both
+    hold an item, and up to `shown` differing cases with the places that changed."""
+    differ = (items != ref_items).any(1)
+    both = (items >= 0) & (ref_items >= 0)
+    gap = np.abs(np.where(both, scores, 0.0) - np.where(both, ref_scores, 0.0))
+    out = {"cases": len(items), "cases_differing": int(differ.sum()),
+           "largest_score_difference": float(gap.max()) if gap.size else 0.0, "shown": []}  # fmt: skip
+    for case in np.flatnonzero(differ)[:shown]:
+        places = np.flatnonzero(items[case] != ref_items[case])
+        out["shown"].append({
+            "case": int(case),
+            "places": places.tolist(),
+            "items": items[case, places].tolist(),
+            "scores": scores[case, places].tolist(),
+            "reference_items": ref_items[case, places].tolist(),
+            "reference_scores": ref_scores[case, places].tolist(),
+        })  # fmt: skip
+    return out
+
+
+def overlap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Per case, the share of b's listed items that a also lists."""
+    listed = b >= 0
+    hit = ((a[:, :, None] == b[:, None, :]) & listed[:, None, :]).any(1).sum(1)
+    return hit / np.maximum(listed.sum(1), 1)
+
+
+# --- The hardware a record names ------------------------------------------------------------
+
+
+def machine(device: str) -> dict:
+    """The GPU, the CPU model and the cores this process may use, and the library versions."""
+    cpu, flags = platform.processor(), []
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name") and cpu == platform.processor():
+                cpu = line.split(":", 1)[1].strip()
+            if line.startswith("flags") and not flags:
+                have = set(line.split(":", 1)[1].split())
+                flags = [f for f in ("avx2", "fma", "avx512f") if f in have]
+    except OSError:
+        pass
+    try:
+        cpu_max = Path("/sys/fs/cgroup/cpu.max").read_text().strip()
+    except OSError:
+        cpu_max = None
+    affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+    out = {"device": device, "cpu_model": cpu, "cpu_flags": flags, "os_cpu_count": os.cpu_count(),
+           "cpus_in_affinity": affinity, "cgroup_cpu_max": cpu_max,
+           "omp_num_threads": os.environ.get("OMP_NUM_THREADS"), "torch": torch.__version__}  # fmt: skip
+    if device == "cuda":
+        p = torch.cuda.get_device_properties(0)
+        out |= {"gpu": p.name, "gpu_memory_gb": round(p.total_memory / 1e9, 1),
+                "cuda": torch.version.cuda}  # fmt: skip
+    return out
+
+
+def to_json(record: dict) -> str:
+    return json.dumps(record, indent=1, default=float)
+
+
+# --- The campaign -----------------------------------------------------------------------------
+
+
+def threads_available(fallback: int) -> tuple[int, str]:
+    """How many threads "all of the container's cores" is (8.12-d): the CPU time the cgroup
+    allows (cpu.max), else `fallback`. Returns it and where it came from."""
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        if quota != "max":
+            return max(1, round(int(quota) / int(period))), "cgroup cpu.max"
+    except (OSError, ValueError):
+        pass
+    return fallback, "configuration"
+
+
+def grid(lat: dict, reported_beams: int, headline: bool, ann_ef: int | None = None) -> list[dict]:
+    """The rows of a campaign (8.12-b, 8.12-c, 8.12-d). A decoder row is a rung (0, 1, 2, or
+    "half": rung 2 in bfloat16) and a list: "reported" (`reported_beams` beams, as the validation
+    records chose them, with the window's term), "own" (`[latency] own_beams` beams, no term) or
+    "published" (a published setting, no term).
+    `headline`: the rows of the second GPU, at batches of 1 and 32 and at the largest size of
+    the grid that fits ("largest"), and the ANN index at `ann_ef` only."""
+    rungs = [0, 1, 2, "half"]
+    lists = {"own": int(lat["own_beams"]), "reported": int(reported_beams)}
+    if headline:
+        if ann_ef is None:
+            raise ValueError("the headline rows take the ef chosen on the first GPU")
+        dec_batches, tower_batches = [1, 32, "largest"], [1, 32, "largest"]
+        efs = [int(ann_ef)]
+    else:
+        dec_batches = [int(b) for b in lat["batches"]]
+        tower_batches = [int(b) for b in lat["tower_batches"]]
+        efs = [int(e) for e in lat["efs"]]
+    rows = [{"path": "decoder", "rung": r, "list": name, "beams": beams, "batch": b}
+            for r in rungs for name, beams in lists.items() for b in dec_batches]  # fmt: skip
+    if not headline:  # a published setting the grid does not hold already, for context
+        extra = [(int(beams), int(b)) for beams, b in lat["published"]
+                 if not (int(beams) == lists["own"] and int(b) in dec_batches)]  # fmt: skip
+        rows += [{"path": "decoder", "rung": r, "list": "published", "beams": beams, "batch": b}
+                 for beams, b in extra for r in (0, 1, 2)]  # fmt: skip
+    rows += [{"path": "exact", "batch": b} for b in tower_batches]
+    ann_batches = [int(b) for b in lat["tower_batches"]]  # the CPU has no memory limit to find
+    rows += [{"path": "ann", "ef": ef, "threads": "all", "batch": b}
+             for ef in efs for b in ann_batches]  # fmt: skip
+    rows += [{"path": "ann", "ef": ef, "threads": 1, "batch": 1} for ef in efs]
+    return rows
+
+
+def row_key(row: dict) -> str:
+    return json.dumps({k: v for k, v in row.items() if k != "batch"}, sort_keys=True)
+
+
+def largest_candidates(row: dict, lat: dict) -> list[int]:
+    """The sizes a "largest" row tries, largest first: the grid's sizes from 32 up (8.12-b). If
+    only 32 fits, the row repeats the row of 32."""
+    sizes = lat["tower_batches"] if row["path"] == "exact" else lat["batches"]
+    out = sorted((int(b) for b in sizes if int(b) >= 32), reverse=True)
+    if not out:
+        raise ValueError(f"no size of 32 or more in the grid for {row_key(row)}")
+    return out
+
+
+def _is_oom(e: BaseException) -> bool:
+    return isinstance(e, torch.OutOfMemoryError) or "out of memory" in str(e).lower()
+
+
+def run_grid(rows: list[dict], make_path: Callable[[dict], Callable], sample: Sample,
+             lat: dict, device: str, log: Callable[[str], None] = print) -> list[dict]:  # fmt: skip
+    """Time every row `repeats` times, each time in an order shuffled with `order_seed` plus the
+    repeat; a row's numbers are the median of its repeats with their range (8.12-c). A row that
+    does not fit the GPU's memory in its first repeat is recorded as not fitting and not tried
+    again; a "largest" row takes, in its first repeat, the largest size that fits."""
+    repeats, seed = int(lat["repeats"]), int(lat["order_seed"])
+    timed: dict[int, list[dict]] = {i: [] for i in range(len(rows))}
+    resolved: dict[int, int] = {}
+    not_fitting: dict[int, list[int]] = {i: [] for i in range(len(rows))}
+    for rep in range(repeats):
+        order = np.random.default_rng(seed + rep).permutation(len(rows))
+        for i in order:
+            row = rows[i]
+            if rep > 0 and i not in resolved:
+                continue  # it did not fit in the first repeat
+            sizes = (
+                [resolved[i]]
+                if i in resolved
+                else (largest_candidates(row, lat) if row["batch"] == "largest" else [row["batch"]])
+            )
+            for b in sizes:
+                try:
+                    r = time_row(make_path(row), sample, b, device, int(lat["max_batches"]),
+                                 int(lat["warmup"]))  # fmt: skip
+                except Exception as e:
+                    if not _is_oom(e):
+                        raise
+                    if device == "cuda":
+                        torch.cuda.empty_cache()
+                    not_fitting[i].append(b)
+                    log(f"repeat {rep}: {row_key(row)} batch {b}: does not fit")
+                    continue
+                resolved[i] = b
+                timed[i].append(r)
+                log(f"repeat {rep}: {row_key(row)} batch {b}: {r['median_ms']:.2f} ms, "
+                    f"{r['cases_per_s']:.0f} cases/s")  # fmt: skip
+                break
+    out = []
+    for i, row in enumerate(rows):
+        entry = {**row, "batch_asked": row["batch"]}
+        entry.pop("batch")
+        if timed[i]:
+            entry |= median_of_repeats(timed[i]) | {"fits": True}
+        else:
+            entry |= {"fits": False}
+        if not_fitting[i]:
+            entry["batches_not_fitting"] = sorted(set(not_fitting[i]))
+        out.append(entry)
+    return out
+
+
+def _search_outputs(path: DecoderPath, sample: Sample, n: int, chunk: int):
+    items, scores = [], []
+    for s in range(0, n, chunk):
+        i, sc = path.search_output(*sample.part(s, min(s + chunk, n)))
+        items.append(i.cpu().numpy())
+        scores.append(sc.float().cpu().numpy())
+    return np.concatenate(items), np.concatenate(scores)
+
+
+def _reported(path: DecoderPath, sample: Sample, n: int, chunk: int):
+    """The lists a path reports, before the cut to 50: what the metrics read (8.11-d)."""
+    items, scores = [], []
+    for s in range(0, n, chunk):
+        i, sc = path.lists(*sample.part(s, min(s + chunk, n)))
+        items.append(i.cpu().numpy())
+        scores.append(sc.cpu().numpy())
+    return np.concatenate(items), np.concatenate(scores)
+
+
+def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
+    """On the first `check_cases` cases (8.12-e): each rung's search output against rung (1)'s
+    at both beam widths; the lists' Recall@50 and NDCG@10; and the half-precision lists against
+    rung (2)'s: the share identical, the mean share of items in common, and both lists' metrics.
+    `paths[(rung, list)]` is a DecoderPath."""
+    n = min(int(lat["check_cases"]), len(sample))
+    chunk = int(lat["check_chunk"])
+    target, seen = sample.target[:n], sample.seen[:n]
+    out: dict = {"cases": n, "identity": {}, "metrics": {}, "half": {}}
+    for name in ("own", "reported"):
+        ref = _search_outputs(paths[(1, name)], sample, n, chunk)
+        for rung in (0, 2):
+            got = _search_outputs(paths[(rung, name)], sample, n, chunk)
+            out["identity"][f"rung{rung}_{name}"] = compare_searches(*got, *ref)
+        for rung in (0, 1, 2, "half"):
+            items, scores = _reported(paths[(rung, name)], sample, n, chunk)
+            out["metrics"][f"rung{rung}_{name}"] = list_metrics(
+                list_ranks(items, scores, target), seen
+            )
+            if rung == 2:
+                full = items[:, :LIST_SIZE]
+            if rung == "half":
+                half = items[:, :LIST_SIZE]
+                out["half"][name] = {
+                    "share_identical": float((half == full).all(1).mean()),
+                    "mean_share_in_common": float(overlap(half, full).mean()),
+                }
+    return out
+
+
+def check_ann(exact: ExactPath, ann_paths: dict, sample: Sample, lat: dict) -> dict:
+    """On the first `check_cases` cases (8.12-d): the exact lists' metrics (the target's rank
+    over the whole catalogue), and for each ef the mean share of the exact list's 50 items its
+    list holds and its metrics; then the ef the cost comparison uses: the smallest whose share
+    is at least `ann_share`, else the largest (fixed before the campaign)."""
+    n = min(int(lat["check_cases"]), len(sample))
+    chunk = int(lat["check_chunk"])
+    target, seen = sample.target[:n], sample.seen[:n]
+    rows_t = exact.table.row_of_item[target]
+    exact_rows, exact_ranks = [], []
+    with torch.no_grad():
+        for s in range(0, n, chunk):
+            sc = exact.scores(*sample.part(s, min(s + chunk, n)))
+            exact_rows.append(sc.topk(exact.width, dim=1).indices.cpu().numpy())
+            t = torch.from_numpy(rows_t[s : s + chunk]).to(sc.device)
+            ts = sc.gather(1, t[:, None])
+            index = torch.arange(sc.shape[1], device=sc.device)[None, :]
+            rank = 1 + (sc > ts).sum(1) + ((sc == ts) & (index < t[:, None])).sum(1)
+            exact_ranks.append(rank.cpu().numpy())
+    exact_rows = np.concatenate(exact_rows)
+    out = {"cases": n, "exact": list_metrics(np.concatenate(exact_ranks), seen), "efs": {}}
+    for ef, path in sorted(ann_paths.items()):
+        rows, scores = [], []
+        for s in range(0, n, chunk):
+            r, sc = path.labelled(*sample.part(s, min(s + chunk, n)))
+            rows.append(r)
+            scores.append(sc)
+        rows, scores = np.concatenate(rows), np.concatenate(scores)
+        ranks = list_ranks(rows, scores, rows_t)  # rows are in item-index order: the same ties
+        out["efs"][str(ef)] = {"ef_effective": max(ef, path.width),
+                               "share_of_exact": float(overlap(rows, exact_rows).mean()),
+                               **list_metrics(ranks, seen)}  # fmt: skip
+    share = float(lat["ann_share"])
+    reaching = [int(e) for e, v in out["efs"].items() if v["share_of_exact"] >= share]
+    out["chosen_ef"] = min(reaching) if reaching else max(int(e) for e in out["efs"])
+    out["chosen_by"] = (
+        f"smallest ef with a share of at least {share}"
+        if reaching
+        else (f"no ef reaches a share of {share}: the largest")
+    )
+    return out
+
+
+def run_campaign(
+    cfg: dict,
+    checkpoint_dir: Path,
+    device: str,
+    scoring: dict,
+    digests: dict,
+    headline: bool = False,
+    ann_ef: int | None = None,
+    log: Callable[[str], None] = print,
+) -> dict:
+    """One container's campaign (8.12): the sample, the decoder's seed `[latency] seed` with the
+    three rungs and half precision, the content two-tower's same seed on the GPU and with an
+    HNSW index on the CPU, the checks, then the grid. `scoring`: what each reported list adds,
+    as the caller read it from the validation records (gvcr.m2.runs.reported_scoring of
+    "genret" and "content"); `digests`: the checkpoints' digests in those records, which the
+    files timed must have. Returns the record; the caller adds its commit and writes it."""
+    from gvcr.m2 import content as content_mod
+    from gvcr.m2 import genret_train, runs
+    from gvcr.m2.harness import load_dataset, training
+    from gvcr.m2.text import load_embeddings
+    from gvcr.provenance import file_digest
+
+    t0 = time.perf_counter()
+    lat, ev = cfg["latency"], cfg["eval"]
+    cap, seed = int(ev["history_cap"]), int(lat["seed"])
+    precision = str(lat["matmul_precision"])
+    torch.set_float32_matmul_precision(precision)
+    window, prior = scoring["genret"]["window"], scoring["content"]["prior"]
+    ds = load_dataset(cfg)  # without the test period's rows
+    catalogue_mask = catalogue(ds, "valid")
+    in_cat = np.flatnonzero(catalogue_mask)
+    sample = sample_cases(ds, cap, int(lat["sample"]), int(lat["sample_seed"]))
+    tr = training(ds, cap)
+    log(f"{len(sample)} validation cases; catalogue of {len(in_cat)} items")
+
+    names = {s: runs.checkpoint_name(cfg, s, seed) for s in ("genret", "content")}
+    for name in names.values():
+        if file_digest(checkpoint_dir / name) != digests[name]:
+            raise RuntimeError(f"{name} is not the checkpoint its validation record describes")
+
+    model, codes = genret_train.load_best(checkpoint_dir / names["genret"], device)
+    trie = Trie.build(codes, in_cat, model.s.sizes).to(device)
+    days, start = int(window["days"]), int(cfg["split"]["valid_start_ms"])
+    term = float(window["beta"]) * runs.window_term(tr, days, start)
+    beams = {"own": int(lat["own_beams"]), "reported": int(window["beams"])}
+    widths = [*beams.values(), *(int(b) for b, _ in lat["published"])]
+    if min(widths) < min(LIST_SIZE, len(in_cat)):
+        raise ValueError(f"beam widths {widths}: a request's answer is {LIST_SIZE} items")
+
+    c = cfg["content"]
+    vectors = load_embeddings(cfg)
+    offset = float(prior["beta"]) * float(c["temperature"]) * runs.content_prior(cfg, "content", tr)
+    tower = content_mod.load_best(c, checkpoint_dir / names["content"], device, vectors,
+                                  beta=float(prior["beta"]))  # fmt: skip
+    tower_cpu = content_mod.load_best(c, checkpoint_dir / names["content"], "cpu", vectors,
+                                      beta=float(prior["beta"]))  # fmt: skip
+    table = tower_table(tower, vectors, offset.astype(np.float32), catalogue_mask, device)
+    del vectors
+    threads, threads_from = threads_available(int(lat["fallback_threads"]))
+    index, build_s = build_ann(table, int(lat["ann_m"]), int(lat["ann_ef_construction"]),
+                               int(lat["ann_seed"]), threads)  # fmt: skip
+    log(f"HNSW index of {index.get_current_count()} vectors built in {build_s:.0f} s "
+        f"on {threads} threads")  # fmt: skip
+
+    cache: dict = {}
+
+    def decoder(rung, b: int, with_term: bool) -> DecoderPath:
+        key = ("decoder", rung, b, with_term)
+        if key not in cache:
+            cache[key] = DecoderPath(model, codes, in_cat, 2 if rung == "half" else rung, b,
+                                     term if with_term else None, device, half=rung == "half",
+                                     trie=trie)  # fmt: skip
+        return cache[key]
+
+    def make_path(row: dict):
+        if row["path"] == "decoder":
+            return decoder(row["rung"], int(row["beams"]), row["list"] == "reported")
+        if row["path"] == "exact":
+            return cache.setdefault("exact", ExactPath(tower, table, device))
+        n = threads if row["threads"] == "all" else int(row["threads"])
+        key = ("ann", int(row["ef"]), n)
+        return cache.setdefault(key, AnnPath(tower_cpu, table, index, int(row["ef"]), n))
+
+    checks = {"decoder": check_decoder(
+        {(r, name): decoder(r, beams[name], name == "reported")
+         for r in (0, 1, 2, "half") for name in beams}, sample, lat)}  # fmt: skip
+    efs = [int(ann_ef)] if headline else [int(e) for e in lat["efs"]]
+    checks["ann"] = check_ann(cache.setdefault("exact", ExactPath(tower, table, device)),
+                              {ef: make_path({"path": "ann", "ef": ef, "threads": "all"})
+                               for ef in efs}, sample, lat)  # fmt: skip
+    log(f"checks: {json.dumps(checks['decoder']['identity'], default=float)[:400]}")
+    rows = run_grid(
+        grid(lat, beams["reported"], headline, ann_ef), make_path, sample, lat, device, log
+    )
+    return {
+        "experiment": "m2_latency",
+        "category": cfg["data"]["category"],
+        "headline": headline,
+        "machine": machine(device),
+        "threads": {"all": threads, "from": threads_from, "torch_default": torch.get_num_threads()},
+        "matmul_precision": precision,
+        "sample": {
+            "cases": len(sample),
+            "seed": int(lat["sample_seed"]),
+            "history_length_mean": float(sample.hist_len.mean()),
+            "catalogue_items": len(in_cat),
+        },
+        "decoder": {
+            "checkpoint": names["genret"],
+            "sha256_16": digests[names["genret"]],
+            "parameters": sum(p.numel() for p in model.parameters()),
+            "sizes": list(model.s.sizes),
+            "trie_nodes": [int(t.shape[0]) for t in trie.children],
+        },
+        "tower": {
+            "checkpoint": names["content"],
+            "sha256_16": digests[names["content"]],
+            "dim": int(table.vectors.shape[1]),
+        },
+        "scoring": scoring,
+        "ann": {
+            "m": int(lat["ann_m"]),
+            "ef_construction": int(lat["ann_ef_construction"]),
+            "seed": int(lat["ann_seed"]),
+            "threads": threads,
+            "build_seconds": build_s,
+            "bytes": int(index.index_file_size()),
+            "vectors": int(index.get_current_count()),
+            "dim": int(table.vectors.shape[1]) + 1,
+        },
+        "checks": checks,
+        "rows": rows,
+        "latency": lat,
+        "seconds": time.perf_counter() - t0,
+    }
+
+
+# --- What a campaign is launched with, and its record -----------------------------------------
+
+
+def campaign_inputs(cfg: dict) -> tuple[dict, dict]:
+    """What the reported lists add, read from the validation records of the timed seed's
+    configuration (gvcr.m2.runs.reported_scoring: never typed, 8.11-n), and the digests those
+    records give the timed checkpoints. Refused when a record is missing or adds nothing: the
+    campaign times the reported lists (8.12-c, 8.12-d)."""
+    from gvcr.m2 import runs
+
+    seed = int(cfg["latency"]["seed"])
+    scoring = {s: runs.reported_scoring(cfg, s) for s in ("genret", "content")}
+    if "beams" not in scoring["genret"].get("window", {}) or "prior" not in scoring["content"]:
+        raise ValueError(f"the reported lists add nothing to time: {scoring}")
+    digests = {}
+    for s in ("genret", "content"):
+        name = runs.checkpoint_name(cfg, s, seed)
+        digests[name] = runs.validated_digests(cfg, s)[name]
+    return scoring, digests
+
+
+def records(results_dir: Path, category: str | None = None, smoke: bool = False) -> list[dict]:
+    """The campaign's records, oldest first, without those of a dirty tree or a smoke run; with
+    `smoke`, a smoke run's records only."""
+    out = []
+    for path in sorted((Path(results_dir) / "latency").glob("*.json")):
+        r = json.loads(path.read_text())
+        kept = bool(r.get("smoke")) if smoke else not (r.get("dirty") or r.get("smoke"))
+        if not kept or (category and r.get("category") != category):
+            continue
+        out.append(r | {"_path": path.as_posix()})
+    return sorted(out, key=lambda r: r["written_at"])
+
+
+def chosen_ef(results_dir: Path, category: str, smoke: bool = False) -> int:
+    """The ef the full grid's last record chose by 8.12-d's rule: the headline rows time it."""
+    grids = [r for r in records(results_dir, category, smoke) if not r["headline"]]
+    if not grids:
+        raise FileNotFoundError("no record of the full grid: run it before the headline rows")
+    return int(grids[-1]["checks"]["ann"]["chosen_ef"])
+
+
+def write_record(cfg: dict, record: dict, gpu: str) -> Path:
+    """The record under <results_dir>/latency/, with the prices it is costed at and when they
+    were read (8.12-c), and the provenance of every record."""
+    from gvcr.provenance import provenance, write_result
+
+    kind = "headline" if record["headline"] else "grid"
+    stamp = record.get("launch_id") or time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+    name = f"{record['category']}-{gpu.rstrip('!')}-{kind}-{stamp}.json"
+    out = {**record, "gpu_requested": gpu, "prices": cfg["latency"]["prices"],
+           **provenance(cfg, seed=int(cfg["latency"]["seed"]))}  # fmt: skip
+    out.pop("git", None)  # the launch's commit is in the provenance (cfg["_git"])
+    return write_result(Path(cfg["paths"]["results_dir"]) / "latency" / name, out)

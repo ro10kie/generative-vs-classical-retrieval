@@ -31,6 +31,11 @@ REPO = Path(__file__).resolve().parents[3]
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
+    # hnswlib is built from source here, by default for the CPU of the machine that builds the
+    # image (-march=native), which need not be the CPU it runs on. It is built for x86-64-v3
+    # (AVX2, FMA) instead, which current x86 server CPUs run; the timing campaign records the
+    # CPU's flags with its rows (checkpoint 4's ANN rows, 8.12-d).
+    .env({"HNSWLIB_NO_NATIVE": "1", "CFLAGS": "-march=x86-64-v3"})
     .uv_sync(str(REPO), extra_options="--no-dev")
     .add_local_dir(str(REPO / "configs"), "/root/configs")
     .add_local_python_source("gvcr")
@@ -277,6 +282,54 @@ def kept_scores(launch_id: str) -> dict | None:
 
     volume.reload()
     path = Path(REMOTE_M2) / "results" / "test_scores" / f"{launch_id}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+@app.function(gpu="H100!", cpu=(8.0, 8.0), memory=65536, timeout=4 * 3600, volumes={REMOTE: volume})
+def latency_campaign(
+    config: str,
+    overrides: dict,
+    scoring: dict,
+    digests: dict,
+    launch_id: str,
+    headline: bool = False,
+    ann_ef: int | None = None,
+) -> dict:
+    """Checkpoint 4's timing campaign in one container (gvcr.m2.latency.run_campaign), on the
+    validation cases, from the checkpoints on the volume. The caller sets the GPU, the cores and
+    the memory from `[latency]` (`with_options`); "H100!" keeps Modal from running an H100
+    request on an H200, and a (request, limit) pair of cores caps the CPU at what is paid for.
+    A copy of the record is kept on the volume (results/latency_kept/), so that a caller that
+    stopped can still write it (`kept_latency`)."""
+    import json
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2.latency import run_campaign
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    record = run_campaign(cfg, Path(REMOTE_M2) / "checkpoints", "cuda", scoring, digests,
+                          headline=headline, ann_ef=ann_ef)  # fmt: skip
+    record |= {"launch_id": launch_id, "git": overrides["_git"]}
+    try:  # the copy is for a caller that stopped: failing to keep it must not cost the record
+        path = Path(cfg["paths"]["results_dir"]) / "latency_kept" / f"{launch_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record, default=float))
+        volume.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"the record was not kept on the volume: {type(e).__name__}: {e}", flush=True)
+    return record
+
+
+@app.function(cpu=1.0, memory=2048, timeout=600, volumes={REMOTE: volume})
+def kept_latency(launch_id: str) -> dict | None:
+    """The record a timing campaign kept on the volume, or None if it has not finished."""
+    import json
+
+    volume.reload()
+    path = Path(REMOTE_M2) / "results" / "latency_kept" / f"{launch_id}.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 

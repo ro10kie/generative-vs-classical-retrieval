@@ -33,3 +33,19 @@ b = [{dec_layers = 2}]
 [rounds.content]
 a = [{batch_size = 32}]
 b = [{temperature = 0.1}]
+
+# The timing campaign on the stand-in's tiny models, on this machine's CPU: a few cases, short
+# rows, two repeats (numbers never reported).
+[latency]
+sample = 96
+check_cases = 48
+check_chunk = 16
+max_batches = 4
+warmup = 1
+repeats = 2
+batches = [1, 8, 32]
+tower_batches = [1, 8, 32]
+published = [[50, 32], [60, 8]]
+efs = [16, 64]
+ann_ef_construction = 40
+fallback_threads = 2

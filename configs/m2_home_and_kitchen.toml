@@ -163,3 +163,41 @@ b = [  # 8.11-e, round B: temperature 0.1 and a learning rate of 0.003, each at 
   {n_uniform = 0, logq = "none", batch_size = 16384, dim = 256, hidden = 512, item_hidden = 1024, temperature = 0.1, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2], query_skip = false},
   {n_uniform = 0, logq = "none", batch_size = 16384, dim = 256, hidden = 512, item_hidden = 1024, lr = 0.003, max_epochs = 60, patience = 10, prior_betas = [0, 0.25, 0.5, 0.75, 1, 1.5, 2], query_skip = false},
 ]
+
+# Checkpoint 4's timing campaign (docs/design.md, 8.12-b, 8.12-c, 8.12-d), fixed before it runs.
+# What the reported lists add (the decoder's beam width and term, the tower's prior) is no key
+# here: it is read from the validation records of each rung's seed 0, as for the test period.
+[latency]
+seed = 0                          # the decoder's and the content two-tower's seed that is timed
+sample = 65536                    # validation cases drawn with sample_seed, the same for every row
+sample_seed = 0
+check_cases = 16384               # the sample's first cases: identical lists, the ANN's share of
+check_chunk = 64                  # the exact lists; cases decoded at once for these checks
+max_batches = 256                 # a row times up to this many batches, from the first case on
+warmup = 3
+repeats = 3                       # the whole grid, each time in an order shuffled with
+order_seed = 0                    # order_seed + the repeat
+matmul_precision = "high"         # float32 with TF32 matrix products, as evaluated
+own_beams = 50                    # the run's own list: 50 beams, no term
+batches = [1, 8, 32, 128, 512]
+tower_batches = [1, 8, 32, 128, 512, 2048]
+published = [[50, 32], [100, 128]]  # (beams, batch) of the two published points, for context
+efs = [16, 32, 64, 128, 256, 512]
+ann_m = 32                        # M1's index settings (6.3)
+ann_ef_construction = 200
+ann_seed = 0
+ann_share = 0.95                  # the ef of the cost comparison: the smallest whose lists hold on
+                                  # average this share of the exact lists' 50 items
+fallback_threads = 16             # if the container's cgroup names no CPU limit: 8 physical
+                                  # cores of 2 threads each
+gpu = "H100!"                     # "!": Modal may otherwise run an H100 request on an H200
+headline_gpu = "L4"
+cores = 8.0                       # the container's physical cores, requested and capped
+memory_gib = 64
+
+[latency.prices]                  # modal.com/pricing, read again on the day of the campaign:
+read = "2026-12-09"               # dollars a second, as printed
+h100 = 0.001192
+l4 = 0.000206
+core = 0.0000131                  # a physical core
+gib = 0.00000222                  # a GiB of memory
