@@ -347,6 +347,54 @@ def latency_profile(
     return run_profile(cfg, Path(REMOTE_M2) / "checkpoints", scoring, digests, rungs)
 
 
+@app.function(cpu=4.0, memory=8192, timeout=4 * 3600, volumes={REMOTE: volume})
+def download_images(config: str, overrides: dict, urls: list, items: list | None = None) -> dict:
+    """Fetch the main images of `items` (default all) into the volume and keep the manifest
+    there (gvcr.m2.images, 8.12-g); returns the manifest. `urls`: every item's main image's
+    address, read from the metadata by the caller."""
+    import json
+    import os
+
+    from gvcr.config import load_config
+    from gvcr.m2 import images
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    manifest = images.download_images(urls, images.images_root(cfg), items)
+    if items is None:  # the whole download: its manifest is what the encoding reads
+        (images.images_root(cfg) / "manifest.json").write_text(json.dumps(manifest))
+    volume.commit()
+    return manifest
+
+
+@app.function(gpu="L4", cpu=8.0, memory=32768, timeout=3600, volumes={REMOTE: volume})
+def embed_images(config: str, overrides: dict) -> dict:
+    """Download the pinned CLIP files into the volume, then encode every item's main image
+    (gvcr.m2.images.embed_images, 8.12-g) from the download's manifest; the vectors are kept on
+    the volume. Decoding and resizing the pictures runs on the cores; the GPU encodes them."""
+    import json
+    import os
+
+    import torch
+
+    from gvcr.config import load_config
+    from gvcr.m2 import images
+    from gvcr.m2.download import IMAGE_ENCODER, download_model
+
+    os.chdir("/root")
+    volume.reload()
+    cfg = load_config(config, overrides=remote_overrides(overrides))
+    fetched = download_model(Path(cfg["paths"]["data_dir"]), IMAGE_ENCODER)
+    volume.commit()
+    manifest = json.loads((images.images_root(cfg) / "manifest.json").read_text())
+    torch.set_float32_matmul_precision("highest")  # float32 products, as the text vectors
+    record = images.embed_images(cfg, manifest, device="cuda")
+    volume.commit()
+    return {**record, "model_files": fetched, "gpu": torch.cuda.get_device_name(),
+            "matmul_precision": "highest"}  # fmt: skip
+
+
 @app.function(cpu=1.0, memory=2048, timeout=600, volumes={REMOTE: volume})
 def kept_latency(launch_id: str) -> dict | None:
     """The record a timing campaign kept on the volume, or None if it has not finished."""

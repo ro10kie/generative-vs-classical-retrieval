@@ -126,6 +126,22 @@ PINNED_MODELS: dict[str, list[PinnedFile]] = {
     ],
 }  # fmt: skip
 
+# The image encoder of the image ablation (docs/design.md, 8.12-g): the publisher's repository at
+# commit 3d74acf, read from https://huggingface.co/api/models/openai/clip-vit-base-patch32/tree/
+# at that commit on 2026-12-09. The weights exist there only as a pickle (pytorch_model.bin), read
+# with torch.load(..., weights_only=True) (gvcr.m2.images); the image processor's configuration;
+# not the tokenizer, which encoding images does not need.
+IMAGE_ENCODER = "clip-vit-base-patch32"
+_CLIP = {"repo": "openai/clip-vit-base-patch32", "repo_type": "models",
+         "revision": "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"}  # fmt: skip
+PINNED_MODELS[IMAGE_ENCODER] = [
+    PinnedFile("pytorch_model.bin", 605_247_071,
+               "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f", **_CLIP),
+    PinnedFile("config.json", 4_186, None, "a2a88b96561196777ca173b15309ea859f4d2ce0", **_CLIP),
+    PinnedFile("preprocessor_config.json", 316, None,
+               "5a12a1eb250987a4eee0e3e7d7338c4b22724be1", **_CLIP),
+]  # fmt: skip
+
 
 def model_dir(data_dir: Path, name: str) -> Path:
     return Path(data_dir) / "models" / name
