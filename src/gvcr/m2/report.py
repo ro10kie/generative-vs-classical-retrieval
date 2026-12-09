@@ -334,6 +334,7 @@ def m2_home_tables(cfg: dict) -> dict[str, pl.DataFrame]:
 # --- Checkpoint 4 (docs/design.md, 8.12) ------------------------------------------------------
 
 ABLATION_LABELS = {None: "residual k-means (frozen)", "rqvae": "RQ-VAE (SpecGR's settings)",
+                   "rqvae_restart": "RQ-VAE, unused codes restarted (control)",
                    "image": "text and image vectors, residual k-means"}  # fmt: skip
 
 
@@ -445,16 +446,29 @@ def _path_label(row: dict) -> str:
     return f"two-tower on the CPU, {what}, {threads}"
 
 
+def campaign_records(results_dir: Path, category: str = "Home_and_Kitchen") -> list[dict]:
+    """The campaign's newest pair of records: the last full grid, and the last headline run
+    written after it (which timed the CPU configuration that grid chose). Earlier runs stay in
+    the folder as they are; the tables and figures read this pair."""
+    from gvcr.m2.latency import records
+
+    found = records(results_dir, category)
+    grids = [r for r in found if not r["headline"]]
+    if not grids:
+        return []
+    grid = grids[-1]
+    heads = [r for r in found if r["headline"] and r["written_at"] >= grid["written_at"]]
+    return [grid, *heads[-1:]]
+
+
 def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
     """Each path of each campaign record (8.12-c): a request alone (batch 1: the median and the
     99th percentile, or the slowest batch where a row has fewer than 100 batches), the cases a
     second at the best batch size, and the cost of a million requests there at the container's
     price; the ANN rows also at the price of the cores and memory alone. Medians of three
     repeats."""
-    from gvcr.m2.latency import records
-
     rows = []
-    for rec in records(results_dir, category):
+    for rec in campaign_records(results_dir, category):
         price = _prices(rec)
         from gvcr.m2.latency import ann_key
 
@@ -492,10 +506,10 @@ def ann_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataF
     items, Recall@50 and NDCG@10 of its lists against the exact lists', the best cases a second
     on all threads and a request alone on one thread; the configuration the cost comparison
     uses is marked."""
-    from gvcr.m2.latency import ann_key, records
+    from gvcr.m2.latency import ann_key
 
     rows = []
-    for rec in records(results_dir, category):
+    for rec in campaign_records(results_dir, category):
         if rec["headline"]:
             continue
         ann = rec["checks"]["ann"]
@@ -521,27 +535,46 @@ def ann_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataF
 
 
 def identity_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
-    """The checks of identical lists of each campaign (8.12-e): each rung against rung 1 under
-    TF32 and under float32 products, and the half-precision lists against rung 2's."""
-    from gvcr.m2.latency import records
-
+    """The checks of identical lists of the newest campaign (8.12-e as reworded on 2026-12-09):
+    each rung's reported 50 items against rung 1's, the cases that differ in order and as a set,
+    under TF32 and under float32 products; the search's own output (every beam) against rung
+    1's; and rung 2 replayed from its CUDA graph against rung 2 run directly. A record made
+    before the reported lists were counted shows only the search's output."""
     rows = []
-    for rec in records(results_dir, category):
-        dec = rec["checks"]["decoder"]
-        f32 = rec["checks"].get("decoder_float32", {}).get("identity", {})
+    for rec in campaign_records(results_dir, category):
+        gpu = rec["machine"].get("gpu", "-")
+        dec, f32 = rec["checks"]["decoder"], rec["checks"].get("decoder_float32", {})
+        tf_rep, f_rep = dec.get("reported", {}), f32.get("reported", {})
         for key, v in dec["identity"].items():
-            w = f32.get(key, {})
-            rows.append({"GPU": rec["machine"].get("gpu", "-"), "against rung 1": key,
-                         "cases": str(v["cases"]), "differ, TF32": str(v["cases_differing"]),
-                         "differ, float32": str(w.get("cases_differing", "-")),
-                         "largest difference where equal, float32":
-                         f"{w['largest_score_difference']:.1e}" if w else "-"})  # fmt: skip
-        for name, h in dec["half"].items():
-            rows.append({"GPU": rec["machine"].get("gpu", "-"),
-                         "against rung 1": f"bfloat16 against rung 2, {name}",
-                         "cases": str(dec["cases"]),
-                         "differ, TF32": f"{1 - h['share_identical']:.3f} of cases",
-                         "differ, float32": "-",
-                         "largest difference where equal, float32":
-                         f"items in common {h['mean_share_in_common']:.3f}"})  # fmt: skip
+            rung, name = key[len("rung") :].rsplit("_", 1)
+            a, b = tf_rep.get(key, {}), f_rep.get(key, {})
+            w = f32.get("identity", {}).get(key, {})
+            rows.append({
+                "GPU": gpu, "rung against rung 1": rung, "list": name, "cases": str(v["cases"]),
+                "50 items differ in order, TF32 / float32":
+                    f"{a.get('differ_in_order', '-')} / {b.get('differ_in_order', '-')}",
+                "as a set, TF32 / float32":
+                    f"{a.get('differ_as_sets', '-')} / {b.get('differ_as_sets', '-')}",
+                "every beam differs, TF32 / float32":
+                    f"{v['cases_differing']} / {w.get('cases_differing', '-')}",
+            })  # fmt: skip
+        for name in ("own", "reported"):
+            half = tf_rep.get(f"runghalf_{name}")
+            if half:
+                rows.append({"GPU": gpu, "rung against rung 1": "half", "list": name,
+                             "cases": str(half["cases"]),
+                             "50 items differ in order, TF32 / float32": f"{half['differ_in_order']} / -",
+                             "as a set, TF32 / float32": f"{half['differ_as_sets']} / -",
+                             "every beam differs, TF32 / float32": "-"})  # fmt: skip
+            g, h = (
+                tf_rep.get(f"graph_against_direct_{name}"),
+                f_rep.get(f"graph_against_direct_{name}"),
+            )
+            if g:
+                rows.append({"GPU": gpu, "rung against rung 1": "graph against rung 2 run directly",
+                             "list": name, "cases": str(g["cases"]),
+                             "50 items differ in order, TF32 / float32": "-",
+                             "as a set, TF32 / float32": "-",
+                             "every beam differs, TF32 / float32":
+                             f"{g['cases_differing']} / {h['cases_differing'] if h else '-'}"})  # fmt: skip
     return pl.DataFrame(rows, strict=False)
