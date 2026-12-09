@@ -31,7 +31,7 @@ Validation cases only; no row of the test period is read. `docs/design.md`, 8.12
 
 **Technical decisions.** None beyond 8.12.
 
-**Next.** The owner goes through the harness; then the campaign. Meanwhile the profile of rung (1) and rung (2).
+**Next.** The profile of rung (1) and rung (2); then the campaign.
 
 ## 2026-12-09 (milestone 2, checkpoint 4: a timing pilot and the choices)
 
