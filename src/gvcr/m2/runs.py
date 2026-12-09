@@ -353,6 +353,9 @@ def write_codes_record(cfg: dict, section: str, seed: int, stats: dict) -> Path:
     settings = {k: c[k] for k in ("levels", "codebook", "kmeans_iter")}
     category = cfg["data"]["category"]
     name = f"{category}-levels{c['levels']}-codebook{c['codebook']}-seed{seed}.json"
+    if c.get("tokenizer") or c.get("image"):  # a variant: named by its configuration's hash
+        name = f"{category}-{rung_config(cfg, section)[0]}-seed{seed}.json"
+        settings |= {k: c[k] for k in ("tokenizer", "rqvae", "image") if k in c}
     record = {"experiment": "m2_codes", "category": category, "section": section,
               "settings": settings, "seed": seed, "codes": stats,
               **provenance(cfg, seed=seed)}  # fmt: skip

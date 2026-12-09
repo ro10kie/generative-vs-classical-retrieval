@@ -7,6 +7,7 @@ training and validation scoring.
     uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
     uv run python scripts/m2_genret.py codes --reconstruction --seeds 0 1 2   # 8.12-f's statistics
     uv run python scripts/m2_genret.py codes --modal --seeds 0 1 2 [--set KEY=VALUE] [--config ...]
+    uv run python scripts/m2_genret.py codes --modal --ablation NAME --gpu H100 --seeds 0 1 2
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
     uv run python scripts/m2_genret.py slices --modal [--window] [--round NAME | --variants JSON]
@@ -122,7 +123,12 @@ elif args.mode == "window":  # the kept models with the window's term (8.11-j)
                               beam_widths=args.beam_widths, not_apart=args.not_apart):  # fmt: skip
         print(path)
 elif args.mode == "codes" and args.modal:
-    for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
+    listed = [fixed]
+    if args.ablation:  # an ablation's tokenizer alone (8.12-f): an RQ-VAE wants --gpu
+        rows = load_config(args.config)["ablations"]["genret"][args.ablation]
+        listed = [fixed | v for v in rows]
+    for out in codes_remote(args.config, args.section, args.seeds or [args.seed], listed,
+                            gpu=args.gpu):  # fmt: skip
         print(json.dumps(out, indent=1))
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
     listed = None

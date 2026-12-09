@@ -100,10 +100,11 @@ def embed_data(config: str, overrides: dict, subdir: str = "") -> dict:
 
 
 @app.function(cpu=16.0, memory=49152, timeout=TIMEOUT_S, volumes={REMOTE: volume})
-def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
+def fit_codes(config: str, overrides: dict, section: str, seed: int, device: str = "cpu") -> dict:
     """Fit one seed's tokenizer of a generative configuration on a CPU container and keep its
     semantic IDs on the volume (gvcr.m2.runs.genret_codes), where that seed's training runs read
-    them. Returns how the validation catalogue's codes fill the code space."""
+    them. Returns how the validation catalogue's codes fill the code space. An RQ-VAE is trained
+    on `device`: the caller adds a GPU with `with_options` and passes "cuda"."""
     import os
 
     from gvcr.config import load_config
@@ -114,7 +115,7 @@ def fit_codes(config: str, overrides: dict, section: str, seed: int) -> dict:
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
     ds = load_dataset(cfg)
-    codes, stats = genret_codes(cfg, section, seed, ds)
+    codes, stats = genret_codes(cfg, section, seed, ds, device)  # an RQ-VAE trains on `device`
     volume.commit()
     return {**stats, "collision_group_sizes": collision_groups(codes, catalogue(ds, "valid"))}
 

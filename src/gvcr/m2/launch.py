@@ -200,7 +200,12 @@ def embed_remote(config: str, subdir: str = "", smoke: bool = False) -> dict:
 
 
 def codes_remote(
-    config: str, section: str, seeds: list[int], variants: list[dict], smoke: bool = False
+    config: str,
+    section: str,
+    seeds: list[int],
+    variants: list[dict],
+    smoke: bool = False,
+    gpu: str | None = None,
 ) -> list[dict]:
     """Each (variant, seed)'s semantic IDs in a Modal CPU container of its own, all in parallel,
     kept on the volume for training (gvcr.m2.modal_app.fit_codes). How the validation catalogue's
@@ -231,8 +236,9 @@ def codes_remote(
         for seed in seeds
     ]
     with app.run(detach=True):
-        calls = [(cfg, seed, fit_codes.spawn(config, {section: variant} if variant else {},
-                                             section, seed))
+        fn = fit_codes.with_options(gpu=gpu) if gpu else fit_codes  # an RQ-VAE: on a GPU
+        calls = [(cfg, seed, fn.spawn(config, {section: variant} if variant else {}, section,
+                                      seed, "cuda" if gpu else "cpu"))
                  for cfg, variant, seed in jobs]  # fmt: skip
         outs = [(cfg, seed, wait_for(call)) for cfg, seed, call in calls]
     records = []
