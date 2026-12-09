@@ -9,3 +9,27 @@ results_dir = "results/smoke/m2_home"
 
 [data]
 category = "Video_Games"
+
+# Three seeds of each trained rung, as the category has: the notebook names each seed.
+[sasrec]
+seeds = [0, 1, 2]
+
+[genret]
+seeds = [0, 1, 2]
+
+[content]
+seeds = [0, 1, 2]
+
+# The rounds of 8.11 for a smoke run: tiny rows on top of the stand-in's tiny sections, so that
+# the notebook's cells for the search run end to end. The real rows restate the real sizes.
+[rounds.sasrec]
+a = [{dropout_hidden = 0.2, dropout_attn = 0.2}]
+b = [{lr = 0.0005}]
+
+[rounds.genret]
+a = [{lr = 0.0005}]
+b = [{dec_layers = 2}]
+
+[rounds.content]
+a = [{batch_size = 32}]
+b = [{temperature = 0.1}]
