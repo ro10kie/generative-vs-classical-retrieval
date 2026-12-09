@@ -61,7 +61,11 @@ def tiny_clip(tmp_path):
     folder = model_dir(tmp_path / "data", IMAGE_ENCODER)
     folder.mkdir(parents=True)
     config.save_pretrained(folder)
-    torch.save(model.state_dict(), folder / "pytorch_model.bin")
+    state = model.state_dict()
+    # As the published file, which also stores the patch positions.
+    n = model.vision_model.embeddings.num_positions
+    state["vision_model.embeddings.position_ids"] = torch.arange(n)[None]
+    torch.save(state, folder / "pytorch_model.bin")
     (folder / "preprocessor_config.json").write_text(json.dumps({
         "crop_size": 32, "size": 32, "do_center_crop": True, "do_normalize": True,
         "do_resize": True, "resample": 3, "image_mean": [0.48145466, 0.4578275, 0.40821073],

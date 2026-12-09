@@ -134,6 +134,12 @@ def load_encoder(folder: Path, device: str):
     model = CLIPVisionModelWithProjection(vision)
     state = torch.load(Path(folder) / "pytorch_model.bin", map_location="cpu", weights_only=True)
     own = {k: v for k, v in state.items() if k.startswith(("vision_model.", "visual_projection."))}
+    # The file also holds the patch positions, 0, 1, ..., a buffer that this version of the
+    # library computes instead of storing: checked to be those numbers, then left out.
+    positions = own.pop("vision_model.embeddings.position_ids", None)
+    expected = torch.arange(model.vision_model.embeddings.num_positions)[None]
+    if positions is not None and not torch.equal(positions.long(), expected):
+        raise RuntimeError("the CLIP file's patch positions are not 0, 1, ...")
     missing, unexpected = model.load_state_dict(own, strict=False)
     missing = [k for k in missing if not k.endswith("position_ids")]  # a buffer, not a weight
     if missing or unexpected:
