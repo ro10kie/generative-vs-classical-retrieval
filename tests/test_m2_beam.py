@@ -131,3 +131,21 @@ def test_rung_one_with_enough_beams_is_exact():
     _, scores = beam_search_checkpoint2(model, history, n_items, trie, len(catalogue))
     exact = _brute_force(model, codes, history, n_items, catalogue)
     assert torch.allclose(scores, torch.sort(exact, descending=True).values, atol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need a GPU")
+def test_the_graphed_search_returns_the_search_s_own_lists():
+    from gvcr.m2.beam import GraphedSearch
+
+    rng = np.random.default_rng(0)
+    torch.manual_seed(0)
+    model = SemanticDecoder(COLLIDING).cuda().eval()
+    codes = _colliding_catalogue(rng)
+    trie = Trie.build(codes, np.arange(len(codes)), COLLIDING.sizes).to("cuda")
+    graphed = GraphedSearch(model, trie, 7)
+    for b in (5, 3, 5):  # a new batch size records anew
+        history = torch.from_numpy(codes[rng.integers(0, len(codes), (b, 3))]).cuda()
+        n_items = torch.from_numpy(rng.integers(1, 4, b)).cuda()
+        eager = beam_search(model, history, n_items, trie, 7)
+        replayed = graphed(history, n_items)
+        assert torch.equal(eager[0], replayed[0]) and torch.equal(eager[1], replayed[1])

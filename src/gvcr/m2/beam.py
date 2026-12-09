@@ -136,6 +136,48 @@ def beam_search(
     return item, score
 
 
+class GraphedSearch:
+    """`beam_search` replayed from a CUDA graph (docs/design.md, 8.12-e, change 3: the fixed cost
+    of a request). A request alone spends most of its time launching the search's few hundred
+    small kernels one by one from Python. A CUDA graph records them once, for one batch size,
+    and a replay launches them all at once: the same kernels on the same inputs, so the same
+    outputs. The search is recorded at the first call with a batch size (after warm-up runs on
+    a side stream, as torch.cuda.graph asks); a call copies its inputs into the recorded input
+    tensors, replays, and returns copies of the recorded outputs. One recording is kept at a
+    time: another batch size records anew, so that the memory a recording holds is bounded.
+    The model's weights and the trie must not move while it is used."""
+
+    def __init__(self, model: SemanticDecoder, trie: Trie, beams: int, search=None):
+        self.model, self.trie, self.beams = model, trie, beams
+        self.search = search or beam_search
+        self.recorded: tuple | None = None  # (batch, graph, codes, n_items, items, scores)
+
+    def _record(self, codes: torch.Tensor, n_items: torch.Tensor) -> None:
+        self.recorded = None  # the previous recording's memory is freed first
+        torch.cuda.empty_cache()
+        codes_in, n_in = codes.clone(), n_items.clone()
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):  # warm-up: lazy initialisation happens outside the graph
+            for _ in range(3):
+                self.search(self.model, codes_in, n_in, self.trie, self.beams)
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            items, scores = self.search(self.model, codes_in, n_in, self.trie, self.beams)
+        self.recorded = (len(codes), graph, codes_in, n_in, items, scores)
+
+    @torch.no_grad()
+    def __call__(self, codes: torch.Tensor, n_items: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        if self.recorded is None or self.recorded[0] != len(codes):
+            self._record(codes, n_items)
+        _, graph, codes_in, n_in, items, scores = self.recorded
+        codes_in.copy_(codes)
+        n_in.copy_(n_items)
+        graph.replay()
+        return items.clone(), scores.clone()
+
+
 # Reference searches (docs/design.md, 8.12-e). The campaign of checkpoint 4 times three rungs of
 # the same search, which return the same lists: (0) without a cache, (1) the search as checkpoint
 # 2 left it, and (2) `beam_search` above, after the profiled changes. (0) and (1) are kept here
