@@ -1932,7 +1932,7 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 5. The images: the download, the encoder (minutes of a GPU) and three runs, about $11.
 6. Notebook `m2_07` (the optimisation's steps and the two ablations; the campaign stays a script), the README, and the draft of `docs/m2-writeup.md`.
 
-About $28 of the checkpoint's $40, before reruns.
+About $28 in all, before reruns.
 
 Where things go:
 
