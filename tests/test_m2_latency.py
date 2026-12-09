@@ -166,9 +166,13 @@ def test_compare_searches_names_the_cases_that_differ():
                             ref_scores)  # fmt: skip
     assert same["cases_differing"] == 0 and same["largest_score_difference"] < 1e-6
     items = np.array([[3, 2, 1], [5, 4, -1]])
-    out = compare_searches(items, ref_scores, ref_items, ref_scores)
+    scores = np.array([[-1.0, -2.0001, -3.0], [-0.5, -0.71, -np.inf]])
+    out = compare_searches(items, scores, ref_items, ref_scores)
     assert out["cases_differing"] == 1 and out["shown"][0]["case"] == 0
     assert out["shown"][0]["places"] == [1, 2] and out["shown"][0]["reference_items"] == [1, 2]
+    # Only the case whose items agree is compared place by place; the other at its first change.
+    assert out["largest_score_difference"] == pytest.approx(0.01)
+    assert out["largest_gap_at_first_difference"] == pytest.approx(0.0001)
 
 
 # --- The paths on trained models -------------------------------------------------------------

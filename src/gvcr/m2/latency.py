@@ -45,7 +45,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from gvcr.m2.beam import Trie, beam_search, beam_search_checkpoint2, beam_search_no_cache
+from gvcr.m2.beam import (
+    GraphedSearch,
+    Trie,
+    beam_search,
+    beam_search_checkpoint2,
+    beam_search_no_cache,
+)
 from gvcr.m2.genret import SemanticDecoder
 from gvcr.m2.harness import MISS, Dataset, cases, catalogue
 
@@ -123,12 +129,19 @@ class DecoderPath:
         self.trie = trie or Trie.build(codes, catalogue_items, model.s.sizes).to(device)
         self.term = None if term is None else torch.from_numpy(term.astype(np.float32)).to(device)
         self.width = min(beams, LIST_SIZE)  # a request's answer
+        # Rung (2) on a GPU runs from a CUDA graph (8.12-e, change 3); the same kernels, so the
+        # same lists as `beam_search` itself.
+        self.graphed = (
+            GraphedSearch(self.model, self.trie, beams) if rung == 2 and device == "cuda" else None
+        )
 
     @torch.no_grad()
     def search_output(self, history: np.ndarray, hist_len: np.ndarray):
         """The search's own output on the device: items [b, beams] (-1: none) and scores."""
         h = torch.from_numpy(np.where(history >= 0, history, 0)).to(self.device)
         n = torch.from_numpy(hist_len.astype(np.int64)).to(self.device)
+        if self.graphed is not None:
+            return self.graphed(self.codes[h], n)
         return self.search(self.model, self.codes[h], n, self.trie, self.beams)
 
     @torch.no_grad()
@@ -331,17 +344,35 @@ def list_metrics(ranks: np.ndarray, seen: np.ndarray) -> dict:
     return {"all": block(ranks), "seen": block(ranks[seen]), "unseen": block(ranks[~seen])}
 
 
-def compare_searches(items: np.ndarray, scores: np.ndarray, ref_items: np.ndarray,
-                     ref_scores: np.ndarray, shown: int = 5) -> dict:  # fmt: skip
-    """A rung's search output against rung (1)'s (8.12-e): the cases compared, those whose items
-    differ in any place, the largest difference between two scores at the same place where both
-    hold an item, and up to `shown` differing cases with the places that changed."""
+def compare_searches(
+    items: np.ndarray,
+    scores: np.ndarray,
+    ref_items: np.ndarray,
+    ref_scores: np.ndarray,
+    shown: int = 5,
+) -> dict:
+    """A rung's search output against rung (1)'s (8.12-e): the cases compared and those whose
+    items differ in any place; the largest difference between two scores at the same place over
+    the cases whose items agree (rounding); for the cases that differ, the largest gap at the
+    first place that differs between the score of the item there and the reference's score of
+    the item it replaced (small when a near-tie flipped; the places after it can then hold other
+    items for a real reason, so they are not compared by score); and up to `shown` differing
+    cases with the places that changed."""
     differ = (items != ref_items).any(1)
-    both = (items >= 0) & (ref_items >= 0)
+    both = (items >= 0) & (ref_items >= 0) & ~differ[:, None]
     gap = np.abs(np.where(both, scores, 0.0) - np.where(both, ref_scores, 0.0))
-    out = {"cases": len(items), "cases_differing": int(differ.sum()),
-           "largest_score_difference": float(gap.max()) if gap.size else 0.0, "shown": []}  # fmt: skip
-    for case in np.flatnonzero(differ)[:shown]:
+    first = np.argmax(items != ref_items, axis=1)
+    rows = np.flatnonzero(differ)
+    at_first = np.abs(scores[rows, first[rows]] - ref_scores[rows, first[rows]])
+    at_first = at_first[np.isfinite(at_first)]
+    out = {
+        "cases": len(items),
+        "cases_differing": int(differ.sum()),
+        "largest_score_difference": float(gap.max()) if gap.size else 0.0,
+        "largest_gap_at_first_difference": float(at_first.max()) if at_first.size else 0.0,
+        "shown": [],
+    }
+    for case in rows[:shown]:
         places = np.flatnonzero(items[case] != ref_items[case])
         out["shown"].append({
             "case": int(case),
@@ -1009,6 +1040,19 @@ def run_compare(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, d
             got = _search_outputs(path(2, beams), sample, n, int(lat["check_chunk"]))
             checks[f"{products} {beams}"] = compare_searches(*got, *ref)
     torch.set_float32_matmul_precision(precision)
+    for beams in (own, reported):  # the CUDA graph's replay against the search run directly
+        p = path(2, beams)
+        if p.graphed is not None:
+            eager, replayed = [], []
+            for s in range(0, n, int(lat["check_chunk"])):
+                h, hl = sample.part(s, min(s + int(lat["check_chunk"]), n))
+                hc = p.codes[torch.from_numpy(np.where(h >= 0, h, 0)).to(device)]
+                nl = torch.from_numpy(hl.astype(np.int64)).to(device)
+                eager.append([t.cpu().numpy() for t in beam_search(model, hc, nl, trie, beams)])
+                replayed.append([t.cpu().numpy() for t in p.graphed(hc, nl)])
+            e = [np.concatenate([x[i] for x in eager]) for i in (0, 1)]
+            r = [np.concatenate([x[i] for x in replayed]) for i in (0, 1)]
+            checks[f"graph against eager {beams}"] = compare_searches(*r, *e)
     log(json.dumps({k: v["cases_differing"] for k, v in checks.items()}))
     rows = [{"path": "decoder", "rung": r, "list": "reported" if b == reported else "own",
              "beams": int(b), "batch": int(batch)}
