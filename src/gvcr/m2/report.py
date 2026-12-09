@@ -329,3 +329,211 @@ def m2_home_tables(cfg: dict) -> dict[str, pl.DataFrame]:
         "m2-home-valid": valid_ladder(cfg, strict=True, digits=5),
         "m2-home-test": test_ladder(cfg, digits=5),
     }
+
+
+# --- Checkpoint 4 (docs/design.md, 8.12) ------------------------------------------------------
+
+ABLATION_LABELS = {None: "residual k-means (frozen)", "rqvae": "RQ-VAE (SpecGR's settings)",
+                   "image": "text and image vectors, residual k-means"}  # fmt: skip
+
+
+def ablation_table(cfg: dict, digits: int = 4) -> pl.DataFrame:
+    """The tokenizer ablations on validation (8.12-f, 8.12-g): Video_Games' frozen generative
+    configuration and its rows of `[ablations.genret]`, each over its seeds (mean ± sd), with
+    the codes' statistics: codes used at each level, the share of the validation catalogue's
+    items alone with their first codes, the largest group, and the mean squared error of a
+    vector rebuilt from its codes (for residual k-means from `kmeans_reconstruction`'s record,
+    for the RQ-VAE from its run). A row whose seeds are not all recorded is left out."""
+    from gvcr.config import load_config
+    from gvcr.m2.runs import rung_config
+
+    results = Path(cfg["paths"]["results_dir"])
+    rows = []
+    for name in (None, *cfg.get("ablations", {}).get("genret", {})):
+        over = cfg["ablations"]["genret"][name][0] if name else {}
+        c = load_config(cfg["_source"][-1], overrides={"genret": over} if over else None)
+        key = rung_config(c, "genret")[0]
+        seeds = [int(s) for s in c["genret"]["seeds"]]
+        recs = [results / "valid" / f"genret-{key}-seed{s}.json" for s in seeds]
+        recs = [json.loads(p.read_text()) for p in recs if p.exists()]
+        recs = [r for r in recs if not (r.get("dirty") or r.get("smoke"))]
+        if len(recs) < len(seeds):
+            continue
+        per_seed = [r["metrics"] for r in recs]
+        row = _row("generative", ABLATION_LABELS.get(name, name), key, per_seed,
+                   per_seed[0]["unseen_share"], digits)  # fmt: skip
+        stats = []
+        for s, r in zip(seeds, recs, strict=True):
+            st = dict(r["tokenizer"])
+            extra = results / "codes" / f"{c['data']['category']}-{key}-seed{s}-reconstruction.json"
+            if "reconstruction_error" not in st and extra.exists():
+                st["reconstruction_error"] = json.loads(extra.read_text())["codes"][
+                    "reconstruction_error"
+                ]
+            stats.append(st)
+        row["codes used a level"] = " / ".join(
+            _fmt([st["codes_used_per_level"][lv] for st in stats], 0)
+            for lv in range(len(stats[0]["codes_used_per_level"])))  # fmt: skip
+        row["alone with their codes"] = _fmt(
+            [1 - st["items_sharing_a_prefix"] / st["items"] for st in stats], 3)  # fmt: skip
+        row["largest group"] = _fmt([st["largest_group"] for st in stats], 0)
+        errors = [st.get("reconstruction_error") for st in stats]
+        row["rebuilt vector's error"] = (
+            _fmt([e * 1e5 for e in errors], 2) + " e-5" if None not in errors else "-"
+        )
+        rows.append(row)
+    return pl.DataFrame(rows, strict=False)
+
+
+def steps_table(results_dir: Path) -> pl.DataFrame:
+    """The optimisation's steps (8.12-e): each comparison record of rung 2 against rung 1 on an
+    H100, by the commit it measured, at each beam width and batch size: both medians, the
+    speed-up, and how many lists differ under TF32 and under float32 products."""
+    rows = []
+    for path in sorted((Path(results_dir) / "latency").glob("compare-*.json")):
+        r = json.loads(path.read_text())
+        if r.get("dirty") or r.get("smoke"):
+            continue
+        timed = {(x["beams"], x["batch"], x["rung"]): x for x in r["rows"]}
+        for (beams, batch, rung), x in sorted(timed.items()):
+            if rung != 1:
+                continue
+            y = timed[(beams, batch, 2)]
+            ident = {}
+            for k, v in r["identity"].items():
+                parts = k.split()
+                if parts[-1] == str(beams) and not k.startswith("graph"):
+                    # the first comparison checked under TF32 only, with the beam width as key
+                    ident[parts[0] if len(parts) > 1 else "high"] = v["cases_differing"]
+            rows.append({
+                "commit": r["commit"], "beams": beams, "batch": batch,
+                "rung 1 ms": f"{x['median_ms']:.2f}", "rung 2 ms": f"{y['median_ms']:.2f}",
+                "speed-up": f"{x['median_ms'] / y['median_ms']:.2f}",
+                "differ, TF32": str(ident.get("high", "-")),
+                "differ, float32": str(ident.get("highest", "-")),
+                "cases": str(next(iter(r["identity"].values()))["cases"]),
+            })  # fmt: skip
+    return pl.DataFrame(rows, strict=False)
+
+
+RUNG_LABELS = {0: "beam search, no cache (0)", 1: "beam search, checkpoint 2 (1)",
+               2: "beam search, changes 1-2 (2)", "graph": "beam search, CUDA graph (2)",
+               "half": "beam search, CUDA graph, bfloat16"}  # fmt: skip
+
+
+def _prices(record: dict) -> dict:
+    """Dollars an hour: the container (its GPU, cores and memory) and its cores and memory
+    alone, at the prices the record names and the day they were read (8.12-c)."""
+    p, lat = record["prices"], record["latency"]
+    gpu = {"H100": p["h100"], "L4": p["l4"]}.get(record["gpu_requested"].rstrip("!"), 0.0)
+    cpu = float(lat["cores"]) * p["core"] + float(lat["memory_gib"]) * p["gib"]
+    return {"container": (gpu + cpu) * 3600, "cores": cpu * 3600, "read": p["read"]}
+
+
+def _path_label(row: dict) -> str:
+    if row["path"] == "decoder":
+        what = {"own": "50 beams", "reported": f"{row['beams']} beams + term",
+                "published": f"{row['beams']} beams (published setting)"}[row["list"]]  # fmt: skip
+        return f"{RUNG_LABELS.get(row['rung'], row['rung'])}, {what}"
+    if row["path"] == "exact":
+        return "two-tower, exact on the GPU"
+    threads = "1 thread" if row["threads"] == 1 else "all cores"
+    return f"two-tower + HNSW ef {row['ef']}, {threads}"
+
+
+def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
+    """Each path of each campaign record (8.12-c): a request alone (batch 1: the median and the
+    99th percentile, or the slowest batch where a row has fewer than 100 batches), the cases a
+    second at the best batch size, and the cost of a million requests there at the container's
+    price; the ANN rows also at the price of the cores and memory alone. Medians of three
+    repeats."""
+    from gvcr.m2.latency import records
+
+    rows = []
+    for rec in records(results_dir, category):
+        price = _prices(rec)
+        chosen = int(rec["checks"]["ann"]["chosen_ef"])
+        groups: dict = {}
+        for r in rec["rows"]:
+            if r["path"] == "ann" and int(r["ef"]) != chosen:
+                continue  # every ef is in the ANN table
+            groups.setdefault(_path_label(r), []).append(r)
+        for label, rs in groups.items():
+            fits = [r for r in rs if r["fits"]]
+            one = next((r for r in fits if r["batch"] == 1), None)
+            best = max(fits, key=lambda r: r["cases_per_s"]) if fits else None
+            tail = ("" if one is None else f"{one.get('p99_ms', one.get('slowest_ms')):.2f}"
+                    + ("" if "p99_ms" in one else " (slowest)"))  # fmt: skip
+            row = {
+                "GPU": rec["machine"].get("gpu", "-"), "path": label,
+                "request alone, ms": "-" if one is None else f"{one['median_ms']:.2f}",
+                "p99, ms": tail or "-",
+                "best cases/s": "-" if best is None else f"{best['cases_per_s']:,.0f}",
+                "at batch": "-" if best is None else str(best["batch"]),
+                "$ per million": "-" if best is None else
+                f"{price['container'] / (best['cases_per_s'] * 3600) * 1e6:.2f}",
+                "$ per million, cores only": "-" if best is None or rs[0]["path"] != "ann" else
+                f"{price['cores'] / (best['cases_per_s'] * 3600) * 1e6:.2f}",
+                "not fitting": ", ".join(str(b) for r in rs for b in r.get("batches_not_fitting", [])) or "-",
+                "prices read": price["read"],
+            }  # fmt: skip
+            rows.append(row)
+    return pl.DataFrame(rows, strict=False)
+
+
+def ann_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
+    """Every ef of the HNSW index of the full grid (8.12-d): the ef in effect, the mean share of
+    the exact list's 50 items, Recall@50 and NDCG@10 of its lists against the exact lists', the
+    best cases a second on all cores and a request alone on one thread; the ef the cost
+    comparison uses is marked."""
+    from gvcr.m2.latency import records
+
+    rows = []
+    for rec in records(results_dir, category):
+        if rec["headline"]:
+            continue
+        ann = rec["checks"]["ann"]
+        rows.append({"GPU": rec["machine"].get("gpu", "-"), "ef": "exact", "share of exact": "1",
+                     "recall@50": f"{ann['exact']['all']['recall@50']:.4f}",
+                     "ndcg@10": f"{ann['exact']['all']['ndcg@10']:.4f}", "best cases/s": "-",
+                     "request alone, 1 thread, ms": "-", "chosen": ""})  # fmt: skip
+        for ef, q in ann["efs"].items():
+            timed = [r for r in rec["rows"] if r["path"] == "ann" and int(r["ef"]) == int(ef)]
+            many = [r for r in timed if r["threads"] != 1 and r["fits"]]
+            alone = next((r for r in timed if r["threads"] == 1), None)
+            rows.append({
+                "GPU": rec["machine"].get("gpu", "-"), "ef": f"{ef} ({q['ef_effective']})",
+                "share of exact": f"{q['share_of_exact']:.3f}",
+                "recall@50": f"{q['all']['recall@50']:.4f}", "ndcg@10": f"{q['all']['ndcg@10']:.4f}",
+                "best cases/s": f"{max(r['cases_per_s'] for r in many):,.0f}" if many else "-",
+                "request alone, 1 thread, ms": f"{alone['median_ms']:.3f}" if alone else "-",
+                "chosen": "yes" if int(ef) == int(ann["chosen_ef"]) else "",
+            })  # fmt: skip
+    return pl.DataFrame(rows, strict=False)
+
+
+def identity_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
+    """The checks of identical lists of each campaign (8.12-e): each rung against rung 1 under
+    TF32 and under float32 products, and the half-precision lists against rung 2's."""
+    from gvcr.m2.latency import records
+
+    rows = []
+    for rec in records(results_dir, category):
+        dec = rec["checks"]["decoder"]
+        f32 = rec["checks"].get("decoder_float32", {}).get("identity", {})
+        for key, v in dec["identity"].items():
+            w = f32.get(key, {})
+            rows.append({"GPU": rec["machine"].get("gpu", "-"), "against rung 1": key,
+                         "cases": str(v["cases"]), "differ, TF32": str(v["cases_differing"]),
+                         "differ, float32": str(w.get("cases_differing", "-")),
+                         "largest difference where equal, float32":
+                         f"{w['largest_score_difference']:.1e}" if w else "-"})  # fmt: skip
+        for name, h in dec["half"].items():
+            rows.append({"GPU": rec["machine"].get("gpu", "-"),
+                         "against rung 1": f"bfloat16 against rung 2, {name}",
+                         "cases": str(dec["cases"]),
+                         "differ, TF32": f"{1 - h['share_identical']:.3f} of cases",
+                         "differ, float32": "-",
+                         "largest difference where equal, float32":
+                         f"items in common {h['mean_share_in_common']:.3f}"})  # fmt: skip
+    return pl.DataFrame(rows, strict=False)
