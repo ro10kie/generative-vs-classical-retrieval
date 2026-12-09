@@ -1765,9 +1765,9 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - **Levels against validation.** The numbers over all cases are lower than on validation because 44.6% of the targets are unseen, against 14.9% there. On seen targets each rung's reported list is at or above its validation level in Recall@50: the generative retriever .03054 against .02934; the content two-tower .02999 against .02866; SASRec .02579 against .02533; co-visitation .01785 against .01748; popularity .01904 against .01830. The content two-tower on content alone (.01011 against .01033) and the list with nothing fitted (.00811 against .00846) are below theirs.
 - **What stands behind the numbers.** Every record names the launch, its commit and its checkpoints, whose digests are those of the validation records; every record splits the cases into the same seen and unseen counts; read once after the launch through `gvcr.m2.modal_app.kept_scores`, the scores the container kept on the volume equal `metrics_per_seed` of the nine records (compared by hand; no script of the repository repeats it). No number of the test period is computed a second time by other code, because a configuration is read once (8.3-i). Before the launch the step's scoring ran on the smoke stand-in on CUDA and on the CPU with the same lists up to one case of 6,603 at a list's last place (a rehearsal by a script that is not kept in the repository; `WORKLOG.md`, the entry of the freeze), and in the tests each list is set against a scoring written by hand (8.11-n).
 
-### 8.12 Checkpoint 4: the cost of decoding, and two ablations (laid out 2026-12-09)
+### 8.12 Checkpoint 4: the cost of decoding, and two ablations (laid out and decided 2026-12-09)
 
-*Status: laid out on 2026-12-09, before anything of the checkpoint is built or measured; nothing is decided. The recommended option of each choice is in bold. The numbers of 8.12-a are a pilot's, taken to lay the options out: they are not results, and the campaign of 8.12-c replaces them.*
+*Status: decided 2026-12-09, every recommendation: 8.12-b (c), 8.12-c (a), 8.12-d (c), 8.12-e (a) with half precision as one more row outside the claim, 8.12-f (a), and in 8.12-g the main images, CLIP ViT-B/32 and the two vectors side by side; the other options of each entry are the rejected ones. What is fixed with each decision is under its entry ("Fixed with it"). Nothing of the checkpoint is built or measured. The numbers of 8.12-a are a pilot's, taken to lay the options out: they are not results, and the campaign of 8.12-c replaces them.*
 
 **8.12-a What is there, and what a pilot shows.**
 
@@ -1799,6 +1799,10 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - (b) One cheaper GPU, an L4, for everything. Closer to what retrieval is usually served on; further from the published points.
 - **(c) The whole grid on the H100, and its headline rows again on an L4 (recommended).** In the pilot the two-tower's lead and what the cache buys both depend on the GPU (8.12-a), so one GPU class alone leaves open how far the comparison holds on another. The L4's rows cost about a dollar.
 - Under each: the CPU model of a container is recorded with its rows. The ANN index runs on it, and Modal does not promise the same CPU under both GPUs.
+- Fixed with it (decided: (c)):
+  - The H100 container: one H100, 8 physical cores, 64 GiB. The L4 container: one L4 with the same cores and memory. No region is pinned.
+  - The L4's rows: the three rungs of 8.12-e and the half-precision row at 50 and at 200 beams, and the two-tower's exact scoring, each at batches of 1 and 32 and at the largest size of the grid that fits its 24 GB; and the ANN index at the ef that 8.12-d's rule picks on the H100 container, on the L4 container's cores.
+  - A batch size that does not fit a GPU's memory is recorded as not fitting. Without a cache the cross-attention's keys and values are held for every beam: 512 cases at 200 beams need about 69 GB for them alone, so that rung's largest batch at 200 beams is 128 on the H100.
 
 **8.12-c The protocol.**
 
@@ -1806,10 +1810,13 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
   - **(a) Batches, one after another (recommended).** For each batch size, the time of each batch (median and 99th percentile) and the cases a second. Both published points are of this kind. It is not a serving measurement: no queue, no network, no arrivals, and the write-up says so.
   - (b) Requests arriving at a rate and batched as they arrive, as M1's service was loaded (6.4), so that latency includes waiting. It needs a serving loop for the decoder, which 8.1 leaves out of scope; a loop in Python around the search would measure Python.
 - Under (a), fixed before the campaign:
-  - Cases: 16,384 validation cases drawn with a fixed seed, the same for every row, with their histories as they are. A row times up to 256 batches of them. No test-period row is read: timing needs no label.
-  - A request: a history of up to 20 items in, a list of 50 item indices out, on the device. For the decoder two lists: 200 beams with the window's term at 0.5 and the first 50 (the reported list; 8.11-d, 8.11-j), and 50 beams without a term (the run's own list, and the beam width of one published point).
-  - Batch sizes 1, 8, 32, 128 and 512, and 2,048 for the two-tower; and the two published settings (50 beams at 32; 100 beams at 128).
-  - A row: three warm-up batches, then each batch timed with the device synchronised before and after. The whole grid three times, in an order shuffled each time; a row is reported as the median of its three with their range.
+  - Cases: 65,536 validation cases drawn with seed 0, the same for every row, with their histories as they are. A row times up to 256 batches of them, from the first case on: 256 requests at batch 1, all 65,536 cases in 128 batches at 512. No test-period row is read: timing needs no label.
+  - The catalogue: the validation catalogue's 706,100 items for both sides, as validation scoring ranks (8.3-d).
+  - The timed region is the same for every path: it starts with the batch's history item indices and lengths in host memory, and ends with the 50 item indices of every case's list in host memory. For the GPU paths it holds the copies to and from the device.
+  - A request: a history of up to 20 items in, a list of 50 item indices out. For the decoder two lists: 200 beams with the window's term at 0.5 and the first 50 (the reported list; 8.11-d, 8.11-j), and 50 beams without a term (the run's own list, and the beam width of one published point).
+  - Batch sizes 1, 8, 32, 128 and 512, and 2,048 for the two-tower; and the two published settings (50 beams at 32; 100 beams at 128), for context: the published models and catalogues are smaller than the final decoder and its catalogue (8.6).
+  - A row: three warm-up batches, then each batch timed (`time.perf_counter`) with the device synchronised before the start and before the stop. The whole grid three times, in an order shuffled each time with a fixed seed; a row is reported as the median of its three with their range.
+  - A row's numbers: the median time of a batch; the 99th percentile where the row has at least 100 batches, and otherwise the slowest batch, named as that; and the cases a second over its batches.
   - Precision as evaluated: float32 with TF32 matrix products.
   - Recorded with every row: the GPU, the CPU model and its cores, the PyTorch and CUDA versions, the commit, and the price with the date it was read.
 - Cost a request: the container's price an hour over the cases an hour at the row's best batch size. For the ANN index, which uses no GPU, both at the container's price and at the price of its cores and memory alone.
@@ -1817,15 +1824,21 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 **8.12-d The classical side.** The content two-tower's reported list (the prior at β 0.5), seed 0.
 
 - (a) Exact scoring on the GPU: the query (a GRU over the history's item vectors), one product with the item vectors, the prior, the first 50. It is the list of the results table.
-- (b) An ANN index on the container's cores: hnswlib's HNSW with M1's settings (6.3: M 32, efConstruction 200) over the 763,636 item vectors, with the prior as one more coordinate so that the inner product is the reported score. For each ef from 16 to 512: how much of the exact list it returns, Recall@50 and NDCG@10 on the sample's cases, the cases a second on all cores, and a request alone on one thread. The query is computed on the CPU too, so that this path uses no GPU.
+- (b) An ANN index on the container's cores: hnswlib's HNSW with M1's settings (6.3: M 32, efConstruction 200) over the catalogue's item vectors, with the prior as one more coordinate so that the inner product is the reported score. For each ef from 16 to 512: how much of the exact list it returns, Recall@50 and NDCG@10 on the sample's cases, the cases a second on all cores, and a request alone on one thread. The query is computed on the CPU too, so that this path uses no GPU.
 - **(c) Both (recommended).** They answer different questions: what the same GPU does with a dense model, which is the published comparison, and what retrieval of this kind is usually served with, which is what "two-tower + ANN" names.
+- Fixed with it (decided: (c)):
+  - The item vectors of the validation catalogue's 706,100 items (8.12-c) are computed once from the text vectors by the item tower and held, as an index holds them: on the GPU for (a), in the index for (b). The prior's offsets are a vector beside them.
+  - The index: built once in each container, with its build time and its size recorded; ef of 16, 32, 64, 128, 256 and 512. The reported score is an inner product over vectors that are not of one length once the prior's coordinate is added, which an HNSW graph serves less well than a cosine: how much of the exact list each ef returns is measured, not assumed.
+  - The ANN row that the cost comparison uses is fixed before it is measured: the smallest ef whose lists hold on average at least 95% of the exact lists' 50 items. Every ef is in the table. If no ef reaches it, the table says so and the row is the largest ef.
+  - How much of the exact list an ef returns, and Recall@50 and NDCG@10 of each ef's lists and of the exact lists, are computed on the first 16,384 cases of the sample.
+  - Threads: all of the container's cores for batches, for the query's GRU and for the index; one thread for a request alone.
 
 **8.12-e Before and after.** The checkpoint's target is the throughput and latency of decoding before and after, with identical outputs.
 
 - **(a) Three rungs (recommended).** (0) Without a cache, as in the pilot. (1) The search as built in checkpoint 2. (2) The search after what a profile of (1) shows worth changing. Before and after are (0) and (2), with (1) between them, so that what the cache and the batching bought and what this checkpoint adds are both stated.
 - (b) Two rungs, (1) and (2): "before" is checkpoint 2's search. The step the checkpoint is named for was then taken before it began, and is not shown.
 - (c) Rungs (0) and (1) only: nothing new is optimised. It is not what the checkpoint asks for.
-- Identical outputs, under each: for every case of the sample the same 200 items in the same order as rung (1), and scores that differ by rounding at most; the largest difference is reported. A change that breaks this is not part of the claim.
+- Identical outputs, under each: for every case compared, the same items in the same order as rung (1), and scores that differ by rounding at most; the largest difference is reported. A change that breaks this is not part of the claim.
 - What rung (2) may change, in the order the pilot suggests. Each is measured alone and kept if it gains more than a row's range over its repeats:
   1. The first position with one row a case. A case starts with one live beam, and the search carries `beams` rows from the start, so the layers run on rows whose score is -inf. With the cache every position costs about the same, so this is about a quarter of the layers' time.
   2. A profile inside the layers (self-attention, cross-attention, feed-forward, norms), which the pilot did not take, and what it shows.
@@ -1835,6 +1848,12 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - Half precision:
   - **(a) One more row, outside the claim (recommended).** The search under bfloat16, with the share of cases whose list is identical and the lists' overlap. It is what a deployment would try first, and it is not "identical outputs".
   - (b) Not measured.
+- Fixed with it (decided: (a), and half precision as one more row):
+  - Where the rungs are. Rung (2) is `gvcr.m2.beam.beam_search`, the search that every scoring function calls. Rungs (0) and (1) are kept beside it as reference searches, rung (1) being that function as checkpoint 2 left it: the campaign and the tests call them, and no scoring function does. The three run in one process on the same cases, so that the campaign is one.
+  - The check of identical outputs is part of the campaign's record: on the first 16,384 cases of the sample, at 50 and at 200 beams, each rung's items against rung (1)'s, with the number of cases compared, the number whose lists differ, and the largest difference between two scores. A case that differs is shown with the scores of the items that changed places, and the claim then says how many differ.
+  - In the tests, on the small split, each rung returns rung (1)'s items in the same order at several beam widths, for a catalogue with collision groups and for one with fewer paths than beams.
+  - Once rung (2) is the search, every list of 8.11 is produced by it. No record of 8.11 is made again: the check above is what says that its lists are the same.
+  - The half-precision row: the model's layers under bfloat16; the log-probabilities are cast to float32 before they are added to a beam's score. Reported on the first 16,384 cases: the share of cases whose 50 items are identical to rung (2)'s, the mean share of the 50 items the two lists have in common, and Recall@50 and NDCG@10 of both.
 
 **8.12-f The RQ-VAE ablation.** The tokenizer's other variant (8.1), against residual k-means with everything after it unchanged.
 
@@ -1842,6 +1861,21 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - (b) (a), with the RQ-VAE's own settings tuned (epochs, learning rate). Fairer to the variant; more runs, and the ablation is then no longer of the tokenizer as published.
 - (c) (a), and one seed on Home_and_Kitchen: four H100-hours, half of the checkpoint's limit, for one seed.
 - Not claimed under (a): that an RQ-VAE tuned for this data would do the same.
+- Fixed with it (decided: (a)). SpecGR's RQ-VAE, as its code has it (`models/genrec/TIGER/tokenizer.py` and `rqvae.py`, `configs/base.yaml` and `configs/Video_Games.yaml` at `f0ded88`, read again on 2026-12-09):
+  - Input: the 768-dimensional text vectors as they are, with no PCA and no whitening, of the 22,976 items with a training row.
+  - An encoder of 768, 2048, 1024, 512, 256 and 128 units with a ReLU after every layer but the last, and a decoder that mirrors it. No dropout and no normalisation layer.
+  - Three levels of 144 codes over the 128-dimensional output and its residuals: the nearest code by squared distance, passed on with a straight-through estimator. The codebooks start from a k-means of the training items' encoder outputs, level by level on the residuals, before training; in training they follow an exponential moving average of what is assigned to them (decay 0.99) and take no gradient. A code that goes unused is not restarted.
+  - Loss: the mean squared error of the reconstruction, plus 0.25 times the sum over the levels of the mean squared distance between a level's input and its code.
+  - Adagrad at 0.001, shuffled batches of 2,048, 10,000 epochs. The network after the last epoch is used; nothing is selected.
+  - Then every item is encoded and takes its three codes.
+- What differs here from SpecGR's:
+  - It is written in this repository, in PyTorch (`gvcr.m2.tokenizer`). The codebooks' k-means is this repository's own, where SpecGR calls scikit-learn's.
+  - A run's seed sets the network's first weights, the k-means and the order of the batches (8.8-c). SpecGR's code sets no seed for it.
+  - The collision code is the one of 8.8-b, by the item hash in two passes, where SpecGR numbers the items of a group in row order.
+- The runs: Video_Games' frozen decoder configuration (8.8-h) with this tokenizer, seeds 0, 1 and 2. The k-means rows are the frozen configuration's validation records as they stand.
+- Reported, validation only: the validation table's metrics over all, seen and unseen cases; and for both tokenizers the codes used at each level, the share of items alone with their first three codes, the largest group, and the mean squared error of an item's vector rebuilt from its codes.
+- A test holds the fit to 8.3-c and 8.3-d: neither the fitted network nor a code of the validation catalogue changes when items first seen in the test period are added or removed.
+- The RQ-VAE itself is 120,000 steps of a small network: minutes on the GPU that trains the decoder.
 
 **8.12-g The image ablation on Video_Games.**
 
@@ -1851,6 +1885,14 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
   - (c) No image ablation.
 - The encoder: **(a) CLIP ViT-B/32 (recommended)**, pinned to a commit as the text encoder is: 512 dimensions, and loaded by the library that already loads the text encoder (to be confirmed from its documentation when it is built). (b) SigLIP base: newer, and another loading path. Whether either saw these product images in its own training is not known.
 - How images enter: **(a) the text vector and the image vector, each normalised, side by side into the same residual k-means (recommended)**: one new set of codes, the decoder unchanged, three seeds, validation only, against the text-only rows. (b) Codes from the images alone, as a second arm. (c) Levels of their own for the image.
+- Fixed with it (decided: the main images, CLIP ViT-B/32, side by side):
+  - The download: by a function on Modal's CPUs to the volume, eight requests at a time, with retries that back off, under a plain client name. A manifest records each file's size and SHA-256 and every address that failed. An item whose image cannot be fetched or decoded gets a zero image vector; their number is reported.
+  - The files are Amazon's. The dataset gives their addresses and assigns no licence (8.2). They are fetched for this ablation, stay on the volume, and are not committed or passed on.
+  - The encoder: `openai/clip-vit-base-patch32` at Hugging Face commit `3d74acf`, the publisher's own repository (512 dimensions, images of 224 pixels in patches of 32, by its `config.json`). OpenAI's code repository is under the MIT licence, and its model card names research as the intended use and deployment as out of scope, which an offline ablation is not; the Hugging Face page states no licence (read 2026-12-09). `sentence-transformers/clip-ViT-B-32` names it as its source in its configuration. It is loaded with the transformers library, which the text encoder's library brings in; that it and Pillow are installed is checked when this is built.
+  - An image vector: the model's image embedding of the picture, converted to RGB and prepared by the model's own processor, scaled to unit length.
+  - The codes: the text vector and the image vector, each of unit length, side by side (1,280 dimensions) into the residual k-means of 8.8-b: fitted on the items with a training row, 3 levels of 144 codes, the collision code of 8.8-b.
+  - The runs: Video_Games' frozen decoder configuration with these codes, seeds 0, 1 and 2, validation only, against the text-only rows as they stand. Reported with them: the codes' statistics as in 8.12-f, and how many items have no image vector.
+  - What it does not cover: images in the content two-tower, and any other category (8.1). Like the text, the pictures are those of one crawl in 2023 and not a record of what a product showed at the time of an interaction (8.2).
 - What it could be swapped for. 8.1 leaves a second retriever for unseen items out of scope and names the image ablation as what it could replace. Checkpoint 3 gives a reason to ask: no reported list finds unseen targets, which are 44.6% of the test cases, and the list with nothing fitted finds the most of them (8.11-p). Such an arm needs a decision under 8.3-e, which lets no rule reserve places for items without training rows, a new list on validation, and more than this checkpoint's day. It is named so that the choice is made knowingly. The recommendation is to keep the image ablation and to decide about that arm after checkpoint 4.
 
 **8.12-h Order and cost.**
@@ -1863,3 +1905,10 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 6. Notebook `m2_07` (the optimisation's steps and the two ablations; the campaign stays a script), the README, and the draft of `docs/m2-writeup.md`.
 
 About $28 of the checkpoint's $40, before reruns.
+
+Where things go:
+
+- The campaign is a script (`scripts/m2_latency.py`) over a harness in the package (`gvcr.m2.latency`): the sample, a row's timing, the check of identical outputs, the ANN rows, and the functions that draw its figures. A record a container goes to `results/m2/latency/`, with every row, the hardware, the commit, and the prices with the date they were read.
+- The README's tables of the campaign are made from those records by `scripts/make_results_table.py`, and two figures by `scripts/make_figures.py`: cases a second against batch size for the three rungs and the two-tower, and the cost of a million requests for each path on each GPU.
+- The ablations' runs are validation records like every other (`results/m2/valid/`), each under a configuration section of its own, and rows of a table of their own in the README.
+- The draft of `docs/m2-writeup.md`: the question in one sentence; the split and the protocol; the ladder on Home_and_Kitchen over all, seen and unseen targets; the error analysis; the cost of decoding against the two-tower, with a figure; the two ablations; what failed; what is not shown.

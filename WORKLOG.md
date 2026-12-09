@@ -4,7 +4,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 
 ## 2026-12-09 (milestone 2, checkpoint 4: a timing pilot and the choices)
 
-Validation cases only. `docs/design.md`, 8.12, lays out the checkpoint's choices; nothing of it is decided or built.
+Validation cases only. `docs/design.md`, 8.12, lays out the checkpoint's choices and holds what was decided; nothing of the checkpoint is built.
 
 **Tried.** A timing pilot, by a script outside the repository that is not kept: 4,096 validation cases (seed 0) through seed 0 of the final decoder on one H100, and 1,024 of them on an L4. The search as built, the same search without a cache, and the content two-tower's exact scoring; and where the search spends a batch.
 
@@ -17,9 +17,15 @@ Validation cases only. `docs/design.md`, 8.12, lays out the checkpoint's choices
 
 **Failed.** The pilot's first L4 run ran out of memory in a probe that decoded 1,024 cases at 200 beams at once; the probe was cut to 256 cases and the run repeated.
 
-**Technical decisions.** None: the choices of 8.12 are open.
+**Technical decisions** (8.12, 2026-12-09: the recommended option of each).
+- Hardware: the whole grid on one H100 container, its headline rows again on an L4.
+- Protocol: batches one after another (median, 99th percentile, cases a second), three repeats; 65,536 validation cases; the same timed region for every path.
+- The classical side: the content two-tower's exact scoring on the GPU, and an HNSW index on the container's cores, with the row that the cost comparison uses fixed beforehand (the smallest ef that returns 95% of the exact list).
+- Before and after: three rungs with identical lists (no cache; the search of checkpoint 2; the search after the profiled changes), and half precision as one more row outside that claim.
+- The RQ-VAE ablation: Video_Games, SpecGR's published configuration written here, three seeds, validation only. Read from its code for it: the codebooks start from a k-means of the encoder's outputs and follow an exponential moving average; the loss is the reconstruction error plus 0.25 times the commitment term; the network after the last of 10,000 epochs is used.
+- The image ablation: each item's main image from the address in the metadata, `openai/clip-vit-base-patch32` at commit `3d74acf`, and the text and image vectors side by side into the same residual k-means; three seeds, validation only.
 
-**Next.** The choices of 8.12; then the timing harness.
+**Next.** The timing harness.
 
 ## 2026-12-09 (milestone 2, checkpoint 3: the test period)
 
