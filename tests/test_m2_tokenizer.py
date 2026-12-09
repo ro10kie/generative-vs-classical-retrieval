@@ -171,3 +171,36 @@ def test_rqvae_ids_are_seeded_and_fitted_on_the_given_items_only():
     assert not np.array_equal(a, d)
     with pytest.raises(ValueError):
         rqvae_semantic_ids(x, np.arange(120) < 110, first, 2, 4, 0, TINY)
+
+
+def test_the_control_restarts_a_code_whose_count_falls_below_one():
+    m = RQVAE([4, 2], levels=1, k=3, decay=0.9, restart=torch.Generator().manual_seed(0))
+    m.codebooks[0] = torch.tensor([[0.0, 0.0], [1.0, 1.0], [5.0, 5.0]])
+    m.counts[0] = torch.tensor([2.0, 2.0, 0.5])  # the third code is unused
+    m.sums[0] = m.codebooks[0] * m.counts[0][:, None]
+    x = torch.tensor([[0.1, 0.0], [0.9, 1.2], [1.1, 1.0]])
+    m.quantize(x, update=True)
+    assert m.counts[0][2] == pytest.approx(0.99)
+    drawn = m.sums[0][2] / 0.99
+    assert any(torch.allclose(drawn, row) for row in x)  # one of the batch's inputs
+    n = m.counts[0].sum()
+    assert torch.allclose(m.codebooks[0][2], m.sums[0][2] / ((0.99 + 1e-5) / (n + 3e-5) * n))
+    off = RQVAE([4, 2], levels=1, k=3, decay=0.9)
+    off.codebooks[0] = torch.tensor([[0.0, 0.0], [1.0, 1.0], [5.0, 5.0]])
+    off.counts[0] = torch.tensor([2.0, 2.0, 0.5])
+    off.quantize(x, update=True)
+    assert off.counts[0][2] == pytest.approx(0.45)  # without the switch, nothing is restarted
+
+
+def test_the_restart_keeps_the_fit_on_the_given_items_only():
+    rng = np.random.default_rng(5)
+    x = rng.standard_normal((120, 12)).astype(np.float32)
+    fitted_on, first = np.arange(120) < 80, np.arange(120) < 100
+    on = {**TINY, "restart_unused": True}
+    a, _ = rqvae_semantic_ids(x, fitted_on, first, 2, 4, 0, on, max_iter=20)
+    y = x.copy()
+    y[100:] = rng.standard_normal((20, 12))
+    b, _ = rqvae_semantic_ids(y, fitted_on, first, 2, 4, 0, on, max_iter=20)
+    assert np.array_equal(a[:100], b[:100])
+    off, _ = rqvae_semantic_ids(x, fitted_on, first, 2, 4, 0, TINY, max_iter=20)
+    assert a.shape == off.shape

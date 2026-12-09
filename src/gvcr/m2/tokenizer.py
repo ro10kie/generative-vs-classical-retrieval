@@ -179,8 +179,10 @@ def _mlp(sizes: list[int]) -> torch.nn.Sequential:
 
 class RQVAE(torch.nn.Module):
     def __init__(self, sizes: list[int], levels: int, k: int, decay: float = 0.99,
-                 eps: float = 1e-5):  # fmt: skip
+                 eps: float = 1e-5, restart: torch.Generator | None = None):  # fmt: skip
         super().__init__()
+        # With a generator: unused codes are restarted (8.12-f, the control), drawn with it.
+        self.restart = restart
         self.encoder, self.decoder = _mlp(sizes), _mlp(sizes[::-1])
         self.levels, self.k, self.decay, self.eps = levels, k, decay, eps
         d = sizes[-1]
@@ -226,6 +228,14 @@ class RQVAE(torch.nn.Module):
         onehot = F.one_hot(code, self.k).to(x.dtype)
         self.counts[level].mul_(self.decay).add_(onehot.sum(0), alpha=1 - self.decay)
         self.sums[level].mul_(self.decay).add_(onehot.T @ x, alpha=1 - self.decay)
+        if self.restart is not None:  # a code whose moving-average count is below 1 is unused
+            unused = torch.nonzero(self.counts[level] < 1.0).flatten()
+            if len(unused):
+                rows = torch.randint(len(x), (len(unused),), generator=self.restart)
+                drawn = x[rows.to(x.device)]
+                self.codebooks[level][unused] = drawn
+                self.sums[level][unused] = 0.99 * drawn  # the sum and the count agree
+                self.counts[level][unused] = 0.99
         n = self.counts[level].sum()
         smoothed = (self.counts[level] + self.eps) / (n + self.k * self.eps) * n
         self.codebooks[level] = self.sums[level] / smoothed[:, None]
@@ -250,11 +260,15 @@ def fit_rqvae(x_train: np.ndarray, settings: dict, levels: int, k: int, seed: in
     """Train an RQ-VAE on the training items' vectors (8.3-c): Adagrad, shuffled batches, a
     fixed number of epochs; the network after the last epoch is kept, nothing is selected. The
     seed sets the network's first weights, the codebooks' k-means and the order of the batches
-    (8.8-c)."""
+    (8.8-c). With `restart_unused` in the settings (the control of 8.12-f), at each step a
+    code whose moving-average count has fallen below 1 is set to one of the batch's inputs to
+    its level, drawn with a generator of its own seeded from the run's seed, with a count of
+    0.99 and a sum of 0.99 times that input."""
     x = torch.from_numpy(np.asarray(x_train, dtype=np.float32)).to(device)
     torch.manual_seed(seed)
     sizes = [x.shape[1], *(int(h) for h in settings["hidden"])]
-    model = RQVAE(sizes, levels, k, float(settings.get("decay", 0.99))).to(device)
+    restart = torch.Generator().manual_seed(seed + 2) if settings.get("restart_unused") else None
+    model = RQVAE(sizes, levels, k, float(settings.get("decay", 0.99)), restart=restart).to(device)
     gen = torch.Generator().manual_seed(seed)
     model.init_codebooks(x, gen, max_iter)
     opt = torch.optim.Adagrad(model.parameters(), lr=float(settings["lr"]))
