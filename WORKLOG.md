@@ -2,6 +2,38 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 3: the error analysis and the final step's code)
+
+Validation only; nothing of the test period was read. The error analysis: `docs/design.md`, 8.11-o. What the final step reads and how: 8.11-n.
+
+**Tried.**
+- The error analysis of each final configuration at the list it reports (`scripts/m2_sasrec.py slices --modal --window`, the same for `m2_genret.py`): SASRec with the window's term, the decoder with 200 beams and the term, three seeds each. The content two-tower's analysis existed already.
+- The final step's code for those lists: each trained rung's list as reported and once more without what it adds, and the untrained text-neighbour list as a reference line, every one an entry of the held-out log (`gvcr.m2.runs.score_final_tests`, `gvcr.m2.launch.test_remote`).
+- The validation table from the same lists (`gvcr.m2.report.valid_ladder`).
+
+**Found.**
+- **The order of the rungs holds on every slice of the cases' histories.** By the history's length and by whether it holds items without a training row, the generative retriever is ahead, then the content two-tower, then SASRec and co-visitation together. On histories of more than 20 items every counted or trained list is lowest, and co-visitation loses least (.00367 against SASRec's .00331).
+- **The generative retriever misses at the first code, and the model misses it, not the search.** In half of the seen cases a beam of 200 holds no item with the target's first code; there the model ranks that code at 31 or lower of 256 in 87% of the cases before anything is decoded. 2.8% of its misses are targets that the beam held and the cut to 50 left out. Recall rises with the size of a target's collision group (.021 to .039): collisions are not where it loses.
+- **New items in a history cost the rungs that read ids more.** With some history items without a training row SASRec loses 26% of its NDCG@10 and co-visitation 18%, the decoder 10% and the content two-tower 12%. The untrained list gains there (.0028 against .0015), and after a history of new items alone it is ahead of every reported list.
+- An analysis of a list repeats the record of that list exactly, also on another GPU: six records, three of them scored on an H200 where the list had been scored on an H100, each with a difference of 0.
+- On the final configurations' real records the checks of the final step pass: what each list adds is read as 0.25 for SASRec, 0.5 for the content two-tower and 0.5 with 200 beams for the decoder, and nine evaluations are planned.
+
+**Failed.**
+- **The first version of the final step typed the weights and the beam width into the configuration** and held them to seed 0's records. A smoke run's stand-in inherits the typed values while its own seed 0 chooses others, so the notebook's smoke run of the step would have been refused, and nothing would have run the step end to end before the real launch. Found before anything was frozen, when the step was read against the smoke run. What a list adds is now read from seed 0's records and named by the caller at the launch.
+- **Tests that would have passed wrong code**, found by making faults in a copy of the code and running the tests against each. The fixture's content β kept the same pass as content alone, so a list taken from the wrong pass went unseen; its SASRec weight was 1, so a weight that was ignored went unseen; nothing asked which matrix-product precision a section was scored with. The fixture now has two seeds of each trained rung, a β whose pass is no other pass, a weight of 0.25 and a precision a rung, and 113 deliberate faults were run against the tests: all but one fail a test, and that one changes no value.
+- **Two smaller faults of the first version**: a content β was held to seed 0's record only when seed 0 was among the listed seeds, and the guard of the held-out log did not tie a rung's list without its term to the models of its reported list.
+- The decoder's error analysis kept every case's beam in memory at once. At 200 beams over 3.2M cases that is more than its container has; the beams are now read as they are decoded, part by part.
+- One fault of the first run survived because the clause it removed could not change a result; the clause was removed from the code.
+
+**Technical decisions** (8.11-n).
+- What a reported list adds is never typed. It is read from the validation records of the configuration's seed 0, for all three trained rungs, and every listed seed must have been validated with it; a content two-tower's later seeds are sent their seed 0's β where they are launched.
+- A list without its term is an evaluation of its own in the held-out log, of the models of the reported list and logged at a weight of 0.
+- The decoder's list without the term is the chosen width's, from the same decoding. The run's own list of 50 beams is not read on the test period.
+- A smoke run makes every read of the real step on its stand-in.
+- The validation table and the test table have the same rows.
+
+**Next.** The freeze: the final rows into the configuration's sections, with the rounds' rows restated so that they still name their records. Then the notebook's cells, the README's Home_and_Kitchen tables, and the test period once.
+
 ## 2026-12-09 (milestone 2, checkpoint 3: the final seeds, the beam width, a third width)
 
 Validation only. Tables, the beam width's choice and the threshold from here on: `docs/design.md`, 8.11-m.

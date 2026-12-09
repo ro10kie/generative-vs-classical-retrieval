@@ -1068,7 +1068,7 @@ What changes:
 
 ### 8.11 The tuning protocol for Home_and_Kitchen (laid out 2026-12-07)
 
-*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. Round B's two open points (8.11-l) were decided on 2026-12-08: SASRec's best row is frozen and runs its seeds; for the decoder a run at width 512 was decided first and given up as a candidate once its 2,000 steps were timed, so that width 256 is its final configuration; one run at width 512 is made beside the final seeds as a third point of the width comparison, and a wider decoder at the final length is left as future work. The final configurations' seeds are in (8.11-m, 2026-12-09): the decoder decodes with 200 beams and takes the window's term at β 0.5, and the run at width 512 is behind both other widths; which lists count for the threshold of 8.11-a from here on is open. The recommended option of each choice is in bold.*
+*Status: decided 2026-12-07, every recommendation: 8.11-a (a), 8.11-b (a), 8.11-e (a) with the amendment of 8.3-e as proposed there, and in 8.11-f the reference line under both tables and the history cap left unmeasured. Stage 0 and round A run first; Modal's ceiling is read again before round B. The two points that stage 0 left open (8.11-i) were decided on 2026-12-07: every trained rung may add the popularity rung's window counts at scoring ((a) there), and a content run keeps its 60 passes ((b) there, where (a) was recommended). How SASRec and the decoder take the window's term is 8.11-j, decided the same day with a rewording of 8.3-e. Round A's open point (8.11-k) was decided on 2026-12-08, before round B: the content two-tower's round B runs at both of its level rows, and the rule for configurations that do not differ (8.11-a) is amended. Round B's two open points (8.11-l) were decided on 2026-12-08: SASRec's best row is frozen and runs its seeds; for the decoder a run at width 512 was decided first and given up as a candidate once its 2,000 steps were timed, so that width 256 is its final configuration; one run at width 512 is made beside the final seeds as a third point of the width comparison, and a wider decoder at the final length is left as future work. The final configurations' seeds are in (8.11-m, 2026-12-09): the decoder decodes with 200 beams and takes the window's term at β 0.5, and the run at width 512 is behind both other widths; which lists count for the threshold of 8.11-a from here on is open. The error analysis of the final configurations is 8.11-o, and what the final step reads, with four points of it put for confirmation, is 8.11-n (2026-12-09). The recommended option of each choice is in bold.*
 
 This replaces (a) of 8.9-e and follows 8.10: every trained rung is tuned on Home_and_Kitchen itself, with the same effort and rules fixed before the runs, a pilot before a plan, and seed 0 before three seeds. Unchanged: the ladder of 8.4, the data, the history cap and the selection on the tenth of 8.9, and three seeds for every trained rung's final configuration. The protocol of 8.3 is unchanged except for two points that are put to decision here: what 8.3-e means for an item's count (8.11-e), and two more reads of the test period than 8.3-i names (8.11-f).
 
@@ -1249,10 +1249,9 @@ Rejected: screening on short runs (above); stages that differ from rung to rung,
   - The content tower (core module): the prior and β in its scoring (`prior_betas`), each β keeping its own best pass, a later seed reporting at the β its seed 0 kept (`prior_beta`), both lists in the error analysis; the query's sum with the last item's vector (`query_skip`).
   - Home_and_Kitchen's rounds as named lists of variants (`[rounds.*]`, `--round NAME`).
 - Built (2026-12-08): the beam width as a scoring setting, outside the name of a checkpoint (8.11-d: `window_scores(..., beam_widths=...)`, `scripts/m2_genret.py window --beam-widths 50 100 200`). It is in the run functions: the search itself (`gvcr.m2.beam`) takes its width as an argument already and is as it was, so no core module changes. The remote scoring also keeps its record on the volume, so that a launcher that ended does not cost a second scoring.
-- Still to build, each before the step that needs it:
-  - The decoder's error analysis (`genret_slices`) at the chosen width and β: it still decodes with the run's 50 beams and no term. Needed before the freeze.
-  - The content tower's prior in the two test paths, which refuse a configuration with a prior until then, and the untrained list as a read of the test period with its entry in the held-out log. Needed for the final step.
-  - The window's term in SASRec's and the decoder's test paths (8.11-j; its validation scoring is built). Needed for the final step.
+- Built (2026-12-09), no core module changed:
+  - The error analysis of the list a SASRec or decoder configuration reports (`sasrec_slices` with `beta`, `genret_slices` with `beta` and `beams`; `scripts/m2_sasrec.py slices --modal --window`, and the same for `m2_genret.py`): the weight, and the decoder's beam width, are read from seed 0's record, and an analysis is written only if it repeats the seed's own record of that list (`write_window_slices`). The decoder's beams are read part by part as they are decoded: the 200 beams of every validation case do not fit a container's memory at once.
+  - The final step's lists (8.11-n): the content tower's prior, the window's term for SASRec and the decoder with the decoder's beam width, each list also without what it adds, and the untrained list as a reference line, every one an entry of the held-out log. The local test path of a content tower (`run_content_test`, used for Video_Games) still refuses a prior: no category is tested there with one.
 
 **8.11-h What it costs.** Estimates, from the first runs' times and bill (an H100 at about $5 an hour all told; a SASRec run $9 to $15, a decoder run of 150,000 steps $10 to $15 and of the cap about $22, a content run $3 to $7). Each stage's actual cost is reported with its results.
 
@@ -1382,7 +1381,8 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 - **In the code.**
   - Built (2026-12-07): d as a function of the training rows (`gvcr.m2.runs.window_term`); the scoring job and its record (`gvcr.m2.runs.window_scores`, `scripts/m2_sasrec.py window`, `scripts/m2_genret.py window`). The decoder's listed items take the term through `gvcr.m2.harness.evaluate_offsets`, in the harness's form of a list (8.3-f): one decoding of the cases for every β, and no change to the search or to any core module. SASRec is scored once a β, because a case with nothing to read is ranked by popularity (8.4-a) and does not take the term. The term stays out of SASRec's own module, whose source is part of the digest an unfinished run is resumed under.
   - What a record is held to before it is written (`check_window_scores`), after a review of the first version found that none of it was: the run has finished; its validation record is here and describes the scored checkpoint (its digest); the list at β = 0 repeats that record in every metric of all, seen and unseen cases to within .00001; a seed other than 0 was scored at the β its seed 0 chose, which is read from seed 0's record and never typed.
-  - Still to build: the validation table's two lines for a rung from `results/m2/window/` (`gvcr.m2.report`) and the notebooks' cells for the scoring, with the checkpoint's tables; for the final step, the two rungs' β, and the decoder's beam width, in their test paths and in the held-out log's configuration, so that a list with the term is one evaluated configuration (8.11-g). The beam width's choice together with β is built (8.11-d).
+  - Built (2026-12-09): for the final step, the two rungs' β, and the decoder's beam width, in the test path and in the held-out log's configuration, so that a list with the term is one evaluated configuration (8.11-g, 8.11-n); and the validation table's two lines for a rung from `results/m2/window/` (`gvcr.m2.report.valid_ladder`). The beam width's choice together with β is built (8.11-d).
+  - Still to build: the notebooks' cells for the scoring, with the checkpoint's tables.
 
 **8.11-k Round A (2026-12-08).** Validation only, seed 0, all validation cases; the pass, epoch or step of a run is kept on the tenth. Ten runs on H100s from commit `0435057` (`--round a`), and the content pilot of 8.11-i as the content rung's row 2. Records: `results/m2/valid/`, `results/m2/window/`, `results/m2/slices/`. Every list at β = 0 of a window record repeats its run's record with a difference of 0.
 
@@ -1631,3 +1631,108 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
   - 8.11-a does not say which lists count. The wider reading, .00023, is used from here on, and the point is open until it is confirmed.
   - Nothing of this stage turns on it: the beam width is the same under any threshold, the run at width 512 is behind, and the order of the rungs in the table above holds under either value.
 - **What is left before the test period** (8.11-b). The error analysis of 8.3-e on each final configuration, for the decoder at 200 beams with the term (8.11-g); the freeze; the prior, the two rungs' β and the decoder's beam width in the test paths and in the held-out log's configuration, and the untrained list as a logged read of the test period (8.11-g, 8.11-j); the validation table's lines from `results/m2/window/`; a review of the code that reads the test period; then the test period once (8.3-i).
+
+**8.11-n The final step on Home_and_Kitchen: what is read, and where what a list adds comes from (laid out 2026-12-09, before the freeze).** 8.3-i, 8.11-e, 8.11-f and 8.11-j say which lists are read on the test period. This says how each becomes one evaluated configuration. Nothing of the test period has been read.
+
+- **What a list adds is read from seed 0's records, and named at the launch.** A frozen section names the model, whose hash names its checkpoints and its records as before. What its reported list adds to the model's scores is no key of the configuration: it is read from the validation records of the configuration's seed 0 (`gvcr.m2.runs.reported_scoring`).
+
+  | Section | What its list adds | As its seed 0 chose (8.11-m) | Read from |
+  |---|---|---|---|
+  | `[sasrec]` | the window's term at a weight | 0.25 | seed 0's record with the term (`results/m2/window/`) |
+  | `[genret]` | the term at a weight, on the items of a beam of a chosen width | 0.5 and 200 beams | the same |
+  | `[content]` | the prior at a weight | 0.5 | seed 0's validation record: the β it kept |
+
+  - Every listed seed must have been validated with it: a record with the term at that weight and width, of the checkpoint its validation record describes; for the content two-tower a record that reports at that β. Seed 0 of the content two-tower must be reported at the β it kept.
+  - Where every trained rung has a term (the categories of 8.11-j), a rung whose seed 0 has no record with the term is refused: a missing file is not read as "no term".
+  - The caller names what the lists add (`scripts/m2_test_remote.py --scoring JSON`, which the script prints with the plan), as it names every section's validation hash; anything else is refused before the launch is logged. The launch's log entry holds it.
+  - The container has no validation record: it is sent what was read, and refuses what cannot be meant (a prior for another rung than the content two-tower, a β its run kept no pass for, a decoder's term without a beam width, another window) before any read (`well_formed_scoring`).
+  - A content two-tower's later seeds are sent the β of their seed 0 in the same way, where they are launched (`gvcr.m2.launch.run_valid`), so seed 0 runs first.
+- **The reads of the test period**, each once and each an entry of `results/m2/heldout_log.jsonl` with a configuration of its own (`gvcr.m2.runs.final_evaluations`):
+
+  | Rung | Role in the log | The list |
+  |---|---|---|
+  | Popularity | final | the counts of the last 365 days of the training period |
+  | Co-visitation | final | as frozen |
+  | SASRec | final | the model's scores plus 0.25 times the window's term |
+  | SASRec | without its term | the model's own scores |
+  | The content two-tower | final | the pass kept at β 0.5, with the prior at 0.5 |
+  | The content two-tower | without its term | the pass kept on content alone, without a prior |
+  | The generative retriever | final | 200 beams; the listed items take 0.5 times the term before they are ranked, and the first 50 are the list |
+  | The generative retriever | without its term | the same 200 beams without the term |
+  | The untrained text-neighbour list | reference line | no setting |
+
+  - A reported list's logged configuration is its validation configuration with what is added. The list without its term is logged with the same and a weight of 0. The two have different hashes, so that each is a configuration evaluated once (8.3-i), and the guard refuses a list without its term that is not of the models of the rung's reported list, in whichever order the two are logged.
+  - SASRec's two lists are two scorings: a case with nothing to read is ranked by popularity and takes no term (8.4-a). The decoder is decoded once for both of its lists, 256 cases at a time. The content two-tower's two lists are two kept passes of one run (8.11-e).
+  - The term and the prior are counted from the training rows, as on validation. The test period is loaded once, after every model and every count is built.
+  - The lists without their term and the reference line are read only where 8.3-i allows them (`gvcr.m2.heldout.EXTRA_READS`: Home_and_Kitchen). Video_Games' test period stays closed to both.
+  - A smoke run makes every one of these reads on its stand-in, whatever the stand-in's category, with what the stand-in's own seed 0 chose: its "test period" lies inside the real training period, its numbers are never reported, and the step can then be run end to end before the one real launch. It is the one case in which the caller need not name what the lists add.
+- **Four points of it, put for confirmation with the freeze.**
+  1. The decoder's list without the term.
+     - **(a) The chosen width's beams without the term, from the one decoding (recommended).** It shows what the term does at the width that is reported, costs no second decoding, and is the list 8.11-j asks for next to the tuned one. On validation it is the middle decoder row of 8.11-m's table (.00510).
+     - (b) The run's own 50 beams, the list of the run's validation record and what 8.3-e's "their own lists" says to the letter. A second decoding of the test cases, about 10 minutes of an H100 a seed, of a list that validation did not choose.
+     - (c) Both: three decoder rows in the test table.
+  2. Where the weight and the width are stated.
+     - **(a) Read from seed 0's records and named by the caller at the launch (recommended).** One source for validation, for a smoke run and for the test period; nothing typed can differ from what was chosen; the launch command and the log state what is evaluated.
+     - (b) Typed into the frozen section and held to seed 0's records. Built first and withdrawn after the review of the step: a smoke run's stand-in inherits the typed values, its own seed 0 chooses others, and the step would have been refused there, so that nothing would have run it end to end before the real launch.
+  3. How the reads beyond a rung's reported list are logged.
+     - **(a) One evaluation each, with a role of its own (recommended):** "without its term" and "reference line", next to "final" and "reference size". The guard of 8.3-i then holds each to one standing evaluation, as it holds the others.
+     - (b) Inside the reported list's record, as a second block: one entry a rung, and a second list that the guard does not see.
+  4. The wording of 8.3-i. Its paragraph of 2026-12-07 says "two more reads" and names the reference line and the content two-tower on content alone. SASRec's and the decoder's lists without the term rest on 8.3-e's amendment ("their own lists are reported next to theirs") and on 8.11-j, which were decided after it. Proposed text, to be confirmed or refused: "On Home_and_Kitchen the final step makes four more reads, each once and logged like the others: the untrained text-neighbour list as a reference line, which has no setting; and each trained rung's final models without what their reported list adds to their scores (the content two-tower on content alone; SASRec without the window's term; the decoder without it, at the beam width of its reported list)." Under 1 (b) or (c) the last clause changes with it.
+- **In the code (built 2026-12-09).** `gvcr.m2.runs`: `seed0_prior_beta`, `reported_scoring`, `planned_scoring`, `well_formed_scoring`, `final_evaluations`, `score_final_tests`, `score_launched_tests`; `gvcr.m2.launch.test_remote` with `expect_scoring`, and its resume, which records a launch as its log entry says; `gvcr.m2.heldout`: the two roles, where they are allowed, and `check_same_models`; `gvcr.m2.report.valid_ladder` and `test_ladder`: a row a list, the same rows in both tables. The steps before a read are as they were: the flag, a clean commit, no launch without an outcome, every section's validation hash named by the caller, the launch logged before the call (8.9-a).
+  - In the tests every list of the final step, on a small split with all five rungs and two seeds of each trained one, is set against a scoring of the test cases written in the test from training rows alone. The fixture's content β keeps a pass that is neither the pass on content alone nor the pass the run would have kept by itself, and each trained rung has a matrix-product precision of its own.
+  - 113 deliberate faults, each made alone in a copy of the code, were run against the tests: in the scoring of a list, in what is read from seed 0's records and held to the others', in what the scoring refuses, in the launch, the log and its guard, in the error analysis of 8.11-o and in the two tables. 112 fail a test. The other returns one of two values that the line before it has checked to be equal, and changes nothing.
+  - A review of the step found no fault in a list, in the guards or in the log. It found the smoke run's refusal under 2 (b); that a content β was held to seed 0's record only when seed 0 was listed; that the guard did not tie a list without its term to the models of the reported one; that the validation table showed other lists than the test table under like labels; and tests that a wrong pass, a wrong weight or a wrong precision would have passed. Each is changed as described above.
+- **Limits of the step as built.**
+  - It evaluates the whole plan in one launch. After a fault in one rung, 8.3-i's second evaluation of that rung needs either every standing entry of the category voided or a launch of a part of the plan, which is not built.
+  - The local test path of a content tower (`run_content_test`, used for Video_Games) still refuses a prior: no category is tested there with one.
+
+**8.11-o The error analysis of the final configurations (2026-12-09).** Validation only, all validation cases, means over the three seeds. Each trained rung is analysed at the list it reports (8.11-m): SASRec with the window's term at 0.25; the generative retriever with 200 beams and the term at 0.5; the content two-tower with its prior at 0.5, and on content alone. Records: `results/m2/slices/` (`scripts/m2_sasrec.py slices --modal --window`, the same for `m2_genret.py`, from commit `2af8f5f`; the content two-tower's with 8.11-m). Each of the six new records repeats the metrics of its seed's record of that list with a difference of 0, three of them scored on an H200 where the list had been scored on an H100. The breakdown by the target's training rows is in 8.11-m.
+
+- **By the length of the case's history**, NDCG@10. A history of more than 20 items is cut to its last 20 (8.9-b).
+
+  | | 1 item | 2 to 4 | 5 to 9 | 10 to 20 | more than 20 |
+  |---|---|---|---|---|---|
+  | Share of the cases | 4.1% | 29.3% | 33.6% | 20.6% | 12.4% |
+  | Popularity | .00274 | .00323 | .00312 | .00277 | .00184 |
+  | Co-visitation | .00318 | .00412 | .00436 | .00413 | .00367 |
+  | SASRec with the term | .00334 | .00423 | .00435 | .00419 | .00331 |
+  | The generative retriever, 200 beams with the term | .00420 | .00531 | .00549 | .00540 | .00435 |
+  | The content two-tower with the prior | .00391 | .00481 | .00487 | .00461 | .00358 |
+  | The same on content alone | .00198 | .00227 | .00216 | .00197 | .00165 |
+  | The untrained text-neighbour list | .00154 | .00162 | .00162 | .00177 | .00247 |
+
+  - The order of the rungs is the same at every length: the generative retriever, the content two-tower, then SASRec and co-visitation together, then popularity. No rung's result rests on one length.
+  - Every list that counts or is trained on the training rows is lowest on the users with more than 20 items, whose targets are less often the popular ones (popularity: .00184 against .00274 to .00323). Co-visitation loses least there, and SASRec is .0004 behind it on these cases and level with it on the others.
+  - The untrained list is the one that gains with the length (.00247 on the cut histories).
+- **By the history items without a training row**, NDCG@10.
+
+  | | none | some | all |
+  |---|---|---|---|
+  | Share of the cases | 83.2% | 16.2% | 0.5% |
+  | Popularity | .00313 | .00185 | .00106 |
+  | Co-visitation | .00425 | .00349 | .00106 |
+  | SASRec with the term | .00431 | .00321 | .00106 |
+  | The generative retriever, 200 beams with the term | .00533 | .00480 | .00186 |
+  | The content two-tower with the prior | .00471 | .00414 | .00204 |
+  | The same on content alone | .00208 | .00208 | .00184 |
+  | The untrained text-neighbour list | .00154 | .00280 | .00379 |
+
+  - A history that holds new items costs SASRec 26% of its value (.00431 to .00321) and co-visitation 18%, and the two rungs that read codes or text 10% and 12% (.00533 to .00480, and .00471 to .00414).
+  - When the history holds nothing but new items, popularity, co-visitation and SASRec give the same list, the popularity rung's (8.4-a). The two rungs that read content are ahead of it, and the untrained list is ahead of both: after a new item the next one is often a new item, which no reported list finds (8.11-m).
+- **Where the generative retriever misses**, at 200 beams with the term. 97.1% of the seen cases are misses. By how many of the target's four codes the beam reaches, from the first:
+
+  | | none | 1 | 2 | 3 | all 4: the beam holds the target |
+  |---|---|---|---|---|---|
+  | Seen cases | 51.8% | 31.1% | 8.9% | 2.7% | 5.6% |
+  | Seen cases that are misses | 53.4% | 32.0% | 9.1% | 2.8% | 2.8% |
+  | Unseen cases | 56.1% | 30.1% | 10.2% | 3.7% | 0.0% |
+
+  - Most misses are decided at the first code: in half of the seen cases the beam of 200 holds no item with the target's first code, and in another third it holds the first code and not the second. The first decoder at 50 beams showed the same, with three quarters at the first code (8.11-i).
+  - The search finds a seen target in 5.6% of the seen cases and the list of 50 holds it in 2.9%: 2.8% of the misses are targets that the beam held and the cut left out. A longer list would hold them; the beam's width is not what keeps them out.
+  - Where the beam holds no item with the target's first code, the model itself ranks that code low before anything is decoded: at 31 or lower of 256 in 86.6% of these cases, and among its first ten in 1.0%. It is the model's ranking of the first code that misses, not the pruning of the search. A beam of 200 holds a median of 41 different first codes.
+  - Collisions are not where it loses. Recall@50 on seen targets rises with the size of the target's collision group: .0208 for a target alone in its group, .0281 for groups of 2 to 4, .0319 for 5 to 19 and .0390 for 20 or more.
+  - An unseen target's first code is among the model's first ten in 21.8% of the unseen cases, so the codes carry something of a new item's text. The whole code is reached in .01% of them: the model has never been asked to end on such a code.
+- **What the analysis says about each rung's result.**
+  - SASRec: level with co-visitation on every slice but two, behind it on targets with fewer than 20 training rows (8.11-m) and on histories of more than 20 items. Nothing here separates it from co-visitation in NDCG@10; its lead is in Recall@50.
+  - The content two-tower with the prior: the rung that reaches rare targets most among the reported lists (.0041 and .0017 in Recall@50 on targets with 5 to 19 and 1 to 4 rows), and still a list of popular items. Its list on content alone is level across the slices and low.
+  - The generative retriever: ahead on every slice of history, on frequent targets only. Its misses are a matter of the model's first code, which neither a wider beam nor another collision numbering reaches.
