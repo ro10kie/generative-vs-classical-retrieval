@@ -74,6 +74,10 @@ eval_every = 3
 beams = 10
 seeds = [0, 1]
 
+[ablations.genret]                # the stand-in's RQ-VAE: a tiny network, 100 epochs; its codes
+                                  # crowd into a few groups, hence the collision codes
+rqvae = [{tokenizer = "rqvae", collision_codes = 16384, rqvae = {hidden = [32, 16], lr = 0.001, batch_size = 2048, epochs = 100, beta = 0.25, decay = 0.99}}]
+
 [genret_tuning]
 a = [{width = 8}]
 b = [{layers = 2}]

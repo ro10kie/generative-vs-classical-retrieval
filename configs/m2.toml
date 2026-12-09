@@ -207,6 +207,11 @@ matmul_precision = "high"
 seeds = [0, 1, 2]
 gpu = "H100"
 
+[ablations.genret]                # checkpoint 4's two ablations of the tokenizer (8.12-f, 8.12-g):
+                                  # each a row on top of [genret], seeds 0, 1 and 2, validation
+                                  # only; scripts/m2_genret.py valid --ablation <name>
+rqvae = [{tokenizer = "rqvae", rqvae = {hidden = [2048, 1024, 512, 256, 128], lr = 0.001, batch_size = 2048, epochs = 10000, beta = 0.25, decay = 0.99}}]
+
 [content]                         # gvcr.m2.content: the content two-tower (8.8-f), M1's sizes and
                                   # learning rate (6.1-d); frozen again on 2026-12-07 after the
                                   # tuning's redo (8.8-i): batches of 1,024, the best mean
