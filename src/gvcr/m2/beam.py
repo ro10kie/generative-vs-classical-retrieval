@@ -81,7 +81,15 @@ def beam_search(
     beams: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Items [b, beams] (-1 where a beam holds none) and their log-probabilities [b, beams], best
-    first, for histories `codes` [b, max_items, L] with `n_items` [b]."""
+    first, for histories `codes` [b, max_items, L] with `n_items` [b].
+
+    Rung (2) of checkpoint 4 (docs/design.md, 8.12-e): the search of checkpoint 2
+    (`beam_search_checkpoint2`) with these changes, each kept because it was faster by more than
+    the spread of its timings and returned the same lists:
+    - the first position runs one row per case, the only live beam, and the caches are then
+      expanded to the beams, instead of carrying `beams` rows of which all but one are dead.
+    The head's output is cast to float32 before the log-softmax (a no-op in float32; under
+    bfloat16 it keeps the log-probabilities in float32)."""
     model.eval()
     s = model.s
     device = codes.device
@@ -90,28 +98,32 @@ def beam_search(
     memory, mem_mask = model.encode(ids, lev, keep)
     mem_kv = model.memory_kv(memory)
     offsets = s.offsets
-    score = torch.full((b, beams), -torch.inf, device=device)
-    score[:, 0] = 0.0
-    node = torch.zeros((b, beams), dtype=torch.long, device=device)
-    token = torch.full((b, beams), DEC_START, dtype=torch.long, device=device)
+    width = 1  # live rows per case: one at the first position, `beams` after it
+    score = torch.zeros((b, width), device=device)
+    node = torch.zeros((b, width), dtype=torch.long, device=device)
+    token = torch.full((b, width), DEC_START, dtype=torch.long, device=device)
     caches = [None] * len(model.decoder)
     rows = torch.arange(b, device=device)[:, None]
     for l, size in enumerate(s.sizes):
-        x = model.embed_decoder(token.reshape(b * beams, 1), l).reshape(b, beams, -1)
+        x = model.embed_decoder(token.reshape(b * width, 1), l).reshape(b, width, -1)
         for i, layer in enumerate(model.decoder):
             x, caches[i] = _layer_step(layer, x, mem_kv[i], mem_mask, caches[i])
-        logp = F.log_softmax(model.head(model.dec_norm(x)), dim=-1)  # [b, B, vocab]
+        logp = F.log_softmax(model.head(model.dec_norm(x)).float(), dim=-1)  # [b, width, vocab]
         logp = logp[..., offsets[l] : offsets[l] + size]
-        child = trie.children[l][node.clamp_min(0)]  # [b, B, size]
+        child = trie.children[l][node.clamp_min(0)]  # [b, width, size]
         allowed = (child >= 0) & (node >= 0)[..., None]
         total = torch.where(allowed, score[..., None] + logp, -torch.inf).reshape(b, -1)
+        if total.shape[1] < beams:  # fewer extensions than beams: the rest hold no item
+            total = F.pad(total, (0, beams - total.shape[1]), value=-torch.inf)
         score, flat = total.topk(beams, dim=1)
+        flat = flat.clamp_max(width * size - 1)  # a padded place: its score is -inf
         parent, code = flat // size, flat % size
         node = torch.where(torch.isfinite(score), child.reshape(b, -1)[rows, flat], -1)
         token = code + offsets[l]
         if l + 1 < len(s.sizes):  # after the last position the caches are not needed
-            index = (rows * beams + parent).reshape(-1)
+            index = (rows * width + parent).reshape(-1)
             caches = [(k[index], v[index]) for k, v in caches]
+        width = beams
     item = torch.where(node >= 0, trie.item_of_leaf[node.clamp_min(0)], -1)
     return item, score
 
