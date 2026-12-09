@@ -552,8 +552,44 @@ Test period, the standing evaluation of each list, each made once (`docs/design.
 8.11-n; `results/m2/heldout_log.jsonl`):
 
 <!-- results:m2-home-test:start -->
-Not evaluated yet.
+| rung | configuration | config | seeds | recall@10 | ndcg@10 | recall@50 | ndcg@50 | recall@50 seen | ndcg@50 seen | recall@50 unseen | ndcg@50 unseen | unseen share |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| popularity | final | 5e1ff14918 | 1 | 0.00417 | 0.00210 | 0.01055 | 0.00346 | 0.01904 | 0.00625 | 0.00000 | 0.00000 | 0.446 |
+| covisit | final | 39345ae13c | 1 | 0.00473 | 0.00275 | 0.00989 | 0.00387 | 0.01785 | 0.00698 | 0.00000 | 0.00000 | 0.446 |
+| sasrec | final | 42645f98a3 | 3 | 0.00538 ± 0.00004 | 0.00279 ± 0.00002 | 0.01428 ± 0.00011 | 0.00469 ± 0.00003 | 0.02579 ± 0.00021 | 0.00847 ± 0.00005 | 0.00000 ± 0.00000 | 0.00000 ± 0.00000 | 0.446 |
+| sasrec | final, without its term | 42645f98a3 | 3 | 0.00544 ± 0.00005 | 0.00283 ± 0.00003 | 0.01425 ± 0.00008 | 0.00472 ± 0.00003 | 0.02574 ± 0.00014 | 0.00852 ± 0.00005 | 0.00000 ± 0.00000 | 0.00000 ± 0.00000 | 0.446 |
+| two_tower | final | 980021a9d4 | 3 | 0.00643 ± 0.00001 | 0.00329 ± 0.00000 | 0.01671 ± 0.00012 | 0.00550 ± 0.00002 | 0.02999 ± 0.00021 | 0.00989 ± 0.00004 | 0.00022 ± 0.00001 | 0.00005 ± 0.00000 | 0.446 |
+| two_tower | final, without its term | 980021a9d4 | 3 | 0.00307 ± 0.00011 | 0.00158 ± 0.00006 | 0.00767 ± 0.00026 | 0.00257 ± 0.00009 | 0.01011 ± 0.00050 | 0.00357 ± 0.00017 | 0.00463 ± 0.00005 | 0.00134 ± 0.00002 | 0.446 |
+| generative | final | ea6c24f00b | 3 | 0.00658 ± 0.00006 | 0.00351 ± 0.00002 | 0.01692 ± 0.00008 | 0.00574 ± 0.00002 | 0.03054 ± 0.00014 | 0.01036 ± 0.00004 | 0.00001 ± 0.00000 | 0.00000 ± 0.00000 | 0.446 |
+| generative | final, without its term | ea6c24f00b | 3 | 0.00652 ± 0.00006 | 0.00347 ± 0.00003 | 0.01658 ± 0.00008 | 0.00564 ± 0.00003 | 0.02992 ± 0.00014 | 0.01018 ± 0.00005 | 0.00001 ± 0.00000 | 0.00000 ± 0.00000 | 0.446 |
+| text_neighbours | reference line | 8595390267 | 1 | 0.00370 | 0.00170 | 0.00808 | 0.00265 | 0.00811 | 0.00261 | 0.00805 | 0.00269 | 0.446 |
+| random unseen items | 8.3-d | - | 0 | 0.00004 | 0.00002 | 0.00018 | 0.00005 | 0.00000 | 0.00000 | 0.00040 | 0.00010 | 0.446 |
 <!-- results:m2-home-test:end -->
+
+On the test period the order of validation holds in NDCG@10: the generative retriever .00351, the content two-tower .00329, SASRec .00279, co-visitation .00275, popularity .00210.
+
+- The generative retriever's lead over the content two-tower on all cases, .00022, is under the
+  .00023 from which a difference between two configurations counts (twice the largest
+  spread over seeds on validation, fixed before the test period was read; 8.11-a), though each of
+  its seeds is above each of the tower's. On targets seen in training the lead is .00040
+  (.00634 against .00593). On validation it was .00063 on all cases.
+- SASRec is level with co-visitation in NDCG@10 and ahead in Recall@50.
+- Unseen targets are 44.6% of the test cases, and no reported list finds them. Recall@50 on
+  them is .00022 for the content two-tower and .00001 for the generative retriever;
+  SASRec, co-visitation and popularity cannot list an item without a training row. Without its
+  prior the content two-tower reaches .00463, and the list with nothing fitted .00805, where 50
+  unseen items drawn at random reach .00040.
+- The window's term, whose weight was chosen on validation, adds less here: -.00004 in NDCG@10
+  for SASRec and +.00004 for the generative retriever, in every seed. The content two-tower's
+  prior adds +.00171 on all cases and takes .00441 of Recall@50 from unseen targets.
+- On seen targets every rung's list is at or above its validation level in Recall@50; the
+  numbers over all cases are lower because of the share of unseen targets (14.9% on validation).
+
+The error analysis of the final configurations is on validation (`docs/design.md`, 8.11-o); what
+the test period shows next to it is 8.11-p. Hardware: the final configurations trained on one NVIDIA H100 a run
+with TF32 matrix products, and the test step scored every list on one NVIDIA H100 (Modal; PyTorch
+2.15.0, CUDA 13.2), from commit `4f2c12f`. Data: Hugging Face commit `2b6d039`; sentence-t5-base
+at Hugging Face commit `fc5d462`. Seeds 0, 1, 2.
 
 ## How results are verified
 
