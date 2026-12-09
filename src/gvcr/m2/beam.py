@@ -141,16 +141,18 @@ class GraphedSearch:
     of a request). A request alone spends most of its time launching the search's few hundred
     small kernels one by one from Python. A CUDA graph records them once, for one batch size,
     and a replay launches them all at once: the same kernels on the same inputs, so the same
-    outputs. The search is recorded at the first call with a batch size (after warm-up runs on
-    a side stream, as torch.cuda.graph asks); a call copies its inputs into the recorded input
-    tensors, replays, and returns copies of the recorded outputs. One recording is kept at a
-    time: another batch size records anew, so that the memory a recording holds is bounded.
-    The model's weights and the trie must not move while it is used."""
+    outputs. The search is recorded at the first call with a batch size and a matrix-product
+    precision (a recording keeps the kernels it was made with: one made under TF32 replays TF32
+    products whatever the precision set later), after warm-up runs on a side stream, as
+    torch.cuda.graph asks; a call copies its inputs into the recorded input tensors, replays, and
+    returns copies of the recorded outputs. One recording is kept at a time: another batch size
+    or precision records anew, so that the memory a recording holds is bounded. The model's
+    weights and the trie must not move while it is used."""
 
     def __init__(self, model: SemanticDecoder, trie: Trie, beams: int, search=None):
         self.model, self.trie, self.beams = model, trie, beams
         self.search = search or beam_search
-        self.recorded: tuple | None = None  # (batch, graph, codes, n_items, items, scores)
+        self.recorded: tuple | None = None  # ((batch, precision), graph, inputs, outputs...)
 
     def _record(self, codes: torch.Tensor, n_items: torch.Tensor) -> None:
         self.recorded = None  # the previous recording's memory is freed first
@@ -165,11 +167,15 @@ class GraphedSearch:
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
             items, scores = self.search(self.model, codes_in, n_in, self.trie, self.beams)
-        self.recorded = (len(codes), graph, codes_in, n_in, items, scores)
+        key = (len(codes), torch.get_float32_matmul_precision())
+        self.recorded = (key, graph, codes_in, n_in, items, scores)
 
     @torch.no_grad()
     def __call__(self, codes: torch.Tensor, n_items: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        if self.recorded is None or self.recorded[0] != len(codes):
+        if self.recorded is None or self.recorded[0] != (
+            len(codes),
+            torch.get_float32_matmul_precision(),
+        ):
             self._record(codes, n_items)
         _, graph, codes_in, n_in, items, scores = self.recorded
         codes_in.copy_(codes)

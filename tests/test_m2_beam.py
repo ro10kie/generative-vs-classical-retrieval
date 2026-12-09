@@ -149,3 +149,12 @@ def test_the_graphed_search_returns_the_search_s_own_lists():
         eager = beam_search(model, history, n_items, trie, 7)
         replayed = graphed(history, n_items)
         assert torch.equal(eager[0], replayed[0]) and torch.equal(eager[1], replayed[1])
+    # A recording keeps its kernels: another precision records anew.
+    before = torch.get_float32_matmul_precision()
+    try:
+        for precision in ("high", "highest"):
+            torch.set_float32_matmul_precision(precision)
+            graphed(history, n_items)
+            assert graphed.recorded[0] == (len(history), precision)
+    finally:
+        torch.set_float32_matmul_precision(before)
