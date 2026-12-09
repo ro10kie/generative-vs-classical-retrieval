@@ -46,7 +46,11 @@ repeats = 2
 batches = [1, 8, 32]
 tower_batches = [1, 8, 32]
 published = [[50, 32], [60, 8]]
-efs = [16, 64]
+ann_efs = [64, 128]
+ann_static = [100, 500]
+ann_kprime = [50, 100]
+ann_failed_ef = 64
+cpu_exact_batches = [1, 8]
 ann_ef_construction = 40
 fallback_threads = 2
 

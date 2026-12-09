@@ -12,9 +12,12 @@ the GPU included. The paths:
   `half`, the model's layers run in bfloat16 (8.12-e, outside the claim of identical lists).
 - `ExactPath`: the content two-tower on the GPU: the query, one product with the vectors of the
   catalogue's items, the prior, and the first 50 (8.12-d (a)).
-- `AnnPath`: the same tower with an HNSW index on the CPU: the query computed on the CPU, the
-  prior carried by one more coordinate of the index's vectors, so that the inner product of
-  [query, 1] with [item, prior] is the exact path's score (8.12-d (b)).
+- `CpuPath`: the same tower on the CPU, the query computed there, then its list by one of the
+  ways of 8.12-d (decided 2026-12-09): an HNSW index over [item, prior] made of one length by
+  one more coordinate, searched by Euclidean distance ("l2"); the items of the highest prior and
+  a cosine index's first k' re-ranked exactly ("rerank"); the inner-product index over [item,
+  prior] as first decided, given up ("ip", one row); and exact scoring with no index ("exact",
+  a reference). Every CPU path returns its list ordered by the exact score.
 
 How a row is timed (`time_row`). Three warm-up batches, then up to `max_batches` batches of the
 sample, from its first case on, each timed with `time.perf_counter` and the device synchronised
@@ -25,9 +28,11 @@ an order shuffled each time with a fixed seed, and reports each number as the me
 three with their range. A batch that does not fit the GPU's memory is recorded as not fitting.
 
 What is checked, on the first `check_cases` cases of the sample (8.12-d, 8.12-e): each rung's
-search output against rung (1)'s; the half-precision lists against rung (2)'s; each ef's lists
-against the exact lists; and Recall@50 and NDCG@10 of every list, read with the harness's rule
-for ties (8.3-f). The sample is of validation cases only: no row of the test period is read.
+search output against rung (1)'s, under TF32 and under float32 products; the half-precision
+lists against rung (2)'s; each CPU configuration's lists against the exact lists; and Recall@50
+and NDCG@10 of every list, read with the harness's rule for ties (8.3-f). After the grid, the
+CPU configuration the cost comparison uses is chosen by the rule of 8.12-d (`choose_ann`). The
+sample is of validation cases only: no row of the test period is read.
 """
 
 from __future__ import annotations
@@ -220,18 +225,39 @@ class ExactPath:
         return self.items[top].cpu().numpy()
 
 
-def ann_vectors(table: TowerTable) -> np.ndarray:
-    """The index's vectors: [item vector, prior offset], so that <[q, 1], [v, o]> = q.v + o."""
-    return np.ascontiguousarray(np.concatenate([table.vectors, table.offset[:, None]], 1))
+# The CPU paths of 8.12-d as decided on 2026-12-09: "l2", the vectors [item, prior] made of one
+# length by one more coordinate (Bachrach et al. 2014, Theorem 1) in an L2 index; "rerank", the
+# A items of the highest prior and a cosine index's first k' re-ranked exactly; "ip", the inner-
+# product index over [item, prior] as first decided, given up (one row); "exact", exact scoring
+# on the CPU with no index (a reference).
 
 
-def build_ann(table: TowerTable, m: int, ef_construction: int, seed: int, threads: int):
-    """An HNSW index (hnswlib, inner product) over `ann_vectors`, labelled by the table's row.
-    Returns the index and its build time in seconds."""
+def index_vectors(table: TowerTable, kind: str) -> np.ndarray:
+    """An index's vectors, row by row of the table. "ip": [v, o], so that <[q, 1], [v, o]> is
+    the score q.v + o. "l2": [v, o, sqrt(phi^2 - |[v, o]|^2)], phi the largest |[v, o]|, all of
+    length phi; for the query [q, 1, 0], |query - x|^2 = |q|^2 + 1 + phi^2 - 2 (q.v + o), so the
+    nearest item has the highest score. "cos": the item vectors alone (unit length)."""
+    if kind == "cos":
+        return np.ascontiguousarray(table.vectors, dtype=np.float32)
+    x = np.concatenate([table.vectors, table.offset[:, None]], 1).astype(np.float64)
+    if kind == "ip":
+        return np.ascontiguousarray(x, dtype=np.float32)
+    if kind == "l2":
+        norms2 = (x * x).sum(1)
+        extra = np.sqrt(np.maximum(norms2.max() - norms2, 0.0))
+        return np.ascontiguousarray(np.concatenate([x, extra[:, None]], 1), dtype=np.float32)
+    raise ValueError(f"unknown index {kind!r}")
+
+
+def build_index(table: TowerTable, kind: str, m: int, ef_construction: int, seed: int,
+                threads: int):  # fmt: skip
+    """An HNSW index (hnswlib) over `index_vectors(table, kind)`, labelled by the table's row:
+    inner product for "ip" and "cos", squared Euclidean distance for "l2". Returns the index
+    and its build time in seconds."""
     import hnswlib
 
-    x = ann_vectors(table).astype(np.float32)
-    index = hnswlib.Index(space="ip", dim=x.shape[1])
+    x = index_vectors(table, kind)
+    index = hnswlib.Index(space="l2" if kind == "l2" else "ip", dim=x.shape[1])
     index.init_index(max_elements=len(x), ef_construction=ef_construction, M=m,
                      random_seed=seed)  # fmt: skip
     t = time.perf_counter()
@@ -239,30 +265,76 @@ def build_ann(table: TowerTable, m: int, ef_construction: int, seed: int, thread
     return index, time.perf_counter() - t
 
 
-class AnnPath:
-    """The content two-tower with an HNSW index on the CPU (8.12-d (b)): the query on the CPU
-    with `threads` threads, then the index searched at `ef` with as many."""
+def ann_key(row: dict) -> str:
+    """A CPU configuration's name: "ip ef2048", "l2 ef512", "rerank A5000 k100", "exact"."""
+    if row["method"] in ("ip", "l2"):
+        return f"{row['method']} ef{row['ef']}"
+    if row["method"] == "rerank":
+        return f"rerank A{row['static']} k{row['kprime']}"
+    return "exact"
 
-    def __init__(self, tower_cpu, table: TowerTable, index, ef: int, threads: int):
-        self.tower, self.table, self.index = tower_cpu.eval(), table, index
-        self.ef, self.threads = ef, threads
+
+class CpuPath:
+    """The content two-tower on the CPU (8.12-d): the query computed with `threads` threads,
+    then one of the four ways to its list, searched with as many. `config` is a grid row's
+    method and settings (`ann_key`); `indexes` the built indexes by kind."""
+
+    def __init__(self, tower_cpu, table: TowerTable, config: dict, indexes: dict, threads: int):
+        self.tower, self.table, self.threads = tower_cpu.eval(), table, threads
+        self.method = config["method"]
+        self.config = {k: config[k] for k in ("method", "ef", "static", "kprime") if k in config}
         self.vectors = torch.from_numpy(table.vectors)
+        self.offset = torch.from_numpy(table.offset)
         self.width = min(LIST_SIZE, len(table.items))
+        if self.method in ("ip", "l2"):
+            self.index, self.ef = indexes[self.method], int(config["ef"])
+        elif self.method == "rerank":
+            self.index, self.kprime = indexes["cos"], int(config["kprime"])
+            static = np.argsort(-table.offset, kind="stable")[: int(config["static"])]
+            self.static = torch.from_numpy(static)
+            self.in_static = torch.zeros(len(table.items), dtype=torch.bool)
+            self.in_static[self.static] = True
+            self.static_vectors = self.vectors[self.static].contiguous()
+            self.static_offset = self.offset[self.static]
+        elif self.method != "exact":
+            raise ValueError(f"unknown method {self.method!r}")
 
     @torch.no_grad()
-    def queries(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
+    def queries(self, history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         if torch.get_num_threads() != self.threads:  # a row's warm-up batch sets it, once
             torch.set_num_threads(self.threads)
         rows = torch.from_numpy(_rows(self.table, history))
-        q = self.tower.queries(self.vectors[rows], torch.from_numpy(hist_len.astype(np.int64)))
-        return np.concatenate([q.numpy(), np.ones((len(q), 1), np.float32)], 1)
+        return self.tower.queries(self.vectors[rows], torch.from_numpy(hist_len.astype(np.int64)))
 
+    def _search(self, query: np.ndarray, k: int, ef: int) -> torch.Tensor:
+        self.index.set_ef(ef)  # hnswlib searches with max(ef, k)
+        rows, _ = self.index.knn_query(query, k=k, num_threads=self.threads)
+        return torch.from_numpy(rows.astype(np.int64))
+
+    @torch.no_grad()
     def labelled(self, history: np.ndarray, hist_len: np.ndarray) -> tuple[np.ndarray, ...]:
-        """The table rows of the list, best first, and their scores (the inner products)."""
-        self.index.set_ef(self.ef)  # hnswlib searches with max(ef, k)
-        rows, dist = self.index.knn_query(self.queries(history, hist_len), k=self.width,
-                                          num_threads=self.threads)  # fmt: skip
-        return rows.astype(np.int64), 1.0 - dist  # hnswlib's "ip" distance is 1 - <a, b>
+        """The table rows of the list, best first, and their scores (cosine plus the prior)."""
+        q = self.queries(history, hist_len)
+        ones = torch.ones((len(q), 1))
+        if self.method == "exact":
+            scores, rows = (q @ self.vectors.T + self.offset[None]).topk(self.width, dim=1)
+            return rows.numpy(), scores.numpy()
+        if self.method in ("ip", "l2"):
+            query = torch.cat(
+                [q, ones] + ([torch.zeros_like(ones)] if self.method == "l2" else []), 1
+            )
+            rows = self._search(query.numpy(), self.width, self.ef)
+        else:  # rerank: the static list and the cosine index's first k', scored exactly
+            found = self._search(q.numpy(), self.kprime, self.kprime)
+            static = q @ self.static_vectors.T + self.static_offset[None]
+            listed = torch.einsum("nd,nkd->nk", q, self.vectors[found]) + self.offset[found]
+            listed = listed.masked_fill(self.in_static[found], -torch.inf)  # kept once
+            scores = torch.cat([static, listed], 1)
+            at = scores.topk(self.width, dim=1).indices
+            rows = torch.cat([self.static.expand(len(q), -1), found], 1).gather(1, at)
+        scores = torch.einsum("nd,nkd->nk", q, self.vectors[rows]) + self.offset[rows]
+        order = scores.argsort(dim=1, descending=True, stable=True)
+        return rows.gather(1, order).numpy(), scores.gather(1, order).numpy()
 
     def __call__(self, history: np.ndarray, hist_len: np.ndarray) -> np.ndarray:
         return self.table.items[self.labelled(history, hist_len)[0]]
@@ -448,25 +520,39 @@ def threads_available(fallback: int) -> tuple[int, str]:
     return fallback, "configuration"
 
 
-def grid(lat: dict, reported_beams: int, headline: bool, ann_ef: int | None = None) -> list[dict]:
+def ann_configs(lat: dict) -> list[dict]:
+    """The CPU configurations of the full grid (8.12-d, decided 2026-12-09): the given-up
+    inner-product index at one ef, the index made of one length at each ef, the two lists
+    re-ranked exactly at each A and k', and exact scoring."""
+    out = [{"method": "ip", "ef": int(lat["ann_failed_ef"])}]
+    out += [{"method": "l2", "ef": int(e)} for e in lat["ann_efs"]]
+    out += [{"method": "rerank", "static": int(a), "kprime": int(k)}
+            for a in lat["ann_static"] for k in lat["ann_kprime"]]  # fmt: skip
+    return out + [{"method": "exact"}]
+
+
+def grid(lat: dict, reported_beams: int, headline: bool, ann: dict | None = None) -> list[dict]:
     """The rows of a campaign (8.12-b, 8.12-c, 8.12-d). A decoder row is a rung (0, 1, 2 run
     directly, "graph": rung 2 replayed from a CUDA graph, or "half": that graph in bfloat16) and a
     list: "reported" (`reported_beams` beams, as the validation
     records chose them, with the window's term), "own" (`[latency] own_beams` beams, no term) or
     "published" (a published setting, no term).
     `headline`: the rows of the second GPU, at batches of 1 and 32 and at the largest size of
-    the grid that fits ("largest"), and the ANN index at `ann_ef` only."""
+    the grid that fits ("largest"), and on the CPU the configuration `ann` the full grid chose
+    only. A CPU row is a configuration of `ann_configs` on all threads at each size of
+    `tower_batches` and on one thread at batches of 1; exact scoring on the CPU at the sizes of
+    `cpu_exact_batches`."""
     rungs = [0, 1, 2, "graph", "half"]
     lists = {"own": int(lat["own_beams"]), "reported": int(reported_beams)}
     if headline:
-        if ann_ef is None:
-            raise ValueError("the headline rows take the ef chosen on the first GPU")
+        if ann is None:
+            raise ValueError("the headline rows take the configuration chosen on the first GPU")
         dec_batches, tower_batches = [1, 32, "largest"], [1, 32, "largest"]
-        efs = [int(ann_ef)]
+        configs = [ann]
     else:
         dec_batches = [int(b) for b in lat["batches"]]
         tower_batches = [int(b) for b in lat["tower_batches"]]
-        efs = [int(e) for e in lat["efs"]]
+        configs = ann_configs(lat)
     rows = [{"path": "decoder", "rung": r, "list": name, "beams": beams, "batch": b}
             for r in rungs for name, beams in lists.items() for b in dec_batches]  # fmt: skip
     if not headline:  # a published setting the grid does not hold already, for context
@@ -476,9 +562,13 @@ def grid(lat: dict, reported_beams: int, headline: bool, ann_ef: int | None = No
                  for beams, b in extra for r in (0, 1, 2, "graph")]  # fmt: skip
     rows += [{"path": "exact", "batch": b} for b in tower_batches]
     ann_batches = [int(b) for b in lat["tower_batches"]]  # the CPU has no memory limit to find
-    rows += [{"path": "ann", "ef": ef, "threads": "all", "batch": b}
-             for ef in efs for b in ann_batches]  # fmt: skip
-    rows += [{"path": "ann", "ef": ef, "threads": 1, "batch": 1} for ef in efs]
+    for config in configs:
+        if config["method"] == "exact":
+            rows += [{"path": "ann", **config, "threads": "all", "batch": int(b)}
+                     for b in lat["cpu_exact_batches"]]  # fmt: skip
+            continue
+        rows += [{"path": "ann", **config, "threads": "all", "batch": b} for b in ann_batches]
+        rows.append({"path": "ann", **config, "threads": 1, "batch": 1})
     return rows
 
 
@@ -624,11 +714,10 @@ def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
     return out
 
 
-def check_ann(exact: ExactPath, ann_paths: dict, sample: Sample, lat: dict) -> dict:
+def check_ann(exact: ExactPath, cpu_paths: dict, sample: Sample, lat: dict) -> dict:
     """On the first `check_cases` cases (8.12-d): the exact lists' metrics (the target's rank
-    over the whole catalogue), and for each ef the mean share of the exact list's 50 items its
-    list holds and its metrics; then the ef the cost comparison uses: the smallest whose share
-    is at least `ann_share`, else the largest (fixed before the campaign)."""
+    over the whole catalogue), and for each CPU configuration (`cpu_paths`, by `ann_key`) the
+    mean share of the exact list's 50 items its list holds and its lists' metrics."""
     n = min(int(lat["check_cases"]), len(sample))
     chunk = int(lat["check_chunk"])
     target, seen = sample.target[:n], sample.seen[:n]
@@ -644,8 +733,8 @@ def check_ann(exact: ExactPath, ann_paths: dict, sample: Sample, lat: dict) -> d
             rank = 1 + (sc > ts).sum(1) + ((sc == ts) & (index < t[:, None])).sum(1)
             exact_ranks.append(rank.cpu().numpy())
     exact_rows = np.concatenate(exact_rows)
-    out = {"cases": n, "exact": list_metrics(np.concatenate(exact_ranks), seen), "efs": {}}
-    for ef, path in sorted(ann_paths.items()):
+    out = {"cases": n, "exact": list_metrics(np.concatenate(exact_ranks), seen), "configs": {}}
+    for key, path in cpu_paths.items():
         rows, scores = [], []
         for s in range(0, n, chunk):
             r, sc = path.labelled(*sample.part(s, min(s + chunk, n)))
@@ -653,18 +742,36 @@ def check_ann(exact: ExactPath, ann_paths: dict, sample: Sample, lat: dict) -> d
             scores.append(sc)
         rows, scores = np.concatenate(rows), np.concatenate(scores)
         ranks = list_ranks(rows, scores, rows_t)  # rows are in item-index order: the same ties
-        out["efs"][str(ef)] = {"ef_effective": max(ef, path.width),
+        out["configs"][key] = {**path.config,
                                "share_of_exact": float(overlap(rows, exact_rows).mean()),
                                **list_metrics(ranks, seen)}  # fmt: skip
-    share = float(lat["ann_share"])
-    reaching = [int(e) for e, v in out["efs"].items() if v["share_of_exact"] >= share]
-    out["chosen_ef"] = min(reaching) if reaching else max(int(e) for e in out["efs"])
-    out["chosen_by"] = (
-        f"smallest ef with a share of at least {share}"
-        if reaching
-        else (f"no ef reaches a share of {share}: the largest")
-    )
+        if path.method in ("ip", "l2"):
+            out["configs"][key]["ef_effective"] = max(path.ef, path.width)
     return out
+
+
+def choose_ann(checks: dict, rows: list[dict], share: float) -> dict:
+    """The CPU configuration the cost comparison uses (8.12-d, decided 2026-12-09): of the
+    indexed configurations ("l2" and "rerank") whose lists hold on average at least `share` of
+    the exact lists' items, the one with the most cases a second on all threads; if none does,
+    the one with the highest share. Returns its key and why."""
+    candidates = {k: v for k, v in checks["configs"].items() if v["method"] in ("l2", "rerank")}
+
+    def best_rate(key: str) -> float:
+        rates = [r["cases_per_s"] for r in rows if r["path"] == "ann" and r["fits"]
+                 and r["threads"] != 1 and ann_key(r) == key]  # fmt: skip
+        return max(rates, default=0.0)
+
+    reaching = [k for k, v in candidates.items() if v["share_of_exact"] >= share]
+    if reaching:
+        key = max(reaching, key=best_rate)
+        why = f"the most cases a second on all threads among those with a share of at least {share}"
+    else:
+        key = max(candidates, key=lambda k: candidates[k]["share_of_exact"])
+        why = f"none reaches a share of {share}: the highest share"
+    return {"key": key, "config": {k: v for k, v in candidates[key].items()
+                                   if k in ("method", "ef", "static", "kprime")},
+            "cases_per_s": best_rate(key), "chosen_by": why}  # fmt: skip
 
 
 def run_campaign(
@@ -674,12 +781,13 @@ def run_campaign(
     scoring: dict,
     digests: dict,
     headline: bool = False,
-    ann_ef: int | None = None,
+    ann: dict | None = None,
     log: Callable[[str], None] = print,
 ) -> dict:
     """One container's campaign (8.12): the sample, the decoder's seed `[latency] seed` with the
-    three rungs and half precision, the content two-tower's same seed on the GPU and with an
-    HNSW index on the CPU, the checks, then the grid. `scoring`: what each reported list adds,
+    three rungs and half precision, the content two-tower's same seed on the GPU and on the CPU
+    (8.12-d), the checks, then the grid; then the CPU configuration the cost comparison uses.
+    `ann`: for the headline rows, the configuration the full grid chose. `scoring`: what each reported list adds,
     as the caller read it from the validation records (gvcr.m2.runs.reported_scoring of
     "genret" and "content"); `digests`: the checkpoints' digests in those records, which the
     files timed must have. Returns the record; the caller adds its commit and writes it."""
@@ -727,10 +835,17 @@ def run_campaign(
     table = tower_table(tower, vectors, offset.astype(np.float32), catalogue_mask, device)
     del vectors
     threads, threads_from = threads_available(int(lat["fallback_threads"]))
-    index, build_s = build_ann(table, int(lat["ann_m"]), int(lat["ann_ef_construction"]),
-                               int(lat["ann_seed"]), threads)  # fmt: skip
-    log(f"HNSW index of {index.get_current_count()} vectors built in {build_s:.0f} s "
-        f"on {threads} threads")  # fmt: skip
+    configs = [ann] if headline else ann_configs(lat)
+    kinds = sorted({{"rerank": "cos"}.get(c["method"], c["method"]) for c in configs} - {"exact"})
+    indexes, built = {}, {}
+    for kind in kinds:
+        indexes[kind], seconds = build_index(table, kind, int(lat["ann_m"]),
+                                             int(lat["ann_ef_construction"]),
+                                             int(lat["ann_seed"]), threads)  # fmt: skip
+        built[kind] = {"build_seconds": seconds, "bytes": int(indexes[kind].index_file_size()),
+                       "vectors": int(indexes[kind].get_current_count()),
+                       "dim": int(indexes[kind].dim)}  # fmt: skip
+        log(f"{kind} index built in {seconds:.0f} s on {threads} threads")
 
     cache: dict = {}
 
@@ -749,21 +864,23 @@ def run_campaign(
         if row["path"] == "exact":
             return cache.setdefault("exact", ExactPath(tower, table, device))
         n = threads if row["threads"] == "all" else int(row["threads"])
-        key = ("ann", int(row["ef"]), n)
-        return cache.setdefault(key, AnnPath(tower_cpu, table, index, int(row["ef"]), n))
+        key = ("cpu", ann_key(row), n)
+        if key not in cache:
+            cache[key] = CpuPath(tower_cpu, table, row, indexes, n)
+        return cache[key]
 
     decoders = {(r, name): decoder(r, beams[name], name == "reported")
                 for r in (0, 1, 2, "graph", "half") for name in beams}  # fmt: skip
     checks = {"decoder": check_decoder(decoders, sample, lat),
               "decoder_float32": check_identity_float32(decoders, sample, lat, precision)}  # fmt: skip
-    efs = [int(ann_ef)] if headline else [int(e) for e in lat["efs"]]
     checks["ann"] = check_ann(cache.setdefault("exact", ExactPath(tower, table, device)),
-                              {ef: make_path({"path": "ann", "ef": ef, "threads": "all"})
-                               for ef in efs}, sample, lat)  # fmt: skip
+                              {ann_key(c): make_path({"path": "ann", **c, "threads": "all"})
+                               for c in configs}, sample, lat)  # fmt: skip
     log(f"checks: {json.dumps(checks['decoder']['identity'], default=float)[:400]}")
     rows = run_grid(
-        grid(lat, beams["reported"], headline, ann_ef), make_path, sample, lat, device, log
+        grid(lat, beams["reported"], headline, ann), make_path, sample, lat, device, log
     )
+    checks["ann"]["chosen"] = choose_ann(checks["ann"], rows, float(lat["ann_share"]))
     return {
         "experiment": "m2_latency",
         "category": cfg["data"]["category"],
@@ -795,10 +912,7 @@ def run_campaign(
             "ef_construction": int(lat["ann_ef_construction"]),
             "seed": int(lat["ann_seed"]),
             "threads": threads,
-            "build_seconds": build_s,
-            "bytes": int(index.index_file_size()),
-            "vectors": int(index.get_current_count()),
-            "dim": int(table.vectors.shape[1]) + 1,
+            "indexes": built,
         },
         "checks": checks,
         "rows": rows,
@@ -843,12 +957,13 @@ def records(results_dir: Path, category: str | None = None, smoke: bool = False)
     return sorted(out, key=lambda r: r["written_at"])
 
 
-def chosen_ef(results_dir: Path, category: str, smoke: bool = False) -> int:
-    """The ef the full grid's last record chose by 8.12-d's rule: the headline rows time it."""
+def chosen_ann(results_dir: Path, category: str, smoke: bool = False) -> dict:
+    """The CPU configuration the full grid's last record chose by 8.12-d's rule: the headline
+    rows time it."""
     grids = [r for r in records(results_dir, category, smoke) if not r["headline"]]
     if not grids:
         raise FileNotFoundError("no record of the full grid: run it before the headline rows")
-    return int(grids[-1]["checks"]["ann"]["chosen_ef"])
+    return dict(grids[-1]["checks"]["ann"]["chosen"]["config"])
 
 
 def write_record(cfg: dict, record: dict, gpu: str) -> Path:

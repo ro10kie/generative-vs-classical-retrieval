@@ -182,12 +182,17 @@ own_beams = 50                    # the run's own list: 50 beams, no term
 batches = [1, 8, 32, 128, 512]
 tower_batches = [1, 8, 32, 128, 512, 2048]
 published = [[50, 32], [100, 128]]  # (beams, batch) of the two published points, for context
-efs = [16, 32, 64, 128, 256, 512]
 ann_m = 32                        # M1's index settings (6.3)
 ann_ef_construction = 200
 ann_seed = 0
-ann_share = 0.95                  # the ef of the cost comparison: the smallest whose lists hold on
-                                  # average this share of the exact lists' 50 items
+ann_efs = [512, 1024, 2048, 4096] # the index made of one length (8.12-d, decided 2026-12-09)
+ann_static = [5000, 20000]        # the two lists re-ranked exactly: A items of the highest prior
+ann_kprime = [100, 500]           # and the cosine index's first k' (searched with ef = k')
+ann_failed_ef = 2048              # the inner-product index with the prior, given up: one row
+cpu_exact_batches = [1, 32, 512]  # exact scoring on the CPU, a reference
+ann_share = 0.95                  # the cost comparison's row: of the configurations whose lists
+                                  # hold on average this share of the exact lists' 50 items, the
+                                  # one with the most cases a second on all threads
 fallback_threads = 8              # where neither a cgroup limit nor the CPU affinity says how
                                   # many CPUs this process has (a Modal container shows 8)
 gpu = "H100!"                     # "!": Modal may otherwise run an H100 request on an H200

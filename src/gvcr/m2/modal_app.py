@@ -296,7 +296,7 @@ def latency_campaign(
     digests: dict,
     launch_id: str,
     headline: bool = False,
-    ann_ef: int | None = None,
+    ann: dict | None = None,
 ) -> dict:
     """Checkpoint 4's timing campaign in one container (gvcr.m2.latency.run_campaign), on the
     validation cases, from the checkpoints on the volume. The caller sets the GPU, the cores and
@@ -314,7 +314,7 @@ def latency_campaign(
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
     record = run_campaign(cfg, Path(REMOTE_M2) / "checkpoints", "cuda", scoring, digests,
-                          headline=headline, ann_ef=ann_ef)  # fmt: skip
+                          headline=headline, ann=ann)  # fmt: skip
     record |= {"launch_id": launch_id, "git": overrides["_git"]}
     try:  # the copy is for a caller that stopped: failing to keep it must not cost the record
         path = Path(cfg["paths"]["results_dir"]) / "latency_kept" / f"{launch_id}.json"

@@ -438,7 +438,12 @@ def _path_label(row: dict) -> str:
     if row["path"] == "exact":
         return "two-tower, exact on the GPU"
     threads = "1 thread" if row["threads"] == 1 else "all cores"
-    return f"two-tower + HNSW ef {row['ef']}, {threads}"
+    what = {"ip": f"inner-product index ef {row.get('ef')} (given up)",
+            "l2": f"index of one length, ef {row.get('ef')}",
+            "rerank": f"top {row.get('static')} by prior + cosine top {row.get('kprime')}, "
+                      "re-ranked",
+            "exact": "exact, no index"}[row["method"]]  # fmt: skip
+    return f"two-tower on the CPU, {what}, {threads}"
 
 
 def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
@@ -452,11 +457,13 @@ def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.D
     rows = []
     for rec in records(results_dir, category):
         price = _prices(rec)
-        chosen = int(rec["checks"]["ann"]["chosen_ef"])
+        from gvcr.m2.latency import ann_key
+
+        chosen = rec["checks"]["ann"]["chosen"]["key"]
         groups: dict = {}
         for r in rec["rows"]:
-            if r["path"] == "ann" and int(r["ef"]) != chosen:
-                continue  # every ef is in the ANN table
+            if r["path"] == "ann" and ann_key(r) not in (chosen, "exact"):
+                continue  # every configuration is in the ANN table
             groups.setdefault(_path_label(r), []).append(r)
         for label, rs in groups.items():
             fits = [r for r in rs if r["fits"]]
@@ -482,32 +489,34 @@ def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.D
 
 
 def ann_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
-    """Every ef of the HNSW index of the full grid (8.12-d): the ef in effect, the mean share of
-    the exact list's 50 items, Recall@50 and NDCG@10 of its lists against the exact lists', the
-    best cases a second on all cores and a request alone on one thread; the ef the cost
-    comparison uses is marked."""
-    from gvcr.m2.latency import records
+    """Every CPU configuration of the full grid (8.12-d): its mean share of the exact list's 50
+    items, Recall@50 and NDCG@10 of its lists against the exact lists', the best cases a second
+    on all threads and a request alone on one thread; the configuration the cost comparison
+    uses is marked."""
+    from gvcr.m2.latency import ann_key, records
 
     rows = []
     for rec in records(results_dir, category):
         if rec["headline"]:
             continue
         ann = rec["checks"]["ann"]
-        rows.append({"GPU": rec["machine"].get("gpu", "-"), "ef": "exact", "share of exact": "1",
+        gpu = rec["machine"].get("gpu", "-")
+        rows.append({"GPU": gpu, "configuration": "exact on the GPU", "share of exact": "1",
                      "recall@50": f"{ann['exact']['all']['recall@50']:.4f}",
                      "ndcg@10": f"{ann['exact']['all']['ndcg@10']:.4f}", "best cases/s": "-",
-                     "request alone, 1 thread, ms": "-", "chosen": ""})  # fmt: skip
-        for ef, q in ann["efs"].items():
-            timed = [r for r in rec["rows"] if r["path"] == "ann" and int(r["ef"]) == int(ef)]
+                     "request alone, 1 thread, ms": "-", "cost row": ""})  # fmt: skip
+        for key, q in ann["configs"].items():
+            timed = [r for r in rec["rows"] if r["path"] == "ann" and ann_key(r) == key]
             many = [r for r in timed if r["threads"] != 1 and r["fits"]]
             alone = next((r for r in timed if r["threads"] == 1), None)
+            label = _path_label({"path": "ann", **q, "threads": "all"}).split(", ", 1)[1]
             rows.append({
-                "GPU": rec["machine"].get("gpu", "-"), "ef": f"{ef} ({q['ef_effective']})",
+                "GPU": gpu, "configuration": label.rsplit(", ", 1)[0],
                 "share of exact": f"{q['share_of_exact']:.3f}",
                 "recall@50": f"{q['all']['recall@50']:.4f}", "ndcg@10": f"{q['all']['ndcg@10']:.4f}",
                 "best cases/s": f"{max(r['cases_per_s'] for r in many):,.0f}" if many else "-",
                 "request alone, 1 thread, ms": f"{alone['median_ms']:.3f}" if alone else "-",
-                "chosen": "yes" if int(ef) == int(ann["chosen_ef"]) else "",
+                "cost row": "yes" if key == ann["chosen"]["key"] else "",
             })  # fmt: skip
     return pl.DataFrame(rows, strict=False)
 

@@ -722,23 +722,23 @@ def test_remote_close(config: str, launch_id: str, reason: str) -> None:
 
 def latency_remote(config: str, headline: bool = False, smoke: bool = False) -> Path:
     """Checkpoint 4's timing campaign (8.12): the full grid on `[latency] gpu`, or with
-    `headline` the second GPU's rows (`headline_gpu`), which time the ANN index at the ef the
-    full grid's record chose. One container, with the cores and memory of `[latency]`; the
+    `headline` the second GPU's rows (`headline_gpu`), which time on the CPU the configuration
+    the full grid's record chose. One container, with the cores and memory of `[latency]`; the
     record is written here. With `smoke`, on this machine's CPU instead (numbers never
     reported)."""
     import uuid
 
-    from gvcr.m2.latency import campaign_inputs, chosen_ef, run_campaign, write_record
+    from gvcr.m2.latency import campaign_inputs, chosen_ann, run_campaign, write_record
 
     cfg = load_config(config, smoke=smoke)
     lat = cfg["latency"]
     scoring, digests = campaign_inputs(cfg)  # before anything is launched
     results = Path(cfg["paths"]["results_dir"])
-    ann_ef = chosen_ef(results, cfg["data"]["category"], smoke) if headline else None
+    ann = chosen_ann(results, cfg["data"]["category"], smoke) if headline else None
     gpu = lat["headline_gpu"] if headline else lat["gpu"]
     if smoke:
         record = run_campaign(cfg, Path(cfg["paths"]["data_dir"]) / "checkpoints", "cpu",
-                              scoring, digests, headline=headline, ann_ef=ann_ef)  # fmt: skip
+                              scoring, digests, headline=headline, ann=ann)  # fmt: skip
         return write_record(cfg, record, "cpu")
 
     from gvcr.m2.modal_app import app, latency_campaign
@@ -750,7 +750,7 @@ def latency_remote(config: str, headline: bool = False, smoke: bool = False) -> 
                                        memory=int(lat["memory_gib"]) * 1024)  # fmt: skip
     print(f"launch {launch_id}: {gpu}, {cores:g} cores, {lat['memory_gib']} GiB", flush=True)
     with app.run(detach=True):
-        call = fn.spawn(config, {"_git": state}, scoring, digests, launch_id, headline, ann_ef)
+        call = fn.spawn(config, {"_git": state}, scoring, digests, launch_id, headline, ann)
         record = wait_for(call)
     return write_record({**cfg, "_git": state}, record, gpu)
 

@@ -13,13 +13,17 @@ from gvcr.m2.beam import as_scores, beam_search
 from gvcr.m2.data import M2Paths, convert
 from gvcr.m2.harness import MISS, cases, catalogue, load_dataset, rank_cases_offsets, target_ranks
 from gvcr.m2.latency import (
-    AnnPath,
+    CpuPath,
     DecoderPath,
     ExactPath,
-    build_ann,
+    ann_configs,
+    ann_key,
+    build_index,
     check_ann,
+    choose_ann,
     compare_searches,
     grid,
+    index_vectors,
     list_metrics,
     list_ranks,
     median_of_repeats,
@@ -35,8 +39,9 @@ from gvcr.provenance import file_digest
 LAT = {"seed": 0, "sample": 24, "sample_seed": 0, "check_cases": 16, "check_chunk": 5,
        "max_batches": 3, "warmup": 1, "repeats": 2, "order_seed": 0, "matmul_precision": "highest",
        "own_beams": 50, "batches": [1, 4], "tower_batches": [1, 4, 8], "published": [[50, 4], [60, 2]],
-       "efs": [8, 64], "ann_m": 8, "ann_ef_construction": 20, "ann_seed": 0, "ann_share": 0.95,
-       "fallback_threads": 1}  # fmt: skip
+       "ann_efs": [8, 64], "ann_static": [10, 13], "ann_kprime": [5, 13], "ann_failed_ef": 64,
+       "cpu_exact_batches": [1, 8], "ann_m": 8, "ann_ef_construction": 20, "ann_seed": 0,
+       "ann_share": 0.95, "fallback_threads": 1}  # fmt: skip
 
 
 # --- How a list is read, and how a row's numbers are formed ----------------------------------
@@ -118,11 +123,16 @@ def test_the_grid_holds_every_row_once():
     assert {r["beams"] for r in dec if r["list"] == "reported"} == {200}
     assert len([r for r in rows if r["path"] == "exact"]) == 3
     ann = [r for r in rows if r["path"] == "ann"]
-    assert len(ann) == 2 * 3 + 2 and sum(r["threads"] == 1 for r in ann) == 2
-    with pytest.raises(ValueError, match="ef"):
+    configs = ann_configs(LAT)  # ip once, l2 at 2 efs, rerank at 2 x 2, exact
+    assert [ann_key(c) for c in configs] == ["ip ef64", "l2 ef8", "l2 ef64", "rerank A10 k5",
+                                             "rerank A10 k13", "rerank A13 k5", "rerank A13 k13",
+                                             "exact"]  # fmt: skip
+    assert len(ann) == 7 * (3 + 1) + 2 and sum(r["threads"] == 1 for r in ann) == 7
+    assert sorted(r["batch"] for r in ann if r["method"] == "exact") == [1, 8]
+    with pytest.raises(ValueError, match="configuration"):
         grid(LAT, 200, headline=True)
-    head = grid(LAT, 200, headline=True, ann_ef=64)
-    assert {r["ef"] for r in head if r["path"] == "ann"} == {64}
+    head = grid(LAT, 200, headline=True, ann={"method": "l2", "ef": 64})
+    assert {ann_key(r) for r in head if r["path"] == "ann"} == {"l2 ef64"}
     assert {r["batch"] for r in head if r["path"] == "decoder"} == {1, 32, "largest"}
 
 
@@ -291,42 +301,61 @@ def test_exact_scoring_lists_the_validation_scoring_order(world):
     assert lists is None or set(lists[0]) <= set(np.flatnonzero(in_cat))
 
 
-def test_the_index_with_the_prior_coordinate_scores_as_exact_scoring(world):
-    """<[query, 1], [item, prior]> is the exact score: with an ef as large as the catalogue the
-    index returns the exact list, and its scores are the exact scores (8.12-d (b))."""
+def test_the_index_of_one_length_keeps_the_scores_order():
+    """Bachrach et al. 2014, Theorem 1: every vector of the "l2" index has the same length, and
+    the squared distance to [q, 1, 0] is a constant less twice the score q.v + o."""
+    from gvcr.m2.latency import TowerTable
+
+    rng = np.random.default_rng(0)
+    v = rng.standard_normal((30, 4)).astype(np.float32)
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    table = TowerTable(v, rng.uniform(-0.4, -0.1, 30).astype(np.float32), np.arange(30),
+                       np.arange(30))  # fmt: skip
+    x = index_vectors(table, "l2").astype(np.float64)
+    assert np.allclose(np.linalg.norm(x, axis=1), np.linalg.norm(x, axis=1).max())
+    q = np.r_[v[0] * 0.7, 1.0, 0.0]
+    score = v @ v[0] * 0.7 + table.offset
+    assert np.allclose(((x - q) ** 2).sum(1), (q @ q) + (x[0] @ x[0]) - 2 * score, atol=1e-5)
+
+
+def test_every_cpu_way_returns_the_exact_list_when_it_looks_at_everything(world):
+    """With an ef as large as the catalogue, and with a static list of every item, the CPU
+    ways return the exact lists with the exact scores (8.12-d)."""
     tower, table, _, _ = _tower(world)
     s = sample_cases(world["ds"], 3, 10)
-    exact = ExactPath(tower, table, "cpu").scores(s.history, s.hist_len)
-    k = exact.shape[1]
-    index, seconds = build_ann(table, 8, 50, 0, 1)
-    assert index.get_current_count() == k and seconds >= 0
-    path = AnnPath(tower, table, index, 10 * k, 1)
-    q = path.queries(s.history, s.hist_len)
-    assert np.allclose(q[:, -1], 1.0)
-    index.set_ef(10 * k)
-    rows, dist = index.knn_query(q, k=k)
-    assert np.allclose(1 - dist, np.take_along_axis(exact.numpy(), rows.astype(np.int64), 1),
-                       atol=1e-5)  # fmt: skip
-
-
-def test_the_ann_check_chooses_the_smallest_ef_that_holds_the_share(world):
-    tower, table, _, _ = _tower(world)
-    ds = world["ds"]
-    k = len(table.items)
-    s = sample_cases(ds, 3, 12)
-    index, _ = build_ann(table, 8, 50, 0, 1)
     exact = ExactPath(tower, table, "cpu")
-    lat = {**LAT, "check_cases": 12}
-    # The catalogue has fewer than 50 items: every ef returns the whole catalogue, the exact
-    # list, so the smallest ef is chosen.
-    assert k < 50
-    out = check_ann(exact, {ef: AnnPath(tower, table, index, ef, 1) for ef in (64, 8)}, s, lat)
-    assert out["efs"]["8"]["share_of_exact"] == pytest.approx(1.0)
-    assert out["efs"]["8"]["ef_effective"] == k  # hnswlib searches with max(ef, k)
-    assert out["chosen_ef"] == 8
-    assert out["efs"]["8"]["all"] == out["exact"]["all"]
-    out = check_ann(exact, {8: AnnPath(tower, table, index, 8, 1)}, s, {**lat, "ann_share": 1.01})
-    assert out["chosen_ef"] == 8 and "no ef reaches" in out["chosen_by"]
+    k = len(table.items)
+    want = exact.scores(s.history, s.hist_len).topk(k, dim=1)
+    indexes = {kind: build_index(table, kind, 8, 50, 0, 1)[0] for kind in ("ip", "l2", "cos")}
+    for config in ({"method": "ip", "ef": 10 * k}, {"method": "l2", "ef": 10 * k},
+                   {"method": "rerank", "static": k, "kprime": 5}, {"method": "exact"}):  # fmt: skip
+        path = CpuPath(tower, table, config, indexes, 1)
+        _, scores = path.labelled(s.history, s.hist_len)
+        assert np.allclose(scores, want.values.numpy(), atol=1e-5), config
+        assert path(s.history, s.hist_len).shape == (10, k)
+
+
+def test_the_cost_row_is_the_fastest_that_holds_the_share(world):
+    tower, table, _, _ = _tower(world)
+    s = sample_cases(world["ds"], 3, 12)
+    k = len(table.items)
+    indexes = {kind: build_index(table, kind, 8, 50, 0, 1)[0] for kind in ("ip", "l2", "cos")}
+    configs = [{"method": "l2", "ef": 10 * k}, {"method": "rerank", "static": k, "kprime": 5},
+               {"method": "ip", "ef": 10 * k}, {"method": "exact"}]  # fmt: skip
+    paths = {ann_key(c): CpuPath(tower, table, c, indexes, 1) for c in configs}
+    out = check_ann(ExactPath(tower, table, "cpu"), paths, s, {**LAT, "check_cases": 12})
+    assert all(v["share_of_exact"] == pytest.approx(1.0) for v in out["configs"].values())
+    assert out["configs"][f"l2 ef{10 * k}"]["all"] == out["exact"]["all"]
+    rows = [{"path": "ann", **c, "threads": t, "batch": 1, "fits": True, "cases_per_s": rate}
+            for c, rate in zip(configs, (100.0, 300.0, 900.0, 999.0), strict=True)
+            for t in ("all", 1)]  # fmt: skip
+    chosen = choose_ann(out, rows, 0.95)
+    assert chosen["key"] == f"rerank A{k} k5"  # "ip" and "exact" are not candidates
+    out["configs"][f"rerank A{k} k5"]["share_of_exact"] = 0.5
+    assert choose_ann(out, rows, 0.95)["key"] == f"l2 ef{10 * k}"
+    for v in out["configs"].values():
+        v["share_of_exact"] = 0.5
+    assert "none reaches" in choose_ann(out, rows, 0.95)["chosen_by"]
 
 
 def test_a_campaign_runs_end_to_end_and_its_rungs_agree(world):
