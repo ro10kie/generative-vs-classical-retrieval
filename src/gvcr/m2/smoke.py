@@ -22,9 +22,10 @@ def make_smoke_data(cfg: dict, force: bool = False) -> dict:
     if not cfg.get("smoke"):
         raise ValueError("make_smoke_data takes the smoke configuration")
     dst = M2Paths.from_config(cfg)
-    if dst.interactions.exists() and not force:
-        return json.loads(dst.conversion.read_text())
     src = M2Paths(Path(cfg["smoke_data"]["source_data_dir"]), Path(), dst.category)
+    if dst.interactions.exists() and not force:
+        _copy_image_vectors(src, dst)
+        return json.loads(dst.conversion.read_text())
     buckets = int(cfg["smoke_data"]["user_buckets"])
     valid_start, test_start = (int(cfg["split"][k]) for k in ("valid_start_ms", "test_start_ms"))
     bucket = (pl.col("user").cast(pl.UInt64) * 2654435761) % (2**32) % buckets
@@ -58,6 +59,7 @@ def make_smoke_data(cfg: dict, force: bool = False) -> dict:
     interactions.write_parquet(dst.interactions)
     items.write_parquet(dst.items)
     users.write_parquet(dst.users)
+    _copy_image_vectors(src, dst)
     record = {
         "category": dst.category,
         "smoke": True,
@@ -68,3 +70,16 @@ def make_smoke_data(cfg: dict, force: bool = False) -> dict:
     }
     dst.conversion.write_text(json.dumps(record, indent=2) + "\n")
     return record
+
+
+def _copy_image_vectors(src: M2Paths, dst: M2Paths) -> None:
+    """The stand-in's items take their real image vectors (8.12-g), when those have been computed
+    and copied here (they are made on the data volume) and the stand-in has none yet."""
+    for source in src.processed.glob("item_image_emb-*.npy"):
+        target = dst.processed / source.name
+        if target.exists():
+            continue
+        real = pl.read_parquet(src.items).select("parent_asin", real_item="item")
+        rows_of = pl.read_parquet(dst.items).sort("item").join(real, on="parent_asin", how="left",
+                                                  maintain_order="left")  # fmt: skip
+        np.save(target, np.load(source)[rows_of["real_item"].to_numpy()])
