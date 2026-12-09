@@ -649,6 +649,214 @@ def test_a_decoder_chooses_its_beam_width_with_its_weight_and_its_seeds_follow(
         runs.window_scores({**cfg, "sasrec": {}}, "sasrec", 0, ck, "cpu", beam_widths=[5])
 
 
+def test_distinct_first_codes_counts_them_as_a_set_does():
+    from gvcr.m2.runs import distinct_first_codes
+
+    rng = np.random.default_rng(3)
+    codes = rng.integers(0, 4, size=(30, 3))
+    listed = rng.integers(-1, 30, size=(200, 7))
+    listed[:3] = -1  # beams that hold nothing
+    listed[3] = 5  # one that holds an item seven times
+    listed[4] = [-1, 5, -1, 5, -1, -1, 5]  # and one with empty beams among one item's
+    expected = [len({int(codes[j, 0]) for j in row if j >= 0}) for row in listed]
+    assert distinct_first_codes(listed, codes).tolist() == expected
+    assert expected[:5] == [0, 0, 0, 1, 1] and max(expected) == 4
+    assert (listed[5:] == -1).any(1).sum() > 20  # many rows mix empty beams with items
+
+
+def test_a_decoder_is_analysed_at_the_beam_and_the_weight_it_reports(cfg, tmp_path, monkeypatch):
+    """8.3-e for the decoder's reported list (8.11-d, 8.11-j): decoded with the width seed 0
+    chose, the term on its listed items, read by its first items. The beam is longer than the
+    list, so a missed case can hold its target in the beam. Every share is set against a beam
+    decoded and ranked here, and the analysis is written only when it repeats the seed's own
+    record of that list."""
+    from test_m2_rungs import _FakeSlicesModal
+
+    from gvcr.m2 import baselines, genret_train, launch, runs
+    from gvcr.m2.beam import Trie, beam_search
+    from gvcr.m2.harness import MISS, cases, error_slices, metrics
+
+    monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
+    days, betas, ks, own, widths = 300, [0, 0.5, 1, 2], [1, 3], 3, [3, 5, 9]
+    section = dict(GENRET, beams=own, seeds=[0, 1])
+    ev = {**cfg["eval"], "ks": ks, "select": "ndcg@3"}
+    cfg = {**cfg, "eval": ev, "popularity": {"days": days}, "genret_reference": section}
+    ds = load_dataset(cfg)
+    valid = cases(ds, "valid", 3)
+    seen = ds.item_seen[valid.target]
+    in_training = ds.period == 0
+    in_window = in_training & (ds.ts >= cfg["split"]["valid_start_ms"] - days)
+    c_all = np.bincount(ds.item[in_training], minlength=ds.n_items)
+    c_window = np.bincount(ds.item[in_window], minlength=ds.n_items)
+    term = np.log((c_window + 1) / (c_all + 1)).astype(np.float32)
+    ck = tmp_path / "data" / "checkpoints"  # where a smoke run keeps them
+
+    def trained(seed):
+        out = train_genret_valid(cfg, "genret_reference", seed, "cpu", ck)
+        write_sasrec_valid(cfg, "genret_reference", seed, out)
+        model, codes = genret_train.load_best(ck / out["checkpoint"], "cpu")
+        trie = Trie.build(codes, np.flatnonzero(catalogue(ds, "valid")), model.s.sizes)
+        return out, (model, codes, trie)
+
+    def by_hand(kept, width, beta):
+        """Each case's rank in its beam of `width` after the term, how many of the target's
+        leading codes the beam reaches, and how many first codes it holds."""
+        model, codes, trie = kept
+        h = genret_train.history_codes(torch.from_numpy(codes), valid.history)
+        n = torch.from_numpy(valid.hist_len.astype(np.int64))
+        items, scores = (x.numpy() for x in beam_search(model, h, n, trie, width))
+        ranks = np.full(len(valid), MISS, dtype=np.int64)
+        depth, first = np.zeros(len(valid), dtype=np.int64), np.zeros(len(valid), dtype=np.int64)
+        for i, target in enumerate(valid.target):
+            listed = items[i] >= 0
+            shifted = scores[i] + np.float32(beta) * term[np.where(listed, items[i], 0)]
+            at = np.flatnonzero(listed & (items[i] == target))
+            if len(at):
+                mine = shifted[at[0]]
+                tied_before = listed & (shifted == mine) & (items[i] < target)
+                ranks[i] = 1 + (listed & (shifted > mine)).sum() + tied_before.sum()
+            held = items[i][listed]
+            first[i] = len({int(codes[j, 0]) for j in held})
+            for j in held:
+                same = 0
+                while same < codes.shape[1] and codes[j, same] == codes[target, same]:
+                    same += 1
+                depth[i] = max(depth[i], same)
+        return ranks, depth, first, codes.shape[1]
+
+    def parts(m):
+        return {k: m[k] for k in ("all", "seen", "unseen")}
+
+    def shares(depth, chosen, positions):
+        part = np.bincount(depth[chosen], minlength=positions + 1) / max(1, chosen.sum())
+        return {"cases": int(chosen.sum()), **{str(d): float(v) for d, v in enumerate(part)}}
+
+    out, kept = trained(0)
+    key = runs.rung_config(cfg, "genret_reference")[0]
+    folder = tmp_path / "results" / "slices"
+    # The run's own list, as before: its beam is its list, so no missed case holds its target.
+    plain = runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu")
+    ranks, depth, first, positions = by_hand(kept, own, 0.0)
+    assert "window" not in plain and parts(plain["metrics"]) == parts(out["metrics"])
+    assert plain["slices"] == error_slices(ranks, ds, valid, ks)
+    assert plain["code_depth"]["seen_missed"][str(positions)] == 0.0
+    assert [p.name for p in folder.iterdir()] == [f"genret-{key}-seed0.json"]
+
+    # A width and a weight at which the list is another than the run's own, and at which the
+    # search finds targets that the cut then leaves out, are put in the rule's place, so that
+    # the wider beam is told from the list and the list from the run's.
+    def tells(width, beta):
+        ranks, depth, _, positions = by_hand(kept, width, beta)
+        cut = (seen & (ranks > max(ks)) & (depth == positions)).any()
+        return cut and parts(metrics(ranks, seen, ks)) != parts(plain["metrics"])
+
+    found = [(w, b) for w in widths[1:] for b in betas if tells(w, b)]
+    assert found  # the fixture has such a pair, or the rest would say little
+    width, beta = found[-1]
+    with monkeypatch.context() as put:
+        put.setattr(runs, "best_width", lambda *_: width)
+        put.setattr(runs, "best_beta", lambda *_: beta)
+        scored = runs.window_scores(
+            cfg, "genret_reference", 0, ck, "cpu", betas=betas, beam_widths=widths
+        )
+    assert scored["window"] == {"days": days, "beta": beta, "chosen": True, "beams": width}
+    rec = runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu", beta=beta, beams=width)
+    ranks, depth, first, positions = by_hand(kept, width, beta)
+    missed = ranks > max(ks)
+    assert rec["window"] == {"days": days, "beta": beta, "beams": width}
+    assert parts(rec["metrics"]) == parts(metrics(ranks, seen, ks)) == parts(scored["metrics"])
+    assert parts(rec["metrics"]) != parts(plain["metrics"])
+    assert rec["slices"] == error_slices(ranks, ds, valid, ks)
+    assert rec["slices"]["target_training_rows"] == scored["target_training_rows"]
+    assert rec["code_depth"] == {
+        "positions": positions,
+        "all": shares(depth, np.ones(len(valid), dtype=bool), positions),
+        "seen": shares(depth, seen, positions),
+        "seen_missed": shares(depth, seen & missed, positions),
+        "unseen": shares(depth, ~seen, positions),
+    }
+    assert rec["code_depth"]["seen_missed"][str(positions)] > 0  # found by the search, then cut
+    assert rec["listed_distinct_first_codes"] == {
+        q: float(np.percentile(first, p)) for q, p in (("q25", 25), ("median", 50), ("q75", 75))
+    }
+    groups = rec["first_code_rank"]
+    assert groups["seen_first_code_listed"]["cases"] == int((seen & (depth >= 1)).sum())
+    assert groups["seen_first_code_not_listed"]["cases"] == int((seen & (depth == 0)).sum())
+    assert len(list(folder.iterdir())) == 1  # returned, not written
+    with pytest.raises(FileNotFoundError, match="no record of its list with the term"):
+        runs.write_window_slices(cfg, rec)
+    runs.write_window_scores(cfg, scored)
+    path = runs.write_window_slices(cfg, rec)
+    assert path == folder / f"genret-{key}-seed0-days{days}.json"
+    assert json.loads(path.read_text())["against_window_record"] == 0.0
+    # At the run's own width the same weight gives another list, which nobody reported.
+    narrow = runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu", beta=beta, beams=own)
+    assert parts(narrow["metrics"]) != parts(rec["metrics"])
+    with pytest.raises(ValueError, match="analysed at beams"):
+        runs.write_window_slices(cfg, narrow)
+    # The weight and the width are one choice of seed 0: neither is given alone.
+    for alone in ({"beta": beta}, {"beams": width}):
+        with pytest.raises(ValueError, match="come together"):
+            runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu", **alone)
+
+    # A wider beam is decoded fewer cases at once: no more beams in memory than the run's.
+    sizes, search = [], runs.beam_search
+
+    def counted(model, history, *args):
+        sizes.append((len(history), args[-1]))
+        return search(model, history, *args)
+
+    with monkeypatch.context() as put:
+        put.setattr(runs, "beam_search", counted)
+        runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu", beta=beta, beams=width)
+        at_once = section["eval_chunk"] * own // width
+        assert at_once < section["eval_chunk"]
+        assert {n for n, _ in sizes[:-1]} == {at_once} and {w for _, w in sizes} == {width}
+        sizes.clear()
+        runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu")
+        assert {n for n, _ in sizes[:-1]} == {section["eval_chunk"]}
+
+    # The launch reads both from seed 0's record and sends them, for every seed.
+    fake = _FakeSlicesModal(cfg, ck, monkeypatch)
+    path.unlink()
+    assert launch.slices_remote("x", "genret_reference", 0, window=True) == path
+    assert fake.sent[-1][2:] == ("genret_reference", 0, beta, width)
+    # What comes back is written only if it repeats the seed's record of that list.
+    path.unlink()
+    with monkeypatch.context() as put:
+        put.setattr(runs, "seed0_beams", lambda *_: own)  # the launch asks for another width
+        with pytest.raises(ValueError, match="analysed at beams"):
+            launch.slices_remote("x", "genret_reference", 0, window=True)
+    assert not path.exists() and fake.sent.pop()[2:] == ("genret_reference", 0, beta, own)
+    assert launch.slices_remote("x", "genret_reference", 0, window=True) == path
+    fake.sent.pop()
+    kept1 = trained(1)[1]
+    with pytest.raises(FileNotFoundError, match="no record of seed 1's list with the term"):
+        launch.slices_remote("x", "genret_reference", 1, window=True)
+    scored1 = runs.window_scores(cfg, "genret_reference", 1, ck, "cpu", beta=beta, beams=width)
+    runs.write_window_scores(cfg, scored1)
+    later = launch.slices_remote("x", "genret_reference", 1, window=True)
+    assert later.name == f"genret-{key}-seed1-days{days}.json"
+    assert fake.sent[-1][2:] == ("genret_reference", 1, beta, width) and len(fake.sent) == 2
+    ranks1 = by_hand(kept1, width, beta)[0]
+    assert parts(json.loads(later.read_text())["metrics"]) == parts(metrics(ranks1, seen, ks))
+
+    # The beams are read part by part, in the order of the cases, and every case once.
+    def backwards(fn, ds, cs, *_, **__):
+        fn(cs.history[::-1].copy(), cs.hist_len[::-1].copy())
+
+    def partly(fn, ds, cs, *_, **__):
+        fn(cs.history[:2], cs.hist_len[:2])
+        return {"ranks": np.ones(len(cs), dtype=np.int64)}
+
+    assert not np.array_equal(valid.history, valid.history[::-1])
+    for stand_in, why in ((backwards, "not scored in their order"), (partly, "decoded once")):
+        with monkeypatch.context() as put:
+            put.setattr(runs, "evaluate", stand_in)
+            with pytest.raises(RuntimeError, match=why):
+                runs.genret_slices(cfg, "genret_reference", 0, ck, "cpu")
+
+
 def test_the_window_term_is_not_for_the_content_tower(cfg, tmp_path):
     from gvcr.m2 import runs
 

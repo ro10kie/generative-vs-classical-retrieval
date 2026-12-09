@@ -131,10 +131,19 @@ def baseline_valid(
 
 
 @app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})
-def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
+def slices_valid(
+    config: str,
+    overrides: dict,
+    section: str,
+    seed: int,
+    beta: float | None = None,
+    beams: int | None = None,
+) -> dict:
     """The error analysis of one trained seed on all validation cases (8.3-e), from its
     checkpoint on the volume, on a GPU with the matrix-product precision it trained with
-    (gvcr.m2.runs: sasrec_slices, genret_slices, content_slices). Returns the record; the caller
+    (gvcr.m2.runs: sasrec_slices, genret_slices, content_slices). `beta`, and for a decoder
+    `beams`: the analysis of the list with the window's term instead of the run's own (8.11-j,
+    8.11-d), as the configuration's seed 0 chose them. Returns the record; the caller checks and
     writes it."""
     import os
 
@@ -148,7 +157,8 @@ def slices_valid(config: str, overrides: dict, section: str, seed: int) -> dict:
     cfg = load_config(config, overrides=remote_overrides(overrides))
     torch.set_float32_matmul_precision(str(cfg[section].get("matmul_precision", "highest")))
     fn = {"sasrec": sasrec_slices, "genret": genret_slices, "content": content_slices}
-    return fn[family(section)](cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda")
+    term = {k: v for k, v in (("beta", beta), ("beams", beams)) if v is not None}
+    return fn[family(section)](cfg, section, seed, Path(REMOTE_M2) / "checkpoints", "cuda", **term)
 
 
 @app.function(gpu="H100", cpu=8.0, memory=65536, timeout=TIMEOUT_S, volumes={REMOTE: volume})

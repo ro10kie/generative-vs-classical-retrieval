@@ -551,6 +551,166 @@ def test_a_list_at_beta_0_that_is_not_the_runs_is_refused(tmp_path, monkeypatch,
     assert run_record.exists()
 
 
+class _FakeSlicesModal:
+    """`gvcr.m2.modal_app.slices_valid`, run here on the CPU, from the configuration, the
+    overrides and the window's settings it is sent."""
+
+    def __init__(self, base, ck, monkeypatch):
+        import contextlib
+
+        from gvcr.config import _merge
+        from gvcr.m2 import launch, modal_app, runs
+
+        self.sent = []
+        fake = self
+
+        def load(config, smoke=False, overrides=None):
+            return _merge(base, overrides or {})
+
+        class Function:
+            def remote(self, config, overrides, section, seed, beta=None, beams=None):
+                fake.sent.append((config, overrides, section, seed, beta, beams))
+                fn = {"sasrec": runs.sasrec_slices, "genret": runs.genret_slices,
+                      "content": runs.content_slices}[runs.family(section)]  # fmt: skip
+                term = {k: v for k, v in (("beta", beta), ("beams", beams)) if v is not None}
+                return fn(load(config, overrides=overrides), section, seed, ck, "cpu", **term)
+
+        class App:
+            def run(self, **_):
+                return contextlib.nullcontext()
+
+        monkeypatch.setattr(modal_app, "slices_valid", Function())
+        monkeypatch.setattr(modal_app, "app", App())
+        monkeypatch.setattr(launch, "load_config", load)
+        monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "fedcba9", "dirty": False})
+
+
+def test_sasrec_is_analysed_at_the_list_it_reports_or_the_analysis_is_not_recorded(
+    tmp_path, monkeypatch
+):
+    """8.3-e for a list with the window's term (8.11-j): the breakdown of the list at the weight
+    seed 0 chose, set against a scoring written here, and written only when it repeats the
+    seed's own record of that list."""
+    from gvcr.m2 import launch, runs
+    from gvcr.m2.harness import error_slices, evaluate
+
+    cfg, ck = _window_world(tmp_path, monkeypatch)
+    days, betas, ks, section = 450, [0, 0.01, 0.03, 0.1, 0.3, 1.0], [1, 3, 5], cfg["sasrec"]
+    ds = load_dataset(cfg)
+    tr, valid = training(ds, CAP), cases(ds, "valid", CAP)
+    in_training = ds.period == 0
+    in_window = in_training & (ds.ts >= cfg["split"]["valid_start_ms"] - days)
+    c_all = np.bincount(ds.item[in_training], minlength=ds.n_items)
+    c_window = np.bincount(ds.item[in_window], minlength=ds.n_items)
+    term = np.log((c_window + 1) / (c_all + 1))
+    pop, vocab = runs._popularity(cfg, tr), sasrec.Vocab.from_training(tr)
+
+    def by_hand(out, beta):
+        """(the breakdown, the metrics) of a kept model's list at `beta`, scored here."""
+        model = sasrec.SASRec(len(vocab), CAP, section)
+        model.load_state_dict(sasrec.load_checkpoint(ck / out["checkpoint"])["state"]["best_state"])
+        model.eval()
+
+        def fn(history, hist_len):
+            seq, lengths = sasrec.encode(history, hist_len, vocab)
+            with torch.no_grad():
+                h = model(torch.from_numpy(seq), torch.from_numpy(lengths))
+                logits = h @ model.item.weight[1:].T
+            scores = torch.full((len(seq), ds.n_items), -math.inf)
+            shift = torch.from_numpy((beta * term[vocab.item_of]).astype(np.float32))
+            scores[:, vocab.item_of] = logits + shift
+            for i in np.flatnonzero((seq == 0).all(1)):  # nothing to read: the popularity list
+                scores[i] = torch.from_numpy(pop.astype(np.float32))
+            return scores
+
+        scored = evaluate(fn, ds, valid, ks, 4, return_ranks=True)
+        return error_slices(scored.pop("ranks"), ds, valid, ks), scored
+
+    outs = {}
+    for seed in (0, 1):
+        outs[seed] = runs.train_sasrec_valid(cfg, "sasrec", seed, "cpu", ck)
+        runs.write_sasrec_valid(cfg, "sasrec", seed, outs[seed])
+    rec = runs.window_scores(cfg, "sasrec", 0, ck, "cpu", betas=betas)
+    beta, key = rec["window"]["beta"], rec["config_hash"]
+    assert 0 < beta < betas[-1]
+    folder = tmp_path / "results" / "slices"
+
+    # The run's own list, as before: the analysis writes it itself, under the run's name.
+    own = runs.sasrec_slices(cfg, "sasrec", 0, ck, "cpu")
+    assert "window" not in own and own["metrics"] == outs[0]["metrics"]
+    assert own["slices"] == by_hand(outs[0], 0.0)[0]
+    assert [p.name for p in folder.iterdir()] == [f"sasrec-{key}-seed0.json"]
+
+    # The list it reports: returned, and written only once it is held to the seed's record.
+    at = runs.sasrec_slices(cfg, "sasrec", 0, ck, "cpu", beta=beta)
+    assert at["window"] == {"days": days, "beta": beta}
+    assert (at["slices"], at["metrics"]) == by_hand(outs[0], beta)
+    assert at["metrics"] == rec["metrics"] != own["metrics"]
+    assert at["slices"]["target_training_rows"] == rec["target_training_rows"]
+    assert at["slices"] != own["slices"]
+    assert len(list(folder.iterdir())) == 1  # nothing written yet
+    with pytest.raises(FileNotFoundError, match="no record of its list with the term"):
+        runs.write_window_slices(cfg, at)
+    runs.write_window_scores(cfg, rec)
+    path = runs.write_window_slices(cfg, at)
+    assert path == folder / f"sasrec-{key}-seed0-days{days}.json"
+    assert json.loads(path.read_text())["against_window_record"] == 0.0
+    kept = json.loads((folder / f"sasrec-{key}-seed0.json").read_text())
+    assert kept["metrics"] == own["metrics"]  # the run's own analysis is still its own
+
+    # What it is held to, one fault at a time.
+    for other, why in (
+        ({**at, "window": {**at["window"], "beta": betas[-1]}}, "analysed at beta"),
+        ({**at, "window": {**at["window"], "days": 30}}, "analysed at days"),
+        ({**at, "window": {**at["window"], "beams": 9}}, "analysed at beams"),
+        ({k: v for k, v in at.items() if k != "window"}, "the run's own list"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            runs.check_window_slices(cfg, other)
+    with pytest.raises(RuntimeError, match="not the checkpoint that was scored"):
+        runs.check_window_slices(cfg, {**at, "checkpoint_sha256_16": "0" * 16})
+    moved = json.loads(json.dumps(at))
+    moved["metrics"]["seen"]["ndcg@3"] += 2e-5
+    with pytest.raises(ValueError, match="differs from its record with the term in seen ndcg@3"):
+        runs.check_window_slices(cfg, moved)
+    moved["metrics"]["seen"]["ndcg@3"] -= 1.5e-5  # within what another GPU can move
+    assert runs.check_window_slices(cfg, moved) == pytest.approx(5e-6, rel=1e-3)
+    with pytest.raises(ValueError, match="not an analysis of this configuration"):
+        runs.check_window_slices({**cfg, "sasrec": {**section, "lr": 0.5}}, at)
+    elsewhere = runs.sasrec_slices(cfg, "sasrec", 0, ck, "cpu", beta=betas[-1])
+    assert elsewhere["metrics"] != at["metrics"]
+    with pytest.raises(ValueError, match="analysed at beta"):  # a list nobody reported
+        runs.write_window_slices(cfg, elsewhere)
+
+    # The launch reads the weight from seed 0's record, for every seed, and sends it; a seed
+    # whose list with the term has no record is refused before anything is sent.
+    fake = _FakeSlicesModal(cfg, ck, monkeypatch)
+    state = {"commit": "fedcba9", "dirty": False}
+    path.unlink()
+    assert launch.slices_remote("x", "sasrec", 0, window=True) == path
+    assert fake.sent == [("x", {"_git": state}, "sasrec", 0, beta, None)]
+    assert json.loads(path.read_text())["commit"] == "fedcba9"
+    with pytest.raises(FileNotFoundError, match="no record of seed 1's list with the term"):
+        launch.slices_remote("x", "sasrec", 1, window=True)
+    with pytest.raises(ValueError, match="reads its prior"):
+        launch.slices_remote("x", "content", 0, window=True)
+    assert len(fake.sent) == 1
+    rec1 = runs.window_scores(cfg, "sasrec", 1, ck, "cpu", beta=beta)
+    runs.write_window_scores(cfg, rec1)
+    later = launch.slices_remote("x", "sasrec", 1, window=True)
+    assert later.name == f"sasrec-{key}-seed1-days{days}.json"
+    assert fake.sent[-1][3:] == (1, beta, None)
+    assert json.loads(later.read_text())["metrics"] == rec1["metrics"] != rec["metrics"]
+    # Without it, the run's own list under the run's name, as before.
+    plain = launch.slices_remote("x", "sasrec", 0)
+    assert plain == folder / f"sasrec-{key}-seed0.json" and fake.sent[-1][3:] == (0, None, None)
+    assert json.loads(plain.read_text())["metrics"] == own["metrics"]
+    # On the stand-in the same analysis runs here, and nothing is sent.
+    path.unlink()
+    assert launch.slices_remote("x", "sasrec", 0, smoke=True, window=True) == path
+    assert json.loads(path.read_text())["metrics"] == rec["metrics"] and len(fake.sent) == 3
+
+
 class _FakeWindowModal:
     """`gvcr.m2.modal_app.window_valid`, run here on the CPU: a spawned call scores as the
     container would, from the configuration and the overrides it is sent."""

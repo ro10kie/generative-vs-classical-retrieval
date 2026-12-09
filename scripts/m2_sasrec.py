@@ -6,6 +6,8 @@ and the test-period evaluation.
                                              [--gpu L4] [--smoke]
     uv run python scripts/m2_sasrec.py slices --section sasrec --seed 0 --checkpoints DIR
                                               [--set KEY=VALUE] [--smoke]
+    uv run python scripts/m2_sasrec.py slices --modal [--window] [--round NAME | --variants JSON]
+                                              [--set KEY=VALUE] [--seed 0] [--config ...]
     uv run python scripts/m2_sasrec.py window [--round NAME | --variants JSON] [--set KEY=VALUE]
                                               [--seed 0] [--smoke]
     uv run python scripts/m2_sasrec.py test --checkpoints DIR --allow-heldout   # last step, once
@@ -19,6 +21,10 @@ runs a list given here, on top of --section. Each variant goes on top of the --s
 all run in parallel.
 slices: the error analysis of a trained seed on validation (8.3-e), from a local checkpoint
 (copy it from the volume with `uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+With --modal, on a Modal GPU from the checkpoint on the volume, for each variant named as for
+window. With --window as well, the list analysed is the one the configuration reports: the
+model's scores with the window's term at the weight its seed 0 chose (8.11-j), read from that
+record; the analysis is written only if it repeats the seed's own record of that list.
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
 (8.3-i). --round NAME runs the variants of [rounds.sasrec] NAME of the configuration on top of the
 rung's own section (Home_and_Kitchen's search, docs/design.md 8.11), seed 0 unless --seeds says
@@ -53,7 +59,11 @@ parser.add_argument("--checkpoints", type=Path, default=None)
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--smoke", action="store_true")
 parser.add_argument("--modal", action="store_true", help="slices: on a Modal GPU, volume data")
+parser.add_argument("--window", action="store_true",
+                    help="slices --modal: the list with the window's term (8.11-j)")  # fmt: skip
 args = parser.parse_args()
+if args.window and not (args.mode == "slices" and args.modal):
+    parser.error("--window is for slices --modal")
 
 if args.mode == "valid":
     fixed = parse_overrides(args.set)
@@ -85,7 +95,15 @@ elif args.mode == "window":  # the kept models with the window's term (8.11-j)
     for path in window_remote(args.config, args.section, variants, args.seed, smoke=args.smoke):
         print(path)
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
-    print(slices_remote(args.config, args.section, args.seed, variant=parse_overrides(args.set)))
+    fixed = parse_overrides(args.set)
+    listed = None
+    if args.round:
+        listed = load_config(args.config)["rounds"]["sasrec"][args.round]
+    elif args.variants:
+        listed = json.loads(args.variants)
+    for variant in [fixed | v for v in listed] if listed else [fixed]:
+        print(slices_remote(args.config, args.section, args.seed, variant=variant,
+                            window=args.window))  # fmt: skip
 elif args.mode == "slices":
     fixed = parse_overrides(args.set)
     cfg = load_config(

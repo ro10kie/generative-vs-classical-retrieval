@@ -515,35 +515,67 @@ def write_sasrec_valid(cfg: dict, section: str, seed: int, out: dict) -> Path:
     return _write_valid(cfg, section, out, seed=seed)
 
 
-def sasrec_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
-    """Error analysis of one trained seed on the validation cases (8.3-e), from its checkpoint,
-    written to <results_dir>/slices/. Its metrics are those of the training run's best epoch,
-    computed again here (on another device, they may differ in the last digits)."""
+def slices_record_path(cfg: dict, record: dict) -> Path:
+    """Where an error analysis is recorded: named by the run, and by the window when the list
+    analysed is the one with the window's term (8.11-j), which is no part of the run's hash."""
+    name = f"{record['rung']}-{record['config_hash']}-seed{record['seed']}"
+    if "window" in record:
+        name += f"-days{int(record['window']['days'])}"
+    return Path(cfg["paths"]["results_dir"]) / "slices" / f"{name}.json"
+
+
+def sasrec_slices(
+    cfg: dict,
+    section: str,
+    seed: int,
+    checkpoint_dir: Path,
+    device: str,
+    beta: float | None = None,
+) -> dict:
+    """Error analysis of one trained seed on the validation cases (8.3-e), from its checkpoint.
+    Its metrics are those of the training run's best epoch, computed again here (on another
+    device, they may differ in the last digits), and the record is written to
+    <results_dir>/slices/.
+
+    With `beta`, the list the configuration reports is analysed instead (8.11-j): the model's
+    scores with the window's term at that weight, the one its seed 0 chose. That record is
+    returned and not written: the caller holds it against the seed's record of that list first
+    (`write_window_slices`)."""
     ev = cfg["eval"]
     cap, ks, chunk = int(ev["history_cap"]), [int(k) for k in ev["ks"]], int(ev["case_chunk"])
     ds = load_dataset(cfg)
     tr = training(ds, cap)
     cs = cases(ds, "valid", cap)
     name = checkpoint_name(cfg, section, seed)
-    model, vocab = sasrec.load_best(cfg[section], ev, tr, Path(checkpoint_dir) / name, device)
-    fn = sasrec.scorer(model, vocab, _popularity(cfg, tr), device)
+    path = Path(checkpoint_dir) / name
+    model, vocab = sasrec.load_best(cfg[section], ev, tr, path, device)
+    fallback, window = _popularity(cfg, tr), {}
+    if beta is None:
+        fn = sasrec.scorer(model, vocab, fallback, device)
+    else:
+        days = int(cfg["popularity"]["days"])
+        term = window_term(tr, days, int(cfg["split"]["valid_start_ms"]))
+        fn = _sasrec_term_scorer(model, vocab, fallback, device, float(beta) * term)
+        window = {"window": {"days": days, "beta": float(beta)}}
     out = evaluate(fn, ds, cs, ks, chunk, device, return_ranks=True)
     key, config = rung_config(cfg, section)
     record = {
         "experiment": "m2_valid_slices",
         "rung": "sasrec",
+        "section": section,
         "period": "valid",
         "config_hash": key,
         "config": config,
         "checkpoint": name,
+        "checkpoint_sha256_16": file_digest(path),
+        **window,
         "metrics": {k: v for k, v in out.items() if k != "ranks"},
         "slices": error_slices(out["ranks"], ds, cs, ks),
         "hardware": hardware(device),
         **provenance(cfg, seed=seed),
     }
-    write_result(
-        Path(cfg["paths"]["results_dir"]) / "slices" / f"sasrec-{key}-seed{seed}.json", record
-    )
+    if beta is None:
+        write_result(slices_record_path(cfg, record), record)
     return record
 
 
@@ -631,20 +663,48 @@ def first_code_rank(model, codes: np.ndarray, cs, device: str, chunk: int) -> np
     return out
 
 
-def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, device: str) -> dict:
+def distinct_first_codes(listed: np.ndarray, codes: np.ndarray) -> np.ndarray:
+    """For each case, how many different first codes its listed items have. listed [n, beams]
+    item indices, -1 for a beam that holds no item; codes [n_items, L]."""
+    held = listed >= 0
+    first = np.where(held, codes[np.where(held, listed, 0), 0], -1)
+    first.sort(axis=1)  # the empty beams' -1 first, then each first code's run
+    # Along a sorted row every step up starts a code, the step up from an empty beam too.
+    return (first[:, 1:] != first[:, :-1]).sum(1) + (first[:, 0] >= 0)
+
+
+def genret_slices(
+    cfg: dict,
+    section: str,
+    seed: int,
+    checkpoint_dir: Path,
+    device: str,
+    beta: float | None = None,
+    beams: int | None = None,
+) -> dict:
     """Error analysis of one trained seed of the generative retriever on the validation cases
-    (8.3-e, 8.8-h), from its checkpoint, written to <results_dir>/slices/. Besides error_slices:
-    `code_depth`, the share of cases whose list reaches 0, 1, ... of the target's leading codes
-    (all of them is a hit), by seen and unseen target and for the seen cases missed; recall on
-    seen cases by the size of the target's collision group (the items of the validation
-    catalogue sharing its codes before the collision code); and `first_code_rank`, where the
-    model ranks the target's first code before decoding, for seen cases whose list holds an item
-    with that first code or none (a low rank: the model's error; a high one: the search's). Its
-    metrics are those of the training run's best step, computed again here (on another device,
-    they may differ in the last digits)."""
+    (8.3-e, 8.8-h), from its checkpoint. Besides error_slices: `code_depth`, the share of cases
+    whose beam reaches 0, 1, ... of the target's leading codes (all of them: the beam holds the
+    target), by seen and unseen target and for the seen cases missed; recall on seen cases by
+    the size of the target's collision group (the items of the validation catalogue sharing its
+    codes before the collision code); and `first_code_rank`, where the model ranks the target's
+    first code before decoding, for seen cases whose beam holds an item with that first code or
+    none (a low rank: the model's error; a high one: the search's). Its metrics are those of the
+    training run's best step, computed again here (on another device, they may differ in the
+    last digits), and the record is written to <results_dir>/slices/.
+
+    With `beta` and `beams`, the list the configuration reports is analysed instead (8.11-d,
+    8.11-j): decoded with `beams` beams, the window's term added to the listed items at the
+    weight `beta`, both as its seed 0 chose them, and read by its first items, as many as a
+    list holds. The beam is then longer than the list: a missed case whose beam reaches all of
+    the target's codes is one the search found and the cut left out. That record is returned
+    and not written: the caller holds it against the seed's record of that list first
+    (`write_window_slices`)."""
     ev = cfg["eval"]
     cap, ks = int(ev["history_cap"]), [int(k) for k in ev["ks"]]
     c = cfg[section]
+    if (beta is None) != (beams is None):
+        raise ValueError("the window's weight and the beam width of a seed 0 come together")
     ds = load_dataset(cfg)
     cs = cases(ds, "valid", cap)
     name = checkpoint_name(cfg, section, seed)
@@ -653,23 +713,45 @@ def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
     in_valid = catalogue(ds, "valid")
     trie = Trie.build(codes, np.flatnonzero(in_valid), model.s.sizes).to(device)
     codes_t = torch.from_numpy(codes).to(device)
-    lists = []
+    own_width, chunk = int(c["beams"]), int(c["eval_chunk"])
+    width = own_width if beams is None else int(beams)
+    # A wider beam decodes fewer cases at once: no more beams in memory than the run's.
+    at_once = max(1, min(chunk, chunk * own_width // width))
+    depths, distinct, done = [], [], [0]
 
     @torch.no_grad()
     def score(history: np.ndarray, hist_len: np.ndarray) -> torch.Tensor:
         n = torch.from_numpy(hist_len.astype(np.int64)).to(device)
         hc = genret_train.history_codes(codes_t, history)
-        items, scores = beam_search(model, hc, n, trie, int(c["beams"]))
-        lists.append(items.cpu().numpy())
+        items, scores = beam_search(model, hc, n, trie, width)
+        # Each part's beams are read as they come and not kept: at 200 beams the lists of
+        # every validation case of a large category would not fit the memory at once.
+        part = slice(done[0], done[0] + len(history))
+        if not np.array_equal(history, cs.history[part]):
+            raise RuntimeError("the cases are not scored in their order")
+        done[0] = part.stop
+        listed = items.cpu().numpy()
+        depths.append(code_depth(listed, codes, cs.target[part]))
+        distinct.append(distinct_first_codes(listed, codes))
         return as_scores(items, scores, ds.n_items)
 
-    out = evaluate(score, ds, cs, ks, int(c["eval_chunk"]), device, return_ranks=True)
-    listed = np.concatenate(lists)
-    depth = code_depth(listed, codes, cs.target)
+    window = {}
+    if beta is None:
+        out = evaluate(score, ds, cs, ks, at_once, device, return_ranks=True)
+    else:  # the term on the listed items before they are ranked, as `window_scores` adds it
+        days = int(cfg["popularity"]["days"])
+        term = window_term(training(ds, cap), days, int(cfg["split"]["valid_start_ms"]))
+        term_t = torch.from_numpy(term.astype(np.float32)).to(device)
+        offsets = torch.stack([float(beta) * term_t])
+        out = evaluate_offsets(score, ds, cs, ks, at_once, offsets, device, return_ranks=True)[0]
+        window = {"window": {"days": days, "beta": float(beta), "beams": width}}
+    if done[0] != len(cs):
+        raise RuntimeError("not every case was decoded once")
+    depth, distinct_first = np.concatenate(depths), np.concatenate(distinct)
     seen = ds.item_seen[cs.target]
     missed = out["ranks"] > max(ks)
     n_codes = codes.shape[1]
-    rank1 = first_code_rank(model, codes, cs, device, int(c["eval_chunk"]))
+    rank1 = first_code_rank(model, codes, cs, device, chunk)
     first_listed = depth >= 1
     rank_bins = [(1, "1"), (2, "2-3"), (4, "4-10"), (11, "11-30"), (31, "31+")]
 
@@ -677,10 +759,6 @@ def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
         labels, n = _labels(rank1[chosen], rank_bins), max(1, int(chosen.sum()))
         part = {b: float((labels == b).sum() / n) for _, b in rank_bins}
         return {"cases": int(chosen.sum()), **part}
-
-    distinct_first = np.array(
-        [len(np.unique(row[row >= 0])) for row in np.where(listed >= 0, codes[listed, 0], -1)]
-    )
 
     def shares(chosen: np.ndarray) -> dict:
         part = np.bincount(depth[chosen], minlength=n_codes + 1) / max(1, chosen.sum())
@@ -696,11 +774,13 @@ def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
     record = {
         "experiment": "m2_valid_slices",
         "rung": "genret",
+        "section": section,
         "period": "valid",
         "config_hash": key,
         "config": config,
         "checkpoint": name,
         "checkpoint_sha256_16": file_digest(path),
+        **window,
         "metrics": {k: v for k, v in out.items() if k != "ranks"},
         "slices": error_slices(out["ranks"], ds, cs, ks),
         "code_depth": {
@@ -729,9 +809,8 @@ def genret_slices(cfg: dict, section: str, seed: int, checkpoint_dir: Path, devi
         "hardware": hardware(device),
         **provenance(cfg, seed=seed),
     }
-    write_result(
-        Path(cfg["paths"]["results_dir"]) / "slices" / f"genret-{key}-seed{seed}.json", record
-    )
+    if beta is None:
+        write_result(slices_record_path(cfg, record), record)
     return record
 
 
@@ -1314,6 +1393,24 @@ def window_scores(
 OWN_TOLERANCE = 1e-5  # between a run's record and its list scored again at β = 0
 
 
+def _largest_difference(name: str, theirs: dict, ours: dict, other: str, differs: str) -> float:
+    """The largest difference between two records' metrics of one list, over all, seen and
+    unseen cases (another GPU can move a few cases of millions). Refused, in the words given,
+    when they hold other metrics or differ by more than OWN_TOLERANCE."""
+    largest = 0.0
+    for part in ("all", "seen", "unseen"):
+        if set(theirs[part]) != set(ours[part]):
+            raise ValueError(f"{name}: {other} for {part} cases")
+        for k in ours[part]:
+            a, b = float(theirs[part][k]), float(ours[part][k])
+            if math.isnan(a) and math.isnan(b):  # a part without cases
+                continue
+            if not abs(a - b) <= OWN_TOLERANCE:
+                raise ValueError(f"{name}: {differs} in {part} {k}: {b} against {a}")
+            largest = max(largest, abs(a - b))
+    return largest
+
+
 def check_window_scores(cfg: dict, record: dict) -> float:
     """What a record of `window_scores` must agree with before it is written, each refused with
     its reason; returns the largest difference between the list at β = 0 and the run's record.
@@ -1337,20 +1434,11 @@ def check_window_scores(cfg: dict, record: dict) -> float:
     run_record = json.loads(run.read_text())
     if run_record.get("checkpoint_sha256_16") != record["checkpoint_sha256_16"]:
         raise RuntimeError(f"{name}: the scored file is not the checkpoint its run recorded")
-    theirs, ours, largest = run_record["metrics"], record["own"]["metrics"], 0.0
-    for part in ("all", "seen", "unseen"):
-        if set(theirs[part]) != set(ours[part]):
-            raise ValueError(f"{name}: the run's record holds other metrics for {part} cases")
-        for k in ours[part]:
-            a, b = float(theirs[part][k]), float(ours[part][k])
-            if math.isnan(a) and math.isnan(b):  # a part without cases
-                continue
-            if not abs(a - b) <= OWN_TOLERANCE:
-                raise ValueError(
-                    f"{name}: the list at beta 0 differs from the run's record in {part} {k}: "
-                    f"{b} against {a}"
-                )
-            largest = max(largest, abs(a - b))
+    largest = _largest_difference(
+        name, run_record["metrics"], record["own"]["metrics"],
+        "the run's record holds other metrics",
+        "the list at beta 0 differs from the run's record",
+    )  # fmt: skip
     if seed != 0:
         chosen = seed0_beta(cfg, section)
         if record["window"]["chosen"] or float(record["window"]["beta"]) != chosen:
@@ -1377,6 +1465,47 @@ def write_window_scores(cfg: dict, record: dict) -> Path:
     passed; its largest difference from the run's record is kept as "own_against_run"."""
     record = {**record, "own_against_run": check_window_scores(cfg, record)}
     return write_result(_window_record_path(cfg, record["section"], int(record["seed"])), record)
+
+
+def check_window_slices(cfg: dict, record: dict) -> float:
+    """What an error analysis of a list with the window's term (`sasrec_slices` or
+    `genret_slices` with `beta`) must agree with before it is written, each refused with its
+    reason; returns the largest difference between its metrics and those of the seed's record of
+    that list (`window_scores`).
+
+    - That record is here, and the analysed file is the checkpoint it scored (its digest).
+    - The window, the weight and, for a decoder, the beam width are the ones it was scored at.
+    - The analysed list repeats its metrics, over all, seen and unseen cases, to within
+      OWN_TOLERANCE: the breakdown is then one of the list that is reported."""
+    section, seed = record["section"], int(record["seed"])
+    name = f"{record['rung']}-{record['config_hash']}-seed{seed}"
+    if record["config_hash"] != rung_config(cfg, section)[0]:
+        raise ValueError(f"{name} is not an analysis of this configuration's {section!r}")
+    if "window" not in record:
+        raise ValueError(f"{name}: the analysis is of the run's own list, not of one with the term")
+    path = _window_record_path(cfg, section, seed)
+    if not path.exists():
+        raise FileNotFoundError(f"{name}: no record of its list with the term at {path}")
+    scored = json.loads(path.read_text())
+    if scored["checkpoint_sha256_16"] != record["checkpoint_sha256_16"]:
+        raise RuntimeError(f"{name}: the analysed file is not the checkpoint that was scored")
+    for k in ("days", "beta", "beams"):
+        mine, theirs = record["window"].get(k), scored["window"].get(k)
+        if mine != theirs:
+            raise ValueError(f"{name}: analysed at {k} {mine}, scored at {k} {theirs}")
+    return _largest_difference(
+        name, scored["metrics"], record["metrics"],
+        "its record with the term holds other metrics",
+        "the analysed list differs from its record with the term",
+    )  # fmt: skip
+
+
+def write_window_slices(cfg: dict, record: dict) -> Path:
+    """An error analysis of a list with the window's term to <results_dir>/slices/, once
+    `check_window_slices` has passed; its largest difference from the seed's record of that list
+    is kept as "against_window_record"."""
+    record = {**record, "against_window_record": check_window_slices(cfg, record)}
+    return write_result(slices_record_path(cfg, record), record)
 
 
 def _no_prior_on_the_test_period(cfg: dict) -> None:

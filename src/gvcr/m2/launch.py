@@ -271,31 +271,65 @@ def baseline_grid_remote(config: str, rung: str, stage: str | None = None, smoke
 
 
 def slices_remote(
-    config: str, section: str, seed: int, smoke: bool = False, variant: dict | None = None
+    config: str,
+    section: str,
+    seed: int,
+    smoke: bool = False,
+    variant: dict | None = None,
+    window: bool = False,
 ) -> Path:
     """The error analysis of one trained seed on all validation cases on a Modal GPU
     (gvcr.m2.modal_app.slices_valid), for a category whose data and checkpoints are on the
     volume; the record is written here, to <results_dir>/slices/. `variant`: overrides of the
-    section, for a seed trained with them. `smoke`: on the stand-in, on this machine."""
-    from gvcr.m2.runs import content_slices, family, genret_slices, sasrec_slices
+    section, for a seed trained with them. `smoke`: on the stand-in, on this machine.
+
+    `window`: the analysis of the list a SASRec or decoder configuration reports, with the
+    window's term at the weight, and for a decoder the beam width, that its seed 0 chose (8.11-j,
+    8.11-d). Both are read here from seed 0's record, before anything is launched; the analysis
+    is written only if it repeats the seed's own record of that list
+    (gvcr.m2.runs.write_window_slices), under a name that holds the window. The content
+    two-tower's analysis reads its prior as it is."""
+    from gvcr.m2.runs import (
+        _window_record_path,
+        content_slices,
+        family,
+        genret_slices,
+        sasrec_slices,
+        seed0_beams,
+        seed0_beta,
+        slices_record_path,
+        write_window_slices,
+    )
     from gvcr.provenance import write_result
 
     changed = {section: variant} if variant else {}
+    cfg = load_config(config, smoke=smoke, overrides=changed or None)
+    term: dict = {}
+    if window:
+        if family(section) == "content":
+            raise ValueError("the content two-tower's analysis reads its prior without --window")
+        term = {"beta": seed0_beta(cfg, section)}
+        if family(section) == "genret":
+            term["beams"] = seed0_beams(cfg, section)
+        scored = _window_record_path(cfg, section, seed)
+        if not scored.exists():  # refused before a GPU starts: nothing to hold the analysis to
+            raise FileNotFoundError(f"no record of seed {seed}'s list with the term at {scored}")
     if smoke:
-        cfg = load_config(config, smoke=True, overrides=changed or None)
         fn = {"sasrec": sasrec_slices, "genret": genret_slices, "content": content_slices}
         ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
-        record = fn[family(section)](cfg, section, seed, ck, "cpu")
-        name = f"{family(section)}-{record['config_hash']}-seed{seed}.json"
-        return Path(cfg["paths"]["results_dir"]) / "slices" / name
-    from gvcr.m2.modal_app import app, slices_valid
+        record = fn[family(section)](cfg, section, seed, ck, "cpu", **term)
+    else:
+        from gvcr.m2.modal_app import app, slices_valid
 
-    cfg = load_config(config, overrides=changed or None)
-    state = clean_state()
-    with app.run(detach=True):
-        record = slices_valid.remote(config, {"_git": state, **changed}, section, seed)
-    name = f"{family(section)}-{record['config_hash']}-seed{seed}.json"
-    return write_result(Path(cfg["paths"]["results_dir"]) / "slices" / name, record)
+        state = clean_state()
+        with app.run(detach=True):
+            record = slices_valid.remote(
+                config, {"_git": state, **changed}, section, seed, term.get("beta"),
+                term.get("beams"),
+            )  # fmt: skip
+    if window:
+        return write_window_slices(cfg, record)
+    return write_result(slices_record_path(cfg, record), record)
 
 
 def prior_remote(

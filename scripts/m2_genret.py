@@ -8,6 +8,8 @@ training and validation scoring.
     uv run python scripts/m2_genret.py codes --modal --seeds 0 1 2 [--set KEY=VALUE] [--config ...]
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
+    uv run python scripts/m2_genret.py slices --modal [--window] [--round NAME | --variants JSON]
+                                              [--set KEY=VALUE] [--seed 0] [--config ...]
     uv run python scripts/m2_genret.py window [--round NAME | --variants JSON] [--set KEY=VALUE]
                                               [--seed 0] [--beam-widths 50 100 200]
                                               [--not-apart 0.0003] [--smoke]
@@ -23,7 +25,11 @@ with --modal, each seed in a Modal CPU container, its semantic IDs kept on the v
 training (Home_and_Kitchen's tokenizer is too slow and too large for the laptop, 8.9-e).
 slices: the error analysis of a trained seed on validation (8.3-e, 8.8-h), on the local CPU,
 from a local checkpoint (copy it from the volume with
-`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`).
+`uv run modal volume get gvcr-data /m2/checkpoints/<name> DIR`). With --modal, on a Modal GPU
+from the checkpoint on the volume, for each variant named as for window. With --window as well,
+the list analysed is the one the configuration reports: decoded with the beam width its seed 0
+chose and with the window's term at that seed's weight (8.11-d, 8.11-j), both read from that
+record; the analysis is written only if it repeats the seed's own record of that list.
 test: the reference-size and the frozen configuration, every seed, on the test period, once each
 (8.3-i), on the local CPU. --expect names the validation hash of each role to be evaluated;
 anything else is refused before any evaluation. --round NAME runs the variants of [rounds.genret] NAME of the configuration on top of the
@@ -73,11 +79,15 @@ parser.add_argument("--not-apart", type=float, default=None,
                     help="window, with --beam-widths: what is no difference (8.11-a)")  # fmt: skip
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--modal", action="store_true", help="codes, slices: on Modal")
+parser.add_argument("--window", action="store_true",
+                    help="slices --modal: the list with the window's term (8.11-j)")  # fmt: skip
 parser.add_argument("--checkpoints", type=Path, default=None, help="slices, test: a folder")
 parser.add_argument("--allow-heldout", action="store_true", help="test: read the test period")
 parser.add_argument("--expect", action="append", default=[], help="test: ROLE=HASH, each role")
 parser.add_argument("--smoke", action="store_true")
 args = parser.parse_args()
+if args.window and not (args.mode == "slices" and args.modal):
+    parser.error("--window is for slices --modal")
 
 fixed = parse_overrides(args.set)
 if args.mode == "test":
@@ -108,7 +118,14 @@ elif args.mode == "codes" and args.modal:
     for out in codes_remote(args.config, args.section, args.seeds or [args.seed], [fixed]):
         print(json.dumps(out, indent=1))
 elif args.mode == "slices" and args.modal:  # the data and the checkpoint on the volume (8.9-a)
-    print(slices_remote(args.config, args.section, args.seed, variant=fixed))
+    listed = None
+    if args.round:
+        listed = load_config(args.config)["rounds"]["genret"][args.round]
+    elif args.variants:
+        listed = json.loads(args.variants)
+    for variant in [fixed | v for v in listed] if listed else [fixed]:
+        print(slices_remote(args.config, args.section, args.seed, variant=variant,
+                            window=args.window))  # fmt: skip
 elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
