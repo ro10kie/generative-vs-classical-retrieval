@@ -311,6 +311,41 @@ def collision_groups(codes: np.ndarray, items: np.ndarray) -> dict:
     }
 
 
+def kmeans_reconstruction(cfg: dict, section: str, seed: int, ds=None) -> dict:
+    """The code statistics of 8.12-f for a residual k-means configuration's seed, with the mean
+    squared error of an item's vector rebuilt from its codes (the sum of its centroids), over
+    the validation catalogue: the tokenizer is fitted again (its fit is deterministic given the
+    seed), and its statistics are checked against the seed's validation record, which holds the
+    statistics of the codes the run trained with."""
+    from gvcr.m2.tokenizer import code_stats, fit, kmeans_rebuilt, reconstruction_error
+
+    c = cfg[section]
+    if c.get("tokenizer", "kmeans") != "kmeans":
+        raise ValueError(f"[{section}] is not a residual k-means configuration")
+    ds = ds or load_dataset(cfg)
+    vectors = tokenizer_vectors(cfg, section)
+    first = catalogue(ds, "valid")
+    tok = fit(
+        vectors[ds.item_seen], int(c["levels"]), int(c["codebook"]), seed, int(c["kmeans_iter"])
+    )
+    prefix = tok.assign(vectors)
+    codes = np.concatenate([prefix, np.zeros((len(prefix), 1), np.int64)], axis=1)
+    stats = {k: v for k, v in code_stats(codes, first, int(c["codebook"])).items()
+             if k != "collision_code_max"}  # fmt: skip
+    key = rung_config(cfg, section)[0]
+    record = json.loads((Path(cfg["paths"]["results_dir"]) / "valid" /
+                         f"genret-{key}-seed{seed}.json").read_text())  # fmt: skip
+    recorded = {k: record["tokenizer"][k] for k in stats}
+    if recorded != stats:
+        raise RuntimeError(f"the fit again differs from the run's codes: {stats} {recorded}")
+    stats["reconstruction_error"] = reconstruction_error(
+        vectors, kmeans_rebuilt(tok, prefix), first
+    )
+    return {"experiment": "m2_codes_reconstruction", "category": cfg["data"]["category"],
+            "section": section, "config_hash": key, "seed": seed, "codes": stats,
+            **provenance(cfg, seed=seed)}  # fmt: skip
+
+
 def write_codes_record(cfg: dict, section: str, seed: int, stats: dict) -> Path:
     """How a seed's semantic IDs fill the code space (`genret_codes`' counts and
     `collision_groups`), to <results_dir>/codes/."""

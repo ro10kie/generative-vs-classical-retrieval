@@ -5,6 +5,7 @@ training and validation scoring.
                                              [--stage NAME | --variants JSON] [--seeds 0 1 2]
                                              [--gpu L4] [--smoke]
     uv run python scripts/m2_genret.py codes [--section genret] [--seed 0] [--smoke]
+    uv run python scripts/m2_genret.py codes --reconstruction --seeds 0 1 2   # 8.12-f's statistics
     uv run python scripts/m2_genret.py codes --modal --seeds 0 1 2 [--set KEY=VALUE] [--config ...]
     uv run python scripts/m2_genret.py slices --section genret_reference --seed 0
                                               --checkpoints DIR [--set KEY=VALUE] [--smoke]
@@ -81,6 +82,8 @@ parser.add_argument("--beam-widths", type=int, nargs="+", default=None,
                     help="window, seed 0: the beam widths to choose among (8.11-d)")  # fmt: skip
 parser.add_argument("--not-apart", type=float, default=None,
                     help="window, with --beam-widths: what is no difference (8.11-a)")  # fmt: skip
+parser.add_argument("--reconstruction", action="store_true",
+                    help="codes: residual k-means' rebuilt-vector error, for 8.12-f's table")  # fmt: skip
 parser.add_argument("--gpu", default=None)
 parser.add_argument("--modal", action="store_true", help="codes, slices: on Modal")
 parser.add_argument("--window", action="store_true",
@@ -134,7 +137,16 @@ elif args.mode in ("codes", "slices"):
     cfg = load_config(
         args.config, smoke=args.smoke, overrides={args.section: fixed} if fixed else None
     )
-    if args.mode == "codes":
+    if args.mode == "codes" and args.reconstruction:
+        from gvcr.m2.runs import kmeans_reconstruction
+        from gvcr.provenance import write_result
+
+        for seed in args.seeds or [args.seed]:
+            rec = kmeans_reconstruction(cfg, args.section, seed)
+            name = f"{rec['category']}-{rec['config_hash']}-seed{seed}-reconstruction.json"
+            print(write_result(Path(cfg["paths"]["results_dir"]) / "codes" / name, rec))
+            print(json.dumps(rec["codes"]))
+    elif args.mode == "codes":
         ds = load_dataset(cfg)
         codes, stats = genret_codes(cfg, args.section, args.seed, ds)
         stats["collision_group_sizes"] = collision_groups(codes, catalogue(ds, "valid"))
