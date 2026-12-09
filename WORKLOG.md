@@ -2,6 +2,32 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 3: the freeze)
+
+Validation only; nothing of the test period was read. What the final step reads: `docs/design.md`, 8.11-n.
+
+**Tried.**
+- The freeze: the three trained rungs' final configurations written into `[sasrec]`, `[content]` and `[genret]` of `configs/m2_home_and_kitchen.toml`.
+- The validation table and the counts of Home_and_Kitchen written into the README by `scripts/make_results_table.py --milestone m2`, and the notebook of the category rewritten to walk through the checkpoint as it ran (rounds, final seeds, the window's term, the error analysis, the tables, the final step).
+- The final step rehearsed on the smoke stand-in, whose "test period" lies inside the training period: all six M2 notebooks from top to bottom on the CPU, and the step's scoring (`score_launched_tests`, with the decoder's two lists from one decoding at 200 beams) in a Modal container on an L4, where no validation record is.
+
+**Found.**
+- A round's row is a set of overrides on top of its rung's section, so changing the sections would have changed what 16 of the 32 rows name. Each row now restates what it differs in, and a test holds the file to the records: every row names the record it wrote, and the frozen sections name the three final configurations with their three seeds (`tests/test_m2_home_config.py`).
+- Read from the records, the final lists add a weight of 0.25 for SASRec, 0.5 for the content two-tower, and 0.5 on 200 beams for the decoder; the final step plans nine evaluations.
+- No test-period evaluation so far had run on Modal: the Video_Games ones were scored on the laptop's CPU. On the stand-in the scoring on CUDA and on the CPU give the same lists up to one case of 6,603 at a list's last place (popularity, co-visitation and the decoder: identical; largest difference .00036, in the content tower's Recall@50 on 2,759 cases).
+- Modal 1.6.4 answers a poll of an unfinished call (`FunctionCall.get(timeout=0)`) with Python's built-in `TimeoutError`, which its own `modal.exception.TimeoutError` does not derive from (`modal/_functions.py`, `poll_function`; confirmed on a running call). A call that has ended answers with its value, or with the exception it raised, also after its app has stopped.
+
+**Failed.**
+- The freeze was committed with two older tests failing, which described the sections as they were before it: the suite's result had been read through a pipe that hid its exit status. Fixed in the commit after it.
+- `test_remote_resume` caught Modal's class only, so a resume asked while the container still scored would have logged the launch as failed, after which the scores it kept could not be recorded and a second launch would have been allowed. The test of it passed because its stand-in for Modal raised Modal's class. Now either error reads as "still runs" and logs nothing, and the stand-in raises what Modal raises.
+- The notebook of the category held loops, which the notebook test refuses; its cells now name each call.
+
+**Technical decisions** (8.11-n, 8.11-a, 8.3-i).
+- The decoder's list without the term is its 200 beams without it; what a list adds is read from seed 0's records and named at the launch; each read of the test period is an entry of its own in the held-out log; 8.3-i names the four reads beyond a rung's reported list.
+- From the final seeds on, a difference between two configurations counts from .00023, twice the largest spread over seeds of any reported list. A difference between two lists of the same models is also given seed by seed.
+
+**Next.** The test period, once.
+
 ## 2026-12-09 (milestone 2, checkpoint 3: the error analysis and the final step's code)
 
 Validation only; nothing of the test period was read. The error analysis: `docs/design.md`, 8.11-o. What the final step reads and how: 8.11-n.
