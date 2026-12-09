@@ -145,15 +145,16 @@ def code_depth_table(record: dict | Path) -> pl.DataFrame:
 GROUPS = ("all", "seen", "unseen")
 
 
-def _fmt(values: list[float]) -> str:
-    """One value, or the mean and standard deviation over seeds."""
+def _fmt(values: list[float], digits: int = 4) -> str:
+    """One value, or the mean and standard deviation over seeds, to `digits` decimals."""
     if len(values) == 1:
-        return f"{values[0]:.4f}"
+        return f"{values[0]:.{digits}f}"
     arr = np.array(values)
-    return f"{arr.mean():.4f} ± {arr.std(ddof=1):.4f}"
+    return f"{arr.mean():.{digits}f} ± {arr.std(ddof=1):.{digits}f}"
 
 
-def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share: float) -> dict:
+def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share: float,
+         digits: int = 4) -> dict:  # fmt: skip
     """Every metric over all cases; on seen and unseen cases, those at the largest K only, to
     keep the table readable."""
     row = {"rung": rung, "configuration": label, "config": config, "seeds": len(per_seed)}
@@ -164,17 +165,58 @@ def _row(rung: str, label: str, config: str, per_seed: list[dict], unseen_share:
             if group != "all" and int(name.split("@")[1]) != top_k:
                 continue
             key = name if group == "all" else f"{name} {group}"
-            row[key] = _fmt([m[group][name] for m in per_seed])
+            row[key] = _fmt([m[group][name] for m in per_seed], digits)
     row["unseen share"] = f"{unseen_share:.3f}"
     return row
 
 
-def valid_ladder(cfg: dict) -> pl.DataFrame:
+def _reported_lists(cfg: dict, section: str, found: list[dict]) -> list[tuple[str, list[dict]]]:
+    """A trained section's validation rows, from its seeds' validation records `found`: its
+    list as it is reported and, when that list adds something to the model's scores
+    (gvcr.m2.runs.reported_scoring, read from what its seed 0 chose), the same models without
+    it, as the final step evaluates the two (gvcr.m2.runs.final_evaluations). Each is a label
+    and the seeds' metrics.
+
+    - The content two-tower: its records' metrics are at its β; "content_alone" is the other.
+    - SASRec and the decoder: the lists are in the seeds' records with the window's term
+      (results/window/): the list with the term, and without it the run's own, or for a
+      decoder whose seed 0 chose another beam width that width's list."""
+    from gvcr.m2.runs import _window_record_path, reported_scoring
+
+    scoring = reported_scoring(cfg, section)
+    if not scoring:
+        return [("tuned", [r["metrics"] for r in found])]
+    ((kind, term),) = scoring.items()
+    if kind == "prior":
+        final = [r["metrics"] for r in found]
+        plain = [r["content_alone"]["metrics"] for r in found]
+    else:
+        scored = [json.loads(_window_record_path(cfg, section, int(r["seed"])).read_text())
+                  for r in found]  # fmt: skip
+        final = [w["metrics"] for w in scored]
+        plain = [w.get("without_term", w["own"])["metrics"] for w in scored]
+    if term["beta"] == 0.0:  # the reported list is the list without a term
+        return [("tuned", final)]
+    return [("tuned", final), ("tuned, without its term", plain)]
+
+
+def valid_ladder(cfg: dict, strict: bool = False, digits: int = 4) -> pl.DataFrame:
     """The configurations frozen in the configuration file, on validation, in the ladder's order
     (8.4): popularity, co-visitation, SASRec at the reference size and as tuned, the content
     two-tower as tuned, the generative retriever at the reference size and as tuned (mean ± std
-    over seeds). A tuned section still equal to its reference size gets no row of its own."""
-    from gvcr.m2.runs import family, rung_config
+    over seeds). A tuned section still equal to its reference size gets no row of its own.
+
+    A trained rung whose reported list adds something to its model's scores has two rows, as in
+    the test table: the list as reported, and the same models without what is added
+    (`_reported_lists`). Where the final step reads the untrained text-neighbour list, it
+    follows the ladder as a reference line (8.11-f).
+
+    A configuration whose runs are not all there yet is left out, and so is one whose seeds
+    were not all validated with what its seed 0 chose; with `strict`, the latter is an error,
+    for a table that must be whole. `digits`: the decimals shown (a category whose values are
+    small needs more than four to show a spread over seeds)."""
+    from gvcr.m2 import heldout
+    from gvcr.m2.runs import TEXT_NEIGHBOURS, family, rung_config
 
     results = Path(cfg["paths"]["results_dir"]) / "valid"
     rows, line, reference = [], None, {}
@@ -186,13 +228,16 @@ def valid_ladder(cfg: dict) -> pl.DataFrame:
         ("two_tower", "content", "tuned"),
         ("generative", "genret_reference", "reference size"),
         ("generative", "genret", "tuned"),
+        (TEXT_NEIGHBOURS, TEXT_NEIGHBOURS, "reference line"),
     ):
+        if section == TEXT_NEIGHBOURS and not heldout.extra_reads_allowed(cfg):
+            continue
         key, _ = rung_config(cfg, section)
         if label == "reference size":
             reference[rung] = key
         elif reference.get(rung) == key:
             continue
-        if section in ("popularity", "covisit"):
+        if section in ("popularity", "covisit", TEXT_NEIGHBOURS):
             files = [results / f"{rung}-{key}.json"]
         else:
             seeds = [int(s) for s in cfg[section]["seeds"]]
@@ -201,17 +246,25 @@ def valid_ladder(cfg: dict) -> pl.DataFrame:
         found = [r for r in found if not (r.get("dirty") or r.get("smoke"))]
         if len(found) != len(files):
             continue  # a configuration whose runs are not all there yet is left out
-        per_seed = [r["metrics"] for r in found]
-        rows.append(_row(rung, label, key, per_seed, per_seed[0]["unseen_share"]))
-        line = per_seed[0]["random_line"], per_seed[0]["unseen_share"]
+        lists = [(label, [r["metrics"] for r in found])]
+        if label == "tuned":
+            try:
+                lists = _reported_lists(cfg, section, found)
+            except (FileNotFoundError, ValueError, RuntimeError):
+                if strict:
+                    raise
+                continue  # not every seed was validated with what seed 0 chose
+        for name, per_seed in lists:
+            rows.append(_row(rung, name, key, per_seed, per_seed[0]["unseen_share"], digits))
+            line = per_seed[0]["random_line"], per_seed[0]["unseen_share"]
     if line:
-        rows.append(_random_row(*line))
+        rows.append(_random_row(*line, digits))
     return pl.DataFrame(rows, strict=False)
 
 
-def _random_row(random_line: dict, unseen_share: float) -> dict:
+def _random_row(random_line: dict, unseen_share: float, digits: int = 4) -> dict:
     per = {g: random_line[g] for g in GROUPS}
-    row = _row("random unseen items", "8.3-d", "-", [per], unseen_share)
+    row = _row("random unseen items", "8.3-d", "-", [per], unseen_share, digits)
     row["seeds"] = 0
     return row
 
@@ -225,7 +278,7 @@ ROLE_LABELS = {
 }
 
 
-def test_ladder(cfg: dict) -> pl.DataFrame:
+def test_ladder(cfg: dict, digits: int = 4) -> pl.DataFrame:
     """The configured category's standing test-period evaluations, as the held-out log lists
     them (voided ones left out), with the random line. A configuration is named by its
     validation hash, as in the validation table: the log keys the content two-tower and the
@@ -243,14 +296,14 @@ def test_ladder(cfg: dict) -> pl.DataFrame:
         r = json.loads(Path(entry["result_file"]).read_text())
         per_seed = list(r["metrics_per_seed"].values())
         key = r.get("valid_config_hash", r["config_hash"])
-        row = _row(r["rung"], ROLE_LABELS[r["role"]], key, per_seed, r["metrics"]["unseen_share"])
-        rows.append(row)
+        share = r["metrics"]["unseen_share"]
+        rows.append(_row(r["rung"], ROLE_LABELS[r["role"]], key, per_seed, share, digits))
         line = r["metrics"]["random_line"], r["metrics"]["unseen_share"]
     order = {"popularity": 0, "covisit": 1, "sasrec": 2, "two_tower": 3, "generative": 4}
     labels = list(ROLE_LABELS.values())
     rows.sort(key=lambda row: (order.get(row["rung"], 9), labels.index(row["configuration"])))
     if line:
-        rows.append(_random_row(*line))
+        rows.append(_random_row(*line, digits))
     return pl.DataFrame(rows, strict=False)
 
 
@@ -268,9 +321,11 @@ def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
 
 def m2_home_tables(cfg: dict) -> dict[str, pl.DataFrame]:
     """The README's Home_and_Kitchen tables (docs/design.md, 8.9), by README block name: the
-    counts against the site's table, the ladder on validation, and its test evaluations."""
+    counts against the site's table, the ladder on validation, and its test evaluations. The
+    ladder must be whole (`strict`), and is shown to five decimals: on a catalogue of 764K items
+    the values are of the order of .005 and a spread over seeds of .00003."""
     return {
         "m2-home-data": site_table(dataset_record(cfg)),
-        "m2-home-valid": valid_ladder(cfg),
-        "m2-home-test": test_ladder(cfg),
+        "m2-home-valid": valid_ladder(cfg, strict=True, digits=5),
+        "m2-home-test": test_ladder(cfg, digits=5),
     }

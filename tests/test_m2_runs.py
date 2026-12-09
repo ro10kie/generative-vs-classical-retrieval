@@ -1613,6 +1613,102 @@ def test_the_final_step_scores_each_reported_list_and_the_same_models_without_it
     )]  # fmt: skip
 
 
+def test_the_validation_table_shows_each_reported_list_and_the_same_without_its_term(
+    cfg, tmp_path, monkeypatch
+):
+    """The validation table's rows are those of the test table: a trained rung's list as it is
+    reported, from what its seed 0 chose, and the same models without what is added; then the
+    untrained list as a reference line. Each row is set against the records it is read from."""
+    from gvcr.m2 import runs
+    from gvcr.m2.report import _fmt, valid_ladder
+
+    ck = tmp_path / "ck"
+    every = _with_terms(cfg, ck, monkeypatch)
+    # The reference sizes are other configurations, with no run here: they get no row.
+    every = {**every, "sasrec_reference": {**every["sasrec"], "hidden": 16},
+             "genret_reference": {**every["genret"], "width": 8}}  # fmt: skip
+    for rung in ("popularity", "covisit", "text_neighbours"):
+        runs.run_baseline_valid(every, rung)
+    results = _results(every)
+    # On the fixture's validation cases some of a record's lists score alike: each block of a
+    # record with the term is marked, so that the table shows which one it read.
+    for path in (results / "window").glob("*-days300.json"):
+        record = json.loads(path.read_text())
+        for mark, block in enumerate((record, record["own"], record.get("without_term")), 1):
+            if block is not None:
+                block["metrics"]["all"]["ndcg@3"] += mark / 1000
+        path.write_text(json.dumps(record))
+
+    def records(folder, section, suffix=""):
+        key, name = runs.rung_config(every, section)[0], runs.family(section)
+        return [json.loads((results / folder / f"{name}-{key}-seed{s}{suffix}.json").read_text())
+                for s in (0, 1)]  # fmt: skip
+
+    table = valid_ladder(every)
+    rows = list(zip(table["rung"], table["configuration"], strict=True))
+    assert rows == [
+        ("popularity", "frozen"), ("covisit", "frozen"),
+        ("sasrec", "tuned"), ("sasrec", "tuned, without its term"),
+        ("two_tower", "tuned"), ("two_tower", "tuned, without its term"),
+        ("generative", "tuned"), ("generative", "tuned, without its term"),
+        ("text_neighbours", "reference line"),
+        ("random unseen items", "8.3-d"),
+    ]  # fmt: skip
+    assert table["seeds"].to_list() == [1, 1, 2, 2, 2, 2, 2, 2, 1, 0]
+    shown = dict(zip(rows, table["ndcg@3"].to_list(), strict=True))
+
+    def over_seeds(blocks):
+        return _fmt([m["all"]["ndcg@3"] for m in blocks])
+
+    sasrec_w, genret_w = (
+        records("window", "sasrec", "-days300"),
+        records("window", "genret", "-days300"),
+    )
+    towers = records("valid", "content")
+    assert shown[("sasrec", "tuned")] == over_seeds([w["metrics"] for w in sasrec_w])
+    assert shown[("sasrec", "tuned, without its term")] == over_seeds(
+        [w["own"]["metrics"] for w in sasrec_w]  # the run's own list, as its record with the
+    )  # term holds it
+    assert shown[("generative", "tuned")] == over_seeds([w["metrics"] for w in genret_w])
+    assert all(w["window"]["beams"] == 9 and "without_term" in w for w in genret_w)
+    assert shown[("generative", "tuned, without its term")] == over_seeds(
+        [w["without_term"]["metrics"] for w in genret_w]  # the chosen width, not the run's own
+    )
+    assert shown[("two_tower", "tuned")] == over_seeds([r["metrics"] for r in towers])
+    assert shown[("two_tower", "tuned, without its term")] == over_seeds(
+        [r["content_alone"]["metrics"] for r in towers]
+    )
+    # The lists do differ in the fixture, or the rows could be taken for one another.
+    whole = {(r["rung"], r["configuration"]): r for r in table.to_dicts()}
+    for rung in ("sasrec", "two_tower", "generative"):
+        final, plain = whole[(rung, "tuned")], whole[(rung, "tuned, without its term")]
+        differ = [k for k in final if k != "configuration" and final[k] != plain[k]]
+        assert differ, rung
+    assert valid_ladder(every, digits=6)["ndcg@3"][0].split(".")[1].__len__() == 6
+
+    # A rung whose seeds were not all validated with what seed 0 chose gets no row, and a table
+    # that must be whole says why.
+    key = runs.rung_config(every, "genret")[0]
+    follower = results / "window" / f"genret-{key}-seed1-days300.json"
+    saved = follower.read_text()
+    record = json.loads(saved)
+    follower.write_text(json.dumps({**record, "window": {**record["window"], "beams": 5}}))
+    fewer = valid_ladder(every)
+    assert "generative" not in fewer["rung"].to_list() and len(fewer) == len(table) - 2
+    with pytest.raises(ValueError, match="scored at another window, weight or beam width"):
+        valid_ladder(every, strict=True)
+    follower.write_text(saved)
+    assert valid_ladder(every, strict=True).equals(table)
+    # At a weight of 0 the reported list is the list without a term: one row.
+    for path in (results / "window").glob("sasrec-*-days300.json"):
+        record = json.loads(path.read_text())
+        path.write_text(json.dumps({**record, "window": {**record["window"], "beta": 0.0}}))
+    one = valid_ladder(every)
+    assert [c for r, c in zip(one["rung"], one["configuration"], strict=True) if r == "sasrec"] == [
+        "tuned"
+    ]
+
+
 def test_what_a_list_adds_is_what_seed_0_chose_and_every_seed_was_validated_with(
     cfg, tmp_path, monkeypatch
 ):
