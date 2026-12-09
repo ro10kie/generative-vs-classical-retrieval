@@ -2,6 +2,39 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-09 (milestone 2, checkpoint 4: the optimised search, the campaign, the ablations)
+
+Validation cases only; no row of the test period is read. Home_and_Kitchen's decoder and content two-tower are seed 0 of the frozen configurations (`ea6c24f00b`, `980021a9d4`); Video_Games' ablations train its frozen decoder configuration (`13a9051f7f`) with seeds 0 to 2. Everything on Modal, PyTorch 2.15.0, CUDA 13.2.
+
+**Tried.**
+- A profile of the search as checkpoint 2 left it (rung 1), then three changes to `gvcr.m2.beam`, each measured alone against rung 1 at its own commit on an H100 (`scripts/m2_latency.py profile`, `compare`; `results/m2/latency/profile-*`, `compare-*`): the first code position decoded with one row a case (686f460); the self-attention over the cache computed directly (d4aa5fa); the search recorded once as a CUDA graph and replayed (`GraphedSearch`, cbfbe61, with 04df940 and 45093e2).
+- Probes, scripts outside the repository that are not kept: how well three ways of serving the content two-tower's score from an HNSW index return the exact lists (`docs/design.md`, 8.12-d); and how the search's lists change between rungs and between TF32 and float32 products (8.12-e).
+- The timing campaign of 8.12, as changed by the decisions of 8.12-d and 8.12-e: the full grid on an H100 container (launch `20261209T185600-02211d` from 4a94fe1, 81 minutes) and the headline rows on an L4 container (`20261209T201828-a78858` from 03028c5, 68 minutes); then run again (below).
+- The RQ-VAE of 8.12-f with three seeds, a control that restarts its unused codes, and the image ablation of 8.12-g: 25,604 main images downloaded (1.03 GB), encoded with CLIP ViT-B/32 at its pinned commit, three seeds.
+
+**Found.**
+- Rung 1 spent 50 of 70 to 76 ms of its largest batches in the self-attention over the cache (PyTorch's memory-efficient attention kernel, made for long sequences, on 25,600 rows of at most four positions), and a request alone was bound by launching kernels (the GPU busy 14% of it).
+- Against rung 1 on an H100: the first change 1.25 times faster at the largest batches; the second 2.7 to 2.9 times there and 0.87 to 0.94 times at batches of 1 and 32; the CUDA graph a request alone in 2.3 to 2.6 ms against 11.0 to 11.4, 3.0 to 3.3 times at 32, 2.9 to 3.3 at the largest. The replay returns the search's own lists bit for bit. A fourth change, to the trie's step, was not tried: after the third, its top-k is about 0.2 of a request's 2.5 ms.
+- Under float32 products the optimised search's reported 50 items differ from rung 1's in order on 60 and 73 of 16,384 cases (50 beams; 200 beams with the window's term) and as sets on 2 and 2, with the same Recall@50 and NDCG@10 to five decimals. Changing the shapes of the products changes the order of their sums; the first change alone already flips 67 and 713 of the search's outputs.
+- TF32 moves the lists more than any change: the same search under TF32 and under float32 products differs in order on 12,136 and 14,039 of the 16,384 cases and as sets on 1,756 and 1,530; Recall@50 moves by .00007 and NDCG@10 by .00002 at most. Checkpoint 3 scored every list under TF32; these are under the .00023 that counts (8.11-a).
+- The inner-product index over [item, prior] returned at most .451 of the exact lists at ef 2,048 (probe), and .454 in the campaign. The same vectors made of one length by one more coordinate (Bachrach et al., RecSys 2014, Theorem 1, read in the paper) reach .955 at 2,048; the items of the highest prior and a cosine index's first k′ re-ranked exactly reach .966 to .995. The cost row chosen by the rule fixed beforehand: the top 20,000 by prior and the cosine index's first 100.
+- First campaign, H100: rung 1 at 6,731 and 1,879 cases a second (50 beams; 200 beams with the term), rung 2 from its graph 19,528 and 6,642, a request alone 2.4 and 2.7 ms against 18.2 and 19.1; the two-tower's exact scoring 77,177 cases a second and 0.98 ms; the CPU row 7,678 cases a second on 8 threads. A million requests at the reported list cost $0.22 from the graph and $0.02 by exact scoring on the H100's container, $0.51 and $0.04 on the L4's.
+- The RQ-VAE as published collapsed its first level to 3 to 8 of 144 codes and lost to residual k-means (NDCG@10 .0204 ± .0005 against .0213 ± .0005); restarting unused codes kept all 144 and brought it level (.0211 ± .0006). Images beside the text lowered NDCG@10 to .0191 ± .0002 (the commit that recorded the image runs gave ± .0003; the table's .0002 is right).
+- A Modal container runs in gVisor, whose `/proc/cpuinfo` gives "unknown" as the CPU's model name and stepping; the vendor, family and model number are there. Containers of one GPU type ran on different CPUs: in the rehearsal before the rerun the H100's was an Intel family 6 model 143 (Sapphire Rapids, by the Linux kernel's `intel-family.h` and perf's `mapfile.csv`) with AVX-512, the L4's an AMD family 25 model 1 (Zen 3 by perf's `mapfile.csv`) without; in the first campaign the H100's had no AVX-512 and the L4's had it.
+- A recording of the CUDA graph holds 2.7 GB at 50 beams and batches of 512 and 12.0 GB at 200 beams (reserved memory, H100).
+
+**Failed.**
+- The first measure of the CUDA graph failed to record: the decoder's input was built with copies from the host (fixed in 04df940). Its next comparison checked float32 products with a graph recorded under TF32, which replays TF32 products: that check was void (fixed in 45093e2).
+- The profiler first counted each kernel twice, then timed a profiled batch with its hooks attached; both corrected, the earlier records kept with the fault named.
+- A rehearsal app that could not import the package restarted until it was stopped by hand; two waiting loops never ended because their own command lines matched what they searched for.
+- The first campaign recorded "unknown" as each container's CPU and counted differences in the search's output rather than in the reported 50 items. The campaign is run again with the CPU's identity and both counts in its records (c709b0c); the first records stay in `results/m2/latency/`.
+
+**Read for this** (third-party code and documentation): PyTorch 2.15.0's `torch.compile` and `torch.cuda.graph` docstrings; transformers 5.26.0's `modeling_clip.py`, `image_processing_pil_clip.py`, `modeling_utils.py` (`load_state_dict`) and `utils/import_utils.py`; hnswlib 0.8.0's `bindings.cpp` (a query that finds fewer than k items raises); SpecGR's `rqvae.py` (its unused-code restart); Bachrach et al. (RecSys 2014) and Morozov and Babenko (NeurIPS 2018) in full, Neyshabur and Srebro (ICML 2015, eq. 9); the Linux kernel's `arch/x86/include/asm/intel-family.h` and `tools/perf/pmu-events/arch/x86/mapfile.csv`; modal.com/docs/guide/gpu (an H100 request may run on an H200 unless pinned).
+
+**Technical decisions** (8.12, decided 2026-12-09): the CPU side as two ways (the index of one length; the static list and cosine candidates re-ranked) with the inner-product index kept as a failed row and exact scoring on the CPU as a reference; "identical within rounding" as the claim of 8.12-e; rung 2 reported run directly and from its CUDA graph; the RQ-VAE control; the campaign run again.
+
+**Next.** The rerun's records; then the tables, figures and write-up made again from them, the review and the notebooks on the stand-in.
+
 ## 2026-12-09 (milestone 2, checkpoint 4: the timing harness and the RQ-VAE)
 
 Validation cases only; no row of the test period is read. `docs/design.md`, 8.12, holds what the campaign measures; no number of the campaign is measured yet.
