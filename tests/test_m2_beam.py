@@ -5,7 +5,13 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from gvcr.m2.beam import Trie, as_scores, beam_search
+from gvcr.m2.beam import (
+    Trie,
+    as_scores,
+    beam_search,
+    beam_search_checkpoint2,
+    beam_search_no_cache,
+)
 from gvcr.m2.genret import SemanticDecoder, Shape
 
 SHAPE = Shape(sizes=(3, 3, 2), width=16, layers=2, heads=2, head_dim=8, ff=32, dropout=0.1,
@@ -77,3 +83,51 @@ def test_a_shared_semantic_id_is_refused():
     codes = np.array([[0, 0, 0], [0, 0, 0]])
     with pytest.raises(ValueError, match="share"):
         Trie.build(codes, np.arange(2), SHAPE.sizes)
+
+
+# The three rungs of 8.12-e return the same lists: rung (1) is the search as checkpoint 2 left it,
+# rung (0) the same search without a cache, rung (2) `beam_search`.
+
+COLLIDING = Shape(sizes=(3, 2, 4), width=16, layers=2, heads=2, head_dim=8, ff=32, dropout=0.1,
+                  max_items=3, dec_layers=3)  # fmt: skip
+
+
+def _colliding_catalogue(rng, n=20):
+    """Items whose first two codes are drawn with repetition, so that groups share them; the last
+    position numbers the items of a group (8.8-b), as the collision code does."""
+    from gvcr.m2.tokenizer import collision_codes
+
+    prefix = rng.integers(0, 2, (n, 2))
+    prefix[:, 0] = rng.integers(0, 3, n)
+    col = collision_codes(prefix, np.ones(n, bool))
+    keep = col < 4
+    return np.concatenate([prefix, col[:, None]], 1)[keep]
+
+
+@pytest.mark.parametrize("search", [beam_search, beam_search_no_cache])
+@pytest.mark.parametrize("beams", [1, 3, 7, 40])
+def test_every_rung_returns_the_lists_of_rung_one(search, beams):
+    rng = np.random.default_rng(beams)
+    torch.manual_seed(beams)
+    model = SemanticDecoder(COLLIDING).eval()
+    codes = _colliding_catalogue(rng)
+    trie = Trie.build(codes, np.arange(len(codes)), COLLIDING.sizes)
+    history = torch.from_numpy(codes[rng.integers(0, len(codes), (5, 3))])
+    n_items = torch.tensor([3, 1, 2, 3, 1])
+    ref_items, ref_scores = beam_search_checkpoint2(model, history, n_items, trie, beams)
+    items, scores = search(model, history, n_items, trie, beams)
+    assert torch.equal(items, ref_items)
+    finite = torch.isfinite(ref_scores)
+    assert torch.equal(torch.isfinite(scores), finite)
+    assert torch.allclose(scores[finite], ref_scores[finite], atol=1e-5)
+    if beams > len(codes):  # fewer paths than beams: the rest hold no item
+        assert (items[:, len(codes) :] == -1).all()
+
+
+def test_rung_one_with_enough_beams_is_exact():
+    model, codes, history, n_items = _setup(2)
+    catalogue = np.arange(len(codes))
+    trie = Trie.build(codes, catalogue, SHAPE.sizes)
+    _, scores = beam_search_checkpoint2(model, history, n_items, trie, len(catalogue))
+    exact = _brute_force(model, codes, history, n_items, catalogue)
+    assert torch.allclose(scores, torch.sort(exact, descending=True).values, atol=1e-5)

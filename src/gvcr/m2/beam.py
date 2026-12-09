@@ -116,6 +116,113 @@ def beam_search(
     return item, score
 
 
+# Reference searches (docs/design.md, 8.12-e). The campaign of checkpoint 4 times three rungs of
+# the same search, which return the same lists: (0) without a cache, (1) the search as checkpoint
+# 2 left it, and (2) `beam_search` above, after the profiled changes. (0) and (1) are kept here
+# for the timing campaign and the tests only; no scoring function calls them.
+
+
+def _layer_step_checkpoint2(layer, x, mem_kv, mem_mask, cache):
+    """Rung (1)'s decoder layer for one new position of every beam, as checkpoint 2 left it."""
+    b, beams, w = x.shape
+    h = layer.norm1(x).reshape(b * beams, 1, w)
+    k = layer.self_attn.split(layer.self_attn.k(h))
+    v = layer.self_attn.split(layer.self_attn.v(h))
+    if cache is not None:
+        k, v = torch.cat([cache[0], k], 2), torch.cat([cache[1], v], 2)
+    a = layer.self_attn(h, k, v)
+    x = x + layer.drop1(a.reshape(b, beams, w))
+    x = x + layer.drop2(layer.cross_attn(layer.norm2(x), *mem_kv, mask=mem_mask))
+    return x + layer.drop3(layer.ff(layer.norm3(x))), (k, v)
+
+
+@torch.no_grad()
+def beam_search_checkpoint2(
+    model: SemanticDecoder,
+    codes: torch.Tensor,
+    n_items: torch.Tensor,
+    trie: Trie,
+    beams: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rung (1): `beam_search` as checkpoint 2 left it (commit a0f8b4f). The cache and the
+    batching are those of the module's docstring; every position carries `beams` rows per case,
+    also at the first, where only one is live."""
+    model.eval()
+    s = model.s
+    device = codes.device
+    b = len(codes)
+    ids, lev, keep = model.encoder_input(codes, n_items)
+    memory, mem_mask = model.encode(ids, lev, keep)
+    mem_kv = model.memory_kv(memory)
+    offsets = s.offsets
+    score = torch.full((b, beams), -torch.inf, device=device)
+    score[:, 0] = 0.0
+    node = torch.zeros((b, beams), dtype=torch.long, device=device)
+    token = torch.full((b, beams), DEC_START, dtype=torch.long, device=device)
+    caches = [None] * len(model.decoder)
+    rows = torch.arange(b, device=device)[:, None]
+    for l, size in enumerate(s.sizes):
+        x = model.embed_decoder(token.reshape(b * beams, 1), l).reshape(b, beams, -1)
+        for i, layer in enumerate(model.decoder):
+            x, caches[i] = _layer_step_checkpoint2(layer, x, mem_kv[i], mem_mask, caches[i])
+        logp = F.log_softmax(model.head(model.dec_norm(x)), dim=-1)  # [b, B, vocab]
+        logp = logp[..., offsets[l] : offsets[l] + size]
+        child = trie.children[l][node.clamp_min(0)]  # [b, B, size]
+        allowed = (child >= 0) & (node >= 0)[..., None]
+        total = torch.where(allowed, score[..., None] + logp, -torch.inf).reshape(b, -1)
+        score, flat = total.topk(beams, dim=1)
+        parent, code = flat // size, flat % size
+        node = torch.where(torch.isfinite(score), child.reshape(b, -1)[rows, flat], -1)
+        token = code + offsets[l]
+        if l + 1 < len(s.sizes):
+            index = (rows * beams + parent).reshape(-1)
+            caches = [(k[index], v[index]) for k, v in caches]
+    item = torch.where(node >= 0, trie.item_of_leaf[node.clamp_min(0)], -1)
+    return item, score
+
+
+@torch.no_grad()
+def beam_search_no_cache(
+    model: SemanticDecoder,
+    codes: torch.Tensor,
+    n_items: torch.Tensor,
+    trie: Trie,
+    beams: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rung (0): the same search without a cache. The encoder runs once per case, but its output
+    is repeated for every beam, so the cross-attention's keys and values are computed for every
+    beam; at every position the decoder runs over the whole prefix of every beam (1 + 2 + ... +
+    L positions in all). The beams, the trie and the top-k are those of rung (1)."""
+    model.eval()
+    s = model.s
+    device = codes.device
+    b = len(codes)
+    ids, lev, keep = model.encoder_input(codes, n_items)
+    memory, mem_mask = model.encode(ids, lev, keep)
+    mem_kv = model.memory_kv(memory.repeat_interleave(beams, 0))  # [b*B, h, T, d] per layer
+    mem_mask = mem_mask.repeat_interleave(beams, 0)
+    offsets = s.offsets
+    score = torch.full((b, beams), -torch.inf, device=device)
+    score[:, 0] = 0.0
+    node = torch.zeros((b, beams), dtype=torch.long, device=device)
+    prefix = torch.full((b * beams, 1), DEC_START, dtype=torch.long, device=device)
+    rows = torch.arange(b, device=device)[:, None]
+    for l, size in enumerate(s.sizes):
+        logits, _ = model.decode(prefix, 0, mem_kv, mem_mask)  # over the whole prefix
+        logp = F.log_softmax(logits[:, -1], dim=-1).reshape(b, beams, -1)
+        logp = logp[..., offsets[l] : offsets[l] + size]
+        child = trie.children[l][node.clamp_min(0)]
+        allowed = (child >= 0) & (node >= 0)[..., None]
+        total = torch.where(allowed, score[..., None] + logp, -torch.inf).reshape(b, -1)
+        score, flat = total.topk(beams, dim=1)
+        parent, code = flat // size, flat % size
+        node = torch.where(torch.isfinite(score), child.reshape(b, -1)[rows, flat], -1)
+        kept = prefix.reshape(b, beams, -1)[rows, parent].reshape(b * beams, -1)
+        prefix = torch.cat([kept, (code + offsets[l]).reshape(-1, 1)], 1)
+    item = torch.where(node >= 0, trie.item_of_leaf[node.clamp_min(0)], -1)
+    return item, score
+
+
 def as_scores(items: torch.Tensor, scores: torch.Tensor, n_items: int) -> torch.Tensor:
     """The harness's form of the lists (8.3-f): each listed item's score, -inf elsewhere."""
     out = torch.full((len(items), n_items), -torch.inf, device=items.device)
