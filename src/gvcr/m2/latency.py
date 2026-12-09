@@ -951,7 +951,9 @@ def run_profile(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, r
                 device: str = "cuda", log: Callable[[str], None] = print) -> dict:  # fmt: skip
     """The profile of 8.12-e (item 2) for each rung in `rungs` (0, 1, 2 or "half") at the
     settings of `[latency.profile]` (beam widths and batch sizes), on the sample's first cases,
-    with the reported list's term where a setting's beams are the reported list's."""
+    with the reported list's term where a setting's beams are the reported list's. Rung (2) on a
+    GPU is profiled run directly (forward hooks do not run inside a replayed CUDA graph), and its
+    time from the graph is recorded beside it."""
     from gvcr.m2 import genret_train, runs
     from gvcr.m2.harness import load_dataset, training
     from gvcr.provenance import file_digest
@@ -979,8 +981,15 @@ def run_profile(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, r
                                int(beams), term if with_term else None, device,
                                half=rung == "half", trie=trie)  # fmt: skip
             try:
+                graphed = None
+                if path.graphed is not None:  # its time from the graph; its profile run directly
+                    graphed = time_row(path, sample, int(batch), device, int(prof["batches"]),
+                                       int(prof["warmup"]))["median_ms"]  # fmt: skip
+                    path.graphed = None  # hooks do not run inside a replayed graph
                 r = profile_search(path, sample, int(batch), int(prof["batches"]),
                                    int(prof["warmup"]), device)  # fmt: skip
+                if graphed is not None:
+                    r["median_ms_from_graph"] = graphed
             except Exception as e:
                 if not _is_oom(e):
                     raise
