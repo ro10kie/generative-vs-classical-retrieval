@@ -1,0 +1,40 @@
+{
+  "experiment": "m2_images",
+  "category": "Video_Games",
+  "mode": "embed",
+  "encoder": "clip-vit-base-patch32",
+  "items": 25612,
+  "with_vector": 25604,
+  "no_main_image": 3,
+  "failed_downloads": 5,
+  "undecodable": [],
+  "norms_before_scaling_min_max": [
+    7.754825592041016,
+    12.770376205444336
+  ],
+  "vectors_sha256_16": "9ace68e15b77679f",
+  "device": "cuda",
+  "seconds": 279.1374990940094,
+  "model_files": {
+    "pytorch_model.bin": "verified, kept: /data/m2/models/clip-vit-base-patch32/pytorch_model.bin",
+    "config.json": "verified, kept: /data/m2/models/clip-vit-base-patch32/config.json",
+    "preprocessor_config.json": "verified, kept: /data/m2/models/clip-vit-base-patch32/preprocessor_config.json"
+  },
+  "gpu": "NVIDIA L4",
+  "matmul_precision": "highest",
+  "commit": "ee5026b",
+  "dirty": false,
+  "written_at": "2026-12-09T17:40:09+00:00",
+  "seed": null,
+  "config_source": [
+    "configs/m2.toml"
+  ],
+  "smoke": false,
+  "environment": {
+    "machine": "arm64 Darwin 27.2.0",
+    "processor": "arm",
+    "python": "3.12.14",
+    "polars": "2.2.0",
+    "numpy": "2.5.5"
+  }
+}
