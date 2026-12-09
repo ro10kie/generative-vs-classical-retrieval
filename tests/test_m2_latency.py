@@ -333,11 +333,16 @@ def test_a_campaign_runs_end_to_end_and_its_rungs_agree(world):
                "content": {"prior": {"days": 300, "beta": 0.5}}}  # fmt: skip
     # The catalogue holds 13 items: a list of 13 is a whole answer, fewer beams are refused.
     assert len(items) == 13
-    cfg = {**cfg, "latency": {**LAT, "own_beams": 13, "published": [[13, 4], [16, 2]]}}
+    cfg = {**cfg, "latency": {**LAT, "own_beams": 13, "published": [[13, 4], [16, 2]],
+                              "matmul_precision": "high"}}  # fmt: skip
     record = run_campaign(cfg, world["ck"], "cpu", scoring, digests, log=lambda s: None)
     json.dumps(record, default=float)
     ident = record["checks"]["decoder"]["identity"]
     assert all(v["cases_differing"] == 0 for v in ident.values()), ident
+    f32 = record["checks"]["decoder_float32"]
+    assert f32["matmul_precision"] == "highest" and set(f32["identity"]) == set(ident)
+    assert torch.get_float32_matmul_precision() == "high"  # the campaign's, restored
+    torch.set_float32_matmul_precision("highest")
     m = record["checks"]["decoder"]["metrics"]
     assert m["rung0_reported"] == m["rung1_reported"] == m["rung2_reported"]
     assert all(r["fits"] for r in record["rows"]) and record["sample"]["cases"] == 24

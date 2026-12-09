@@ -536,6 +536,31 @@ def _reported(path: DecoderPath, sample: Sample, n: int, chunk: int):
     return np.concatenate(items), np.concatenate(scores)
 
 
+def check_identity(paths: dict, sample: Sample, lat: dict) -> dict:
+    """On the first `check_cases` cases (8.12-e): rungs (0) and (2)'s search outputs against rung
+    (1)'s, at both beam widths. `paths[(rung, list)]` is a DecoderPath."""
+    n = min(int(lat["check_cases"]), len(sample))
+    chunk = int(lat["check_chunk"])
+    out = {}
+    for name in ("own", "reported"):
+        ref = _search_outputs(paths[(1, name)], sample, n, chunk)
+        for rung in (0, 2):
+            got = _search_outputs(paths[(rung, name)], sample, n, chunk)
+            out[f"rung{rung}_{name}"] = compare_searches(*got, *ref)
+    return out
+
+
+def check_identity_float32(paths: dict, sample: Sample, lat: dict, precision: str) -> dict:
+    """`check_identity` once more with float32 matrix products (precision "highest") instead of
+    the campaign's (TF32): a list that differs under TF32 and not here differs by the rounding of
+    TF32 (decided 2026-12-09, 8.12-e). The campaign's precision is restored afterwards."""
+    torch.set_float32_matmul_precision("highest")
+    try:
+        return {"matmul_precision": "highest", "identity": check_identity(paths, sample, lat)}
+    finally:
+        torch.set_float32_matmul_precision(precision)
+
+
 def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
     """On the first `check_cases` cases (8.12-e): each rung's search output against rung (1)'s
     at both beam widths; the lists' Recall@50 and NDCG@10; and the half-precision lists against
@@ -544,12 +569,9 @@ def check_decoder(paths: dict, sample: Sample, lat: dict) -> dict:
     n = min(int(lat["check_cases"]), len(sample))
     chunk = int(lat["check_chunk"])
     target, seen = sample.target[:n], sample.seen[:n]
-    out: dict = {"cases": n, "identity": {}, "metrics": {}, "half": {}}
+    out: dict = {"cases": n, "identity": check_identity(paths, sample, lat), "metrics": {},
+                 "half": {}}  # fmt: skip
     for name in ("own", "reported"):
-        ref = _search_outputs(paths[(1, name)], sample, n, chunk)
-        for rung in (0, 2):
-            got = _search_outputs(paths[(rung, name)], sample, n, chunk)
-            out["identity"][f"rung{rung}_{name}"] = compare_searches(*got, *ref)
         for rung in (0, 1, 2, "half"):
             items, scores = _reported(paths[(rung, name)], sample, n, chunk)
             out["metrics"][f"rung{rung}_{name}"] = list_metrics(
@@ -693,9 +715,10 @@ def run_campaign(
         key = ("ann", int(row["ef"]), n)
         return cache.setdefault(key, AnnPath(tower_cpu, table, index, int(row["ef"]), n))
 
-    checks = {"decoder": check_decoder(
-        {(r, name): decoder(r, beams[name], name == "reported")
-         for r in (0, 1, 2, "half") for name in beams}, sample, lat)}  # fmt: skip
+    decoders = {(r, name): decoder(r, beams[name], name == "reported")
+                for r in (0, 1, 2, "half") for name in beams}  # fmt: skip
+    checks = {"decoder": check_decoder(decoders, sample, lat),
+              "decoder_float32": check_identity_float32(decoders, sample, lat, precision)}  # fmt: skip
     efs = [int(ann_ef)] if headline else [int(e) for e in lat["efs"]]
     checks["ann"] = check_ann(cache.setdefault("exact", ExactPath(tower, table, device)),
                               {ef: make_path({"path": "ann", "ef": ef, "threads": "all"})
