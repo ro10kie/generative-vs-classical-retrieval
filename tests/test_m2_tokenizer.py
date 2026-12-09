@@ -3,8 +3,18 @@
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
-from gvcr.m2.tokenizer import collision_codes, fit, kmeans, semantic_ids
+from gvcr.m2.tokenizer import (
+    RQVAE,
+    collision_codes,
+    fit,
+    fit_rqvae,
+    kmeans,
+    reconstruction_error,
+    rqvae_semantic_ids,
+    semantic_ids,
+)
 
 
 def _blobs(rng, centers, per, scale=0.01):
@@ -71,3 +81,93 @@ def test_code_stats_count_the_first_pass_only():
     codes, stats = semantic_ids(vectors, first.copy(), first, 2, 3, seed=0)
     assert stats["items"] == 40
     assert stats["collision_code_max"] == int(codes[first, -1].max())
+
+
+# --- The RQ-VAE variant (8.12-f) --------------------------------------------------------------
+
+TINY = {"hidden": [16, 8], "lr": 0.05, "batch_size": 32, "epochs": 4, "beta": 0.25}
+
+
+def test_the_rqvae_layers_mirror_and_end_without_an_activation():
+    m = RQVAE([12, 16, 8], levels=2, k=4)
+    assert [type(x).__name__ for x in m.encoder] == ["Linear", "ReLU", "Linear"]
+    assert [(x.in_features, x.out_features) for x in m.decoder if hasattr(x, "in_features")] == [
+        (8, 16), (16, 12)]  # fmt: skip
+    assert not any(p.requires_grad for p in m.buffers())
+
+
+def test_codebooks_start_from_the_kmeans_of_the_encoder_outputs_level_by_level():
+    rng = np.random.default_rng(0)
+    x = torch.from_numpy(rng.standard_normal((60, 12)).astype(np.float32))
+    torch.manual_seed(0)
+    m = RQVAE([12, 16, 8], levels=2, k=4)
+    m.init_codebooks(x, torch.Generator().manual_seed(1), 50)
+    z = m.encoder(x).double().detach()
+    c0 = kmeans(z, 4, torch.Generator().manual_seed(1), 50)
+    assert torch.allclose(m.codebooks[0].double(), c0, atol=1e-5)
+    code = torch.cdist(z, c0).argmin(1)
+    counts = torch.bincount(code, minlength=4).float()
+    assert torch.equal(m.counts[0], counts)
+    assert torch.allclose(m.sums[0], m.codebooks[0] * counts[:, None], atol=1e-5)
+
+
+def test_a_moving_average_step_follows_the_smoothed_counts():
+    m = RQVAE([4, 2], levels=1, k=3, decay=0.9, eps=1e-5)
+    m.codebooks[0] = torch.tensor([[0.0, 0.0], [1.0, 1.0], [5.0, 5.0]])
+    m.counts[0] = torch.tensor([2.0, 2.0, 0.0])
+    m.sums[0] = m.codebooks[0] * m.counts[0][:, None]
+    x = torch.tensor([[0.1, 0.0], [0.9, 1.2], [1.1, 1.0]])
+    _, codes, _ = m.quantize(x, update=True)
+    assert codes[:, 0].tolist() == [0, 1, 1]  # chosen with the codebook as it was
+    counts = 0.9 * torch.tensor([2.0, 2.0, 0.0]) + 0.1 * torch.tensor([1.0, 2.0, 0.0])
+    sums = 0.9 * torch.tensor([[0.0, 0.0], [2.0, 2.0], [0.0, 0.0]]) + 0.1 * torch.tensor(
+        [[0.1, 0.0], [2.0, 2.2], [0.0, 0.0]])  # fmt: skip
+    n = counts.sum()
+    smoothed = (counts + 1e-5) / (n + 3e-5) * n
+    assert torch.allclose(m.codebooks[0], sums / smoothed[:, None], atol=1e-6)
+
+
+def test_only_the_first_level_commitment_reaches_the_encoder():
+    """As in SpecGR's code, a level's residual is taken from the passed-on code, so the later
+    levels' commitment terms send no gradient back."""
+    torch.manual_seed(0)
+    m = RQVAE([4, 3], levels=3, k=2)
+    m.codebooks.normal_()
+    z = torch.randn(5, 3, requires_grad=True)
+    _, _, commitment = m.quantize(z, update=False)
+    (g,) = torch.autograd.grad(commitment, z)
+    q0 = m.codebooks[0][torch.cdist(z.detach(), m.codebooks[0]).argmin(1)]
+    (g0,) = torch.autograd.grad(F.mse_loss(q0, z), z)
+    assert torch.allclose(g, g0, atol=1e-6)
+
+
+def test_the_rqvae_learns_to_rebuild_its_inputs():
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((200, 12)).astype(np.float32)
+    short = fit_rqvae(x, {**TINY, "epochs": 1}, 2, 4, seed=0)
+    long = fit_rqvae(x, {**TINY, "epochs": 40}, 2, 4, seed=0)
+    t = torch.from_numpy(x)
+    err = [reconstruction_error(x, m.rebuild(m.encode(t)).numpy(), np.ones(200, bool))
+           for m in (short, long)]  # fmt: skip
+    assert err[1] < err[0]
+
+
+def test_rqvae_ids_are_seeded_and_fitted_on_the_given_items_only():
+    """8.12-f's test: neither the fitted network nor a code of the validation catalogue changes
+    when items outside it (first seen in the test period) are added, removed or changed."""
+    rng = np.random.default_rng(4)
+    x = rng.standard_normal((120, 12)).astype(np.float32)
+    fitted_on = np.arange(120) < 80
+    first = np.arange(120) < 100  # items 100..119: first seen in the test period
+    a, sa = rqvae_semantic_ids(x, fitted_on, first, 2, 4, 0, TINY, max_iter=20)
+    y = x.copy()
+    y[100:] = rng.standard_normal((20, 12))  # changed
+    b, sb = rqvae_semantic_ids(y, fitted_on, first, 2, 4, 0, TINY, max_iter=20)
+    c, sc = rqvae_semantic_ids(x[:100], fitted_on[:100], first[:100], 2, 4, 0, TINY, max_iter=20)
+    assert np.array_equal(a[:100], b[:100]) and np.array_equal(a[:100], c)
+    assert sa == sb == sc  # statistics count the validation catalogue only
+    assert "reconstruction_error" in sa and sa["items"] == 100
+    d, _ = rqvae_semantic_ids(x, fitted_on, first, 2, 4, 1, TINY, max_iter=20)
+    assert not np.array_equal(a, d)
+    with pytest.raises(ValueError):
+        rqvae_semantic_ids(x, np.arange(120) < 110, first, 2, 4, 0, TINY)
