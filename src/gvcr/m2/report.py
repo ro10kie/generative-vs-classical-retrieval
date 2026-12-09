@@ -216,11 +216,23 @@ def _random_row(random_line: dict, unseen_share: float) -> dict:
     return row
 
 
+# How a test evaluation's role reads in a table, in the order of a rung's rows.
+ROLE_LABELS = {
+    "reference": "reference size",
+    "final": "final",
+    "without_term": "final, without its term",
+    "reference_line": "reference line",
+}
+
+
 def test_ladder(cfg: dict) -> pl.DataFrame:
     """The configured category's standing test-period evaluations, as the held-out log lists
     them (voided ones left out), with the random line. A configuration is named by its
     validation hash, as in the validation table: the log keys the content two-tower and the
-    generative retriever by a hash computed under their rung's name (`config_hash`)."""
+    generative retriever by a hash computed under their rung's name (`config_hash`). A rung
+    whose reported list adds a term to its model's scores has two rows, the list as reported and
+    the same models without the term (for the content two-tower: on content alone); the
+    untrained text-neighbour list follows the ladder as a reference line (8.3-i, 8.11-f)."""
     from gvcr.m2.heldout import standing_evaluations
 
     rows, line = [], None
@@ -230,12 +242,13 @@ def test_ladder(cfg: dict) -> pl.DataFrame:
             continue
         r = json.loads(Path(entry["result_file"]).read_text())
         per_seed = list(r["metrics_per_seed"].values())
-        label = {"reference": "reference size", "final": "final"}[r["role"]]
         key = r.get("valid_config_hash", r["config_hash"])
-        rows.append(_row(r["rung"], label, key, per_seed, r["metrics"]["unseen_share"]))
+        row = _row(r["rung"], ROLE_LABELS[r["role"]], key, per_seed, r["metrics"]["unseen_share"])
+        rows.append(row)
         line = r["metrics"]["random_line"], r["metrics"]["unseen_share"]
     order = {"popularity": 0, "covisit": 1, "sasrec": 2, "two_tower": 3, "generative": 4}
-    rows.sort(key=lambda row: (order.get(row["rung"], 9), row["configuration"] != "reference size"))
+    labels = list(ROLE_LABELS.values())
+    rows.sort(key=lambda row: (order.get(row["rung"], 9), labels.index(row["configuration"])))
     if line:
         rows.append(_random_row(*line))
     return pl.DataFrame(rows, strict=False)

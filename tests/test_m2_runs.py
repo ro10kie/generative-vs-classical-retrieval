@@ -864,19 +864,21 @@ def test_the_window_term_is_not_for_the_content_tower(cfg, tmp_path):
         runs.window_scores({**cfg, "popularity": {"days": 0}}, "content", 0, tmp_path, "cpu")
 
 
-def test_the_final_test_step_refuses_a_prior_before_it_logs_or_scores(cfg, tmp_path, monkeypatch):
+def test_the_final_test_step_refuses_a_prior_that_is_not_frozen_before_it_logs_or_scores(
+    cfg, tmp_path, monkeypatch
+):
     from gvcr.m2 import runs
     from gvcr.m2.heldout import read_log
 
     ck = tmp_path / "ck"
     every = _every_rung(cfg, ck)
     with_prior = {**every, "content": dict(every["content"], prior_betas=[0, 1])}
-    with pytest.raises(NotImplementedError, match="prior"):  # the scoring itself, first of all
+    with pytest.raises(ValueError, match="set prior_beta"):  # the scoring itself, first of all
         runs.score_final_tests(with_prior, ["content"], {}, ck, "cpu", True)
     fake = _FakeModal(with_prior, ck, monkeypatch)
     launch = _home_launch(monkeypatch, with_prior)
     plan = runs.final_test_plan(with_prior)
-    with pytest.raises(NotImplementedError, match="prior"):  # and the launch, before its log
+    with pytest.raises(ValueError, match="set prior_beta"):  # and the launch, before its log
         launch.test_remote("x", plan, allow_heldout=True)
     assert read_log(with_prior) == [] and fake.spawned == []
 
@@ -1189,10 +1191,11 @@ class _FakeModal:
             def _run(self):
                 if fail is not None:
                     raise fail
-                _, overrides, plan, digests, launch_id = self.args
+                _, overrides, plan, digests, launch_id, scoring = self.args
                 if launch_id not in fake.kept:
-                    out = runs.score_final_tests(every, list(plan), digests, ck, "cpu", True)
+                    out = runs.score_launched_tests(every, plan, digests, scoring, ck, "cpu")
                     fake.kept[launch_id] = {"launch_id": launch_id, "plan": plan,
+                                            "scoring": scoring or {},
                                             "git": overrides["_git"], **out}  # fmt: skip
                 return fake.kept[launch_id]
 
@@ -1232,6 +1235,427 @@ def _home_launch(monkeypatch, every):
     monkeypatch.setattr(launch, "load_config", lambda config, **_: every)
     monkeypatch.setattr(launch, "clean_state", lambda: {"commit": "abc1234", "dirty": False})
     return launch
+
+
+def _frozen_with_terms(cfg, ck, monkeypatch):
+    """The fixture's five rungs as Home_and_Kitchen's final step meets them (8.3-i, 8.11-e,
+    8.11-j, 8.11-d): a content tower trained with a prior, a SASRec (two seeds) and a decoder
+    whose seed 0 chose a weight of the window's term, the decoder also a wider beam, each
+    frozen in its section; and a category whose final step makes the extra reads. The weights
+    are put in seed 0's records, large, so that each list with its term is another list than
+    the one without. Returns the frozen configuration and the one the runs trained with."""
+    from gvcr.m2 import baselines, heldout, runs
+
+    monkeypatch.setattr(baselines, "MS_PER_DAY", 1)  # the fixture's times are small integers
+    monkeypatch.setattr(heldout, "EXTRA_READS", {cfg["data"]["category"]})
+    covisit = {"window": 2, "distance_decay": 1.0, "recency_decay": 0.5, "top_k": 5}
+    base = {
+        **cfg,
+        "eval": {**cfg["eval"], "ks": [1, 3], "select": "ndcg@3"},
+        "popularity": {"days": 300},
+        "covisit": covisit,
+        "sasrec": {**SASREC, "max_epochs": 6, "patience": 9, "seeds": [0, 1]},
+        "content": dict(CONTENT, n_uniform=0, logq="none", max_epochs=6, patience=9,
+                        prior_betas=[0, 0.25, 1, 4]),
+        "genret": dict(GENRET, beams=3),
+    }  # fmt: skip
+    for section, train, seeds in (("sasrec", runs.train_sasrec_valid, (0, 1)),
+                                  ("content", train_content_valid, (0,)),
+                                  ("genret", train_genret_valid, (0,))):  # fmt: skip
+        for seed in seeds:
+            write_sasrec_valid(base, section, seed, train(base, section, seed, "cpu", ck))
+    # The content tower: its seed 0's record says it kept beta 4.
+    key = runs.rung_config(base, "content")[0]
+    record = tmp_path_of(base) / "valid" / f"content-{key}-seed0.json"
+    kept = json.loads(record.read_text())
+    kept["prior"] |= {"best_beta": 4.0, "beta": 4.0}
+    record.write_text(json.dumps(kept))
+    # SASRec: seed 0's record says it chose a weight of 1; seed 1 is scored at it.
+    first = runs.write_window_scores(base, runs.window_scores(base, "sasrec", 0, ck, "cpu"))
+    chose = json.loads(first.read_text())
+    first.write_text(json.dumps({**chose, "window": {**chose["window"], "beta": 1.0}}))
+    runs.write_window_scores(base, runs.window_scores(base, "sasrec", 1, ck, "cpu", beta=1.0))
+    # The decoder: 9 beams and a weight of 2.
+    with monkeypatch.context() as put:
+        put.setattr(runs, "best_width", lambda *_: 9)
+        put.setattr(runs, "best_beta", lambda *_: 2.0)
+        runs.write_window_scores(
+            base, runs.window_scores(base, "genret", 0, ck, "cpu", beam_widths=[3, 5, 9])
+        )
+    frozen = {
+        **base,
+        "sasrec": {**base["sasrec"], "window_beta": 1.0},
+        "content": {**base["content"], "prior_beta": 4.0},
+        "genret": {**base["genret"], "window_beta": 2.0, "window_beams": 9},
+    }
+    return frozen, base
+
+
+def tmp_path_of(cfg):
+    from pathlib import Path
+
+    return Path(cfg["paths"]["results_dir"])
+
+
+def test_the_final_step_scores_each_reported_list_and_the_same_models_without_its_term(
+    cfg, tmp_path, monkeypatch
+):
+    """8.3-i with 8.11-e, 8.11-j and 8.11-d. Each trained rung is evaluated as the list it
+    reports, whose logged configuration names what the list adds, and again without it; the
+    untrained list is read as a reference line. Every list is set against a scoring of the
+    test cases written here, from training rows alone."""
+    from gvcr.m2 import content, genret_train, runs, sasrec
+    from gvcr.m2.baselines import text_neighbours_scorer
+    from gvcr.m2.beam import Trie, beam_search
+    from gvcr.m2.harness import MISS, HeldoutAccessError, cases, evaluate, metrics, training
+    from gvcr.m2.heldout import read_log
+    from gvcr.m2.report import test_ladder
+
+    ck = tmp_path / "ck"
+    frozen, base = _frozen_with_terms(cfg, ck, monkeypatch)
+    days, ks = 300, [1, 3]
+    for section in ("sasrec", "content", "genret"):  # what is frozen names no other model
+        assert runs.rung_config(frozen, section) == runs.rung_config(base, section)
+    plan = runs.final_test_plan(frozen)
+    assert list(plan) == ["popularity", "covisit", "sasrec", "content", "genret", "text_neighbours"]
+    scoring = {
+        "sasrec": {"window": {"days": days, "beta": 1.0}},
+        "content": {"prior": {"days": days, "beta": 4.0}},
+        "genret": {"window": {"days": days, "beta": 2.0, "beams": 9}},
+    }
+    assert {s: runs.check_frozen_scoring(frozen, s) for s in scoring} == scoring
+    assert runs.check_frozen_scoring(frozen, "covisit") == {}
+
+    fake = _FakeModal(frozen, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, frozen)
+    loads, load = [], runs.load_dataset
+    widths, build = [], runs.genret_test_scorer
+    chunks, both = [], runs.evaluate_offsets
+    with monkeypatch.context() as watch:
+        watch.setattr(runs, "load_dataset", lambda *a, **k: loads.append(k) or load(*a, **k))
+        watch.setattr(
+            runs, "genret_test_scorer", lambda p, w, d: widths.append(w) or build(p, w, d)
+        )
+        watch.setattr(runs, "evaluate_offsets", lambda *a: chunks.append(a[4]) or both(*a))
+        results = launch.test_remote("x", plan, allow_heldout=True)
+    # The test period is read once, after everything that is fitted or counted was built.
+    assert loads == [{}, {"allow_heldout": True}]
+    # The decoder is decoded once, with the frozen width, fewer cases at once than with its own.
+    own = frozen["genret"]["beams"]
+    assert widths == [9] and chunks == [frozen["genret"]["eval_chunk"] * own // 9] == [1]
+    got = {(r["rung"], r["role"]): r for r in results}
+    assert list(got) == [
+        ("popularity", "final"), ("covisit", "final"),
+        ("sasrec", "final"), ("sasrec", "without_term"),
+        ("two_tower", "final"), ("two_tower", "without_term"),
+        ("generative", "final"), ("generative", "without_term"),
+        ("text_neighbours", "reference_line"),
+    ]  # fmt: skip
+
+    # Every list again, from the rows of the training period.
+    ds = load(frozen, allow_heldout=True)
+    test, tr = cases(ds, "test", 3), training(load(frozen), 3)
+    in_training = ds.period == 0
+    in_window = in_training & (ds.ts >= frozen["split"]["valid_start_ms"] - days)
+    c_all = np.bincount(ds.item[in_training], minlength=ds.n_items)
+    c_window = np.bincount(ds.item[in_window], minlength=ds.n_items)
+    assert 0 < in_window.sum() < in_training.sum()
+    term = np.log((c_window + 1) / (c_all + 1))
+    prior = np.log((c_window + 1) / (c_window[c_window > 0] + 1).sum())
+    pop, vocab = runs._popularity(frozen, tr), sasrec.Vocab.from_training(tr)
+    vectors = np.load(embeddings_path(M2Paths.from_config(frozen)))
+    seen = ds.item_seen[test.target]
+
+    def sasrec_by_hand(seed, beta):
+        section = frozen["sasrec"]
+        path = ck / checkpoint_name(frozen, "sasrec", seed)
+        model = sasrec.SASRec(len(vocab), 3, section)
+        model.load_state_dict(sasrec.load_checkpoint(path)["state"]["best_state"])
+        model.eval()
+
+        def fn(history, hist_len):
+            seq, lengths = sasrec.encode(history, hist_len, vocab)
+            with torch.no_grad():
+                h = model(torch.from_numpy(seq), torch.from_numpy(lengths))
+                logits = h @ model.item.weight[1:].T
+            scores = torch.full((len(seq), ds.n_items), -np.inf)
+            shift = torch.from_numpy((beta * term[vocab.item_of]).astype(np.float32))
+            scores[:, vocab.item_of] = logits + shift
+            for i in np.flatnonzero((seq == 0).all(1)):  # nothing to read: the popularity list
+                scores[i] = torch.from_numpy(pop.astype(np.float32))
+            return scores
+
+        return evaluate(fn, ds, test, ks, 4)
+
+    def content_by_hand(beta):
+        section = frozen["content"]
+        path = ck / checkpoint_name(frozen, "content", 0)
+        kept = torch.load(path, weights_only=False)["state"]["by_beta"]
+        model = content.ContentTwoTower(6, section)
+        model.load_state_dict(kept[content.beta_key(beta)]["best_state"])  # the pass kept at β
+        model.eval()
+
+        def fn(history, hist_len):
+            with torch.no_grad():
+                items = model.item_vectors(torch.from_numpy(vectors))
+                h = torch.from_numpy(np.where(history >= 0, history, 0))
+                q = model.queries(items[h], torch.from_numpy(hist_len.astype(np.int64)))
+                return q @ items.T + np.float32(beta * 0.05) * torch.from_numpy(prior).float()
+
+        return evaluate(fn, ds, test, ks, 4)
+
+    def decoder_by_hand(width, beta):
+        model, codes = genret_train.load_best(ck / checkpoint_name(frozen, "genret", 0), "cpu")
+        readable, beyond = genret_train.readable_codes(codes, model.s.sizes)
+        trie = Trie.build(readable, np.flatnonzero(~beyond), model.s.sizes)
+        h = genret_train.history_codes(torch.from_numpy(readable), test.history)
+        n = torch.from_numpy(test.hist_len.astype(np.int64))
+        items, scores = (x.numpy() for x in beam_search(model, h, n, trie, width))
+        ranks = np.full(len(test), MISS, dtype=np.int64)
+        for i, target in enumerate(test.target):
+            listed = items[i] >= 0
+            shifted = (
+                scores[i]
+                + np.float32(beta) * term.astype(np.float32)[np.where(listed, items[i], 0)]
+            )
+            at = np.flatnonzero(listed & (items[i] == target))
+            if len(at):
+                mine = shifted[at[0]]
+                tied_before = listed & (shifted == mine) & (items[i] < target)
+                ranks[i] = 1 + (listed & (shifted > mine)).sum() + tied_before.sum()
+        m = metrics(ranks, seen, ks)
+        return {k: m[k] for k in ("all", "seen", "unseen")}
+
+    def parts(m):
+        return {k: m[k] for k in ("all", "seen", "unseen")}
+
+    def per_seed(rung, role):
+        return got[(rung, role)]["metrics_per_seed"]
+
+    assert per_seed("sasrec", "final") == {str(s): sasrec_by_hand(s, 1.0) for s in (0, 1)}
+    assert per_seed("sasrec", "without_term") == {str(s): sasrec_by_hand(s, 0.0) for s in (0, 1)}
+    assert per_seed("two_tower", "final") == {"0": content_by_hand(4.0)}
+    assert per_seed("two_tower", "without_term") == {"0": content_by_hand(0.0)}
+    assert parts(per_seed("generative", "final")["0"]) == decoder_by_hand(9, 2.0)
+    assert parts(per_seed("generative", "without_term")["0"]) == decoder_by_hand(9, 0.0)
+    for rung in ("sasrec", "two_tower", "generative"):  # the term does give another list
+        assert per_seed(rung, "final") != per_seed(rung, "without_term")
+    reference = evaluate(text_neighbours_scorer(vectors), ds, test, ks, 4)
+    assert per_seed("text_neighbours", "reference_line") == {"-": reference}
+    for rung in ("popularity", "covisit"):
+        assert per_seed(rung, "final") == {
+            "-": evaluate(runs._scorer(frozen, rung, tr), ds, test, ks, 4)
+        }
+
+    # What the log holds: the launch with what each list adds, then one entry a list, each with
+    # the configuration that names it.
+    entries = read_log(frozen)
+    assert [e["kind"] for e in entries] == (
+        ["test_launch", "test_call"] + ["test_evaluation"] * 9 + ["test_outcome"]
+    )
+    assert entries[0]["plan"] == plan and entries[0]["scoring"] == scoring
+    assert fake.spawned[0][5] == scoring
+    by_section = {"sasrec": "sasrec", "content": "two_tower", "genret": "generative"}
+    for section, rung in by_section.items():
+        final, plain = got[(rung, "final")], got[(rung, "without_term")]
+        valid_config = runs.rung_config(frozen, section)[1]
+        ((kind, added),) = scoring[section].items()
+        assert final["config"] == {**valid_config, "scoring": scoring[section]}
+        assert plain["config"] == {**valid_config, "scoring": {kind: {**added, "beta": 0.0}}}
+        assert final["config_hash"] != plain["config_hash"]
+        assert final["valid_config_hash"] == plain["valid_config_hash"] == plan[section]
+        assert final["checkpoints"] == plain["checkpoints"] and final["seeds"] == plain["seeds"]
+    assert got[("popularity", "final")]["config"] == runs.rung_config(frozen, "popularity")[1]
+    line = got[("text_neighbours", "reference_line")]
+    assert line["config"] == runs.rung_config(frozen, "text_neighbours")[1]
+    assert line["valid_config_hash"] == plan["text_neighbours"] and line["seeds"] == ["-"]
+    # Each list once: a second launch is refused before anything is logged or sent.
+    with pytest.raises(HeldoutAccessError, match="was evaluated on the test period"):
+        launch.test_remote("x", plan, allow_heldout=True)
+    assert len(read_log(frozen)) == 12 and len(fake.spawned) == 1
+    # The table: a rung's list as reported, then the same without its term; the line last.
+    table = test_ladder(frozen)
+    assert list(zip(table["rung"], table["configuration"], strict=True)) == [
+        ("popularity", "final"), ("covisit", "final"),
+        ("sasrec", "final"), ("sasrec", "final, without its term"),
+        ("two_tower", "final"), ("two_tower", "final, without its term"),
+        ("generative", "final"), ("generative", "final, without its term"),
+        ("text_neighbours", "reference line"),
+        ("random unseen items", "8.3-d"),
+    ]  # fmt: skip
+    assert table["seeds"].to_list() == [1, 1, 2, 2, 1, 1, 1, 1, 1, 0]
+    assert table["config"].to_list()[:9] == [plan[s] for s in (
+        "popularity", "covisit", "sasrec", "sasrec", "content", "content", "genret", "genret",
+        "text_neighbours",
+    )]  # fmt: skip
+
+
+def test_what_is_frozen_is_held_to_what_seed_0_chose_before_anything_is_logged_or_read(
+    cfg, tmp_path, monkeypatch
+):
+    """The weight of a term and the decoder's beam width are typed into the frozen
+    configuration. Each is held to the record of the configuration's seed 0, and every listed
+    seed to a record validated with it, before the launch is logged or a container starts."""
+    from gvcr.m2 import heldout, runs
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import read_log
+
+    ck = tmp_path / "ck"
+    frozen, _ = _frozen_with_terms(cfg, ck, monkeypatch)
+    fake = _FakeModal(frozen, ck, monkeypatch)
+    plan = runs.final_test_plan(frozen)
+    results = tmp_path_of(frozen)
+
+    def named(section, **keys):
+        """The frozen configuration with a section's keys set, or with None left out."""
+        changed = {k: v for k, v in {**frozen[section], **keys}.items() if v is not None}
+        return {**frozen, section: changed}
+
+    def refused(changed, error, why):
+        launch = _home_launch(monkeypatch, changed)
+        assert runs.final_test_plan(changed) == plan  # the same models: only what is added
+        with pytest.raises(error, match=why):
+            launch.test_remote("x", plan, allow_heldout=True)
+        assert read_log(frozen) == [] and fake.spawned == []
+
+    refused(named("sasrec", window_beta=0.5), ValueError, "not the weight its seed 0 chose")
+    refused(named("genret", window_beta=1.0), ValueError, "not the weight its seed 0 chose")
+    refused(named("genret", window_beams=5), ValueError, "not the beam width its seed 0 chose")
+    refused(named("genret", window_beams=None), ValueError, "together, or neither")
+    refused(named("genret", window_beta=None), ValueError, "together, or neither")
+    refused(named("sasrec", window_beams=5), ValueError, "SASRec has none")
+    refused(named("content", prior_beta=None), ValueError, "set prior_beta")
+    refused(named("content", prior_beta=1.0), ValueError, "is not the 4 its seed 0 kept")
+    # A weight that seed 0 chose and the configuration does not name is not left out silently.
+    refused(named("sasrec", window_beta=None), ValueError, "freeze it as window_beta")
+    refused(
+        named("genret", window_beta=None, window_beams=None), ValueError, "freeze it as window_beta"
+    )
+
+    # Every listed seed was validated with what is frozen.
+    def with_record(path, change, error, why):
+        saved = path.read_text()
+        if change is None:
+            path.unlink()
+        else:
+            record = json.loads(saved)
+            change(record)
+            path.write_text(json.dumps(record))
+        refused(frozen, error, why)
+        path.write_text(saved)
+
+    key = runs.rung_config(frozen, "sasrec")[0]
+    follower = results / "window" / f"sasrec-{key}-seed1-days300.json"
+    with_record(follower, None, FileNotFoundError, "no record of seed 1's list with the term")
+    with_record(follower, lambda r: r["window"].update(beta=0.5), ValueError,
+                "scored at another window, weight or beam width")  # fmt: skip
+    with_record(follower, lambda r: r.update(checkpoint_sha256_16="0" * 16), RuntimeError,
+                "not of the checkpoint its run recorded")  # fmt: skip
+    key = runs.rung_config(frozen, "genret")[0]
+    decoder = results / "window" / f"genret-{key}-seed0-days300.json"
+    with_record(decoder, lambda r: r["window"].update(beams=5), ValueError,
+                "not the beam width its seed 0 chose")  # fmt: skip
+    key = runs.rung_config(frozen, "content")[0]
+    tower = results / "valid" / f"content-{key}-seed0.json"
+    with_record(tower, lambda r: r["prior"].update(beta=1.0), ValueError,
+                "reports at another beta or window")  # fmt: skip
+    with_record(tower, lambda r: r["prior"].update(days=30), ValueError,
+                "reports at another beta or window")  # fmt: skip
+
+    # Where 8.3-i allows no extra read, a list without its term is refused before the launch.
+    with monkeypatch.context() as closed:
+        closed.setattr(heldout, "EXTRA_READS", set())
+        launch = _home_launch(monkeypatch, frozen)
+        fewer = runs.final_test_plan(frozen)
+        assert list(fewer) == list(plan)[:-1]  # and no reference line is planned
+        with pytest.raises(HeldoutAccessError, match="no without_term evaluation"):
+            launch.test_remote("x", fewer, allow_heldout=True)
+        assert read_log(frozen) == [] and fake.spawned == []
+
+    # The container holds the configuration it was launched with: one that names other models,
+    # or adds something else to their scores, reads nothing.
+    digests = {}
+    for section in ("sasrec", "content", "genret"):
+        digests |= runs.validated_digests(frozen, section)
+    scoring = {s: added for s in plan if (added := runs.frozen_scoring(frozen, s))}
+    reads, load = [], runs.load_dataset
+    monkeypatch.setattr(runs, "load_dataset", lambda *a, **k: reads.append(k) or load(*a, **k))
+    for other, why in (
+        (named("sasrec", window_beta=0.5), "not as planned"),
+        (named("genret", window_beams=5), "not as planned"),
+        (named("content", prior_beta=1.0), "not as planned"),
+        ({**frozen, "covisit": {**frozen["covisit"], "top_k": 7}}, "is not the plan"),
+    ):
+        with pytest.raises(RuntimeError, match=why):
+            runs.score_launched_tests(other, plan, digests, scoring, ck, "cpu")
+    with pytest.raises(RuntimeError, match="not as planned"):  # a caller that planned nothing
+        runs.score_launched_tests(frozen, plan, digests, None, ck, "cpu")
+    assert reads == []
+    out = runs.score_launched_tests(frozen, plan, digests, scoring, ck, "cpu")
+    assert reads == [{}, {"allow_heldout": True}]
+    assert set(out["sections"]["sasrec"]) == {"per_seed", "checkpoints", "without_term"}
+    assert set(out["sections"]["popularity"]) == {"per_seed", "checkpoints"}
+
+
+def test_a_weight_of_zero_is_one_list_and_a_stopped_launch_is_resumed_list_by_list(
+    cfg, tmp_path, monkeypatch
+):
+    from gvcr.m2 import heldout, runs
+    from gvcr.m2.heldout import read_log
+
+    ck = tmp_path / "ck"
+    frozen, _ = _frozen_with_terms(cfg, ck, monkeypatch)
+    # SASRec's seed 0 is recorded as having chosen a weight of 0: its reported list is its own,
+    # and there is no second list to read.
+    key = runs.rung_config(frozen, "sasrec")[0]
+    for seed in (0, 1):
+        path = tmp_path_of(frozen) / "window" / f"sasrec-{key}-seed{seed}-days300.json"
+        record = json.loads(path.read_text())
+        path.write_text(json.dumps({**record, "window": {**record["window"], "beta": 0.0}}))
+    frozen = {**frozen, "sasrec": {**frozen["sasrec"], "window_beta": 0.0}}
+    plan = runs.final_test_plan(frozen)
+    expected = [
+        ("popularity", "final"), ("covisit", "final"), ("sasrec", "final"),
+        ("two_tower", "final"), ("two_tower", "without_term"),
+        ("generative", "final"), ("generative", "without_term"),
+        ("text_neighbours", "reference_line"),
+    ]  # fmt: skip
+    assert [(rung, role) for _, rung, role, _ in runs.final_evaluations(frozen, plan)] == expected
+    fake = _FakeModal(frozen, ck, monkeypatch)
+    launch = _home_launch(monkeypatch, frozen)
+    real, writes = heldout.record_test, []
+
+    def stops_after_four(*args, **kwargs):  # the caller stops while it records
+        if len(writes) == 4:
+            raise KeyboardInterrupt
+        writes.append((args[1], args[2]))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(heldout, "record_test", stops_after_four)
+    with pytest.raises(KeyboardInterrupt):
+        launch.test_remote("x", plan, allow_heldout=True)
+    # It stopped between a rung's two lists: the content tower's reported list is recorded,
+    # its list on content alone is not.
+    assert writes == expected[:4] and expected[3:5] == [
+        ("two_tower", "final"), ("two_tower", "without_term"),
+    ]  # fmt: skip
+    monkeypatch.setattr(heldout, "record_test", real)
+    launch_id = read_log(frozen)[0]["launch_id"]
+    # Recorded from the launch's own configuration: one that adds something else is refused.
+    other = {**frozen, "genret": {**frozen["genret"], "window_beta": 1.0}}
+    monkeypatch.setattr(launch, "load_config", lambda config, **_: other)
+    with pytest.raises(RuntimeError, match="does not score as launch"):
+        launch.test_remote_resume("x", launch_id)
+    monkeypatch.setattr(launch, "load_config", lambda config, **_: frozen)
+    rest = launch.test_remote_resume("x", launch_id)
+    assert [(r["rung"], r["role"]) for r in rest] == expected[4:]
+    entries = read_log(frozen)
+    logged = [(e["rung"], e["role"]) for e in entries if e["kind"] == "test_evaluation"]
+    assert logged == expected and entries[-1]["outcome"] == "done" and len(fake.spawned) == 1
+    sasrec_entry = next(e for e in entries if e.get("rung") == "sasrec")
+    assert sasrec_entry["config"]["scoring"] == {"window": {"days": 300, "beta": 0.0}}
+    scored = fake.kept[launch_id]["sections"]
+    assert "without_term" not in scored["sasrec"] and "without_term" in scored["genret"]
 
 
 def test_the_final_test_step_checks_here_scores_there_and_logs_each_rung(

@@ -455,11 +455,23 @@ def window_remote(
     return paths
 
 
+def _planned_scoring(cfg: dict, plan: dict, check: bool = False) -> dict:
+    """What each section of a plan adds to its model's scores, for the sections that add
+    something (gvcr.m2.runs.frozen_scoring); with `check`, held to the validation records first
+    (check_frozen_scoring)."""
+    from gvcr.m2.runs import check_frozen_scoring, frozen_scoring
+
+    read = check_frozen_scoring if check else frozen_scoring
+    return {s: added for s in plan if (added := read(cfg, s))}
+
+
 def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[dict]:
-    """Write and log each rung of a launch's plan from its kept scores, skipping a rung this launch
-    already recorded (a recording stopped part way); then log the launch done."""
+    """Write and log each evaluation of a launch's plan from its kept scores
+    (gvcr.m2.runs.final_evaluations: a section's reported list, and for a section whose list
+    adds something to its scores the list without it), skipping one this launch already
+    recorded (a recording stopped part way); then log the launch done."""
     from gvcr.m2.heldout import begin_test, log_test_outcome, read_log, record_test
-    from gvcr.m2.runs import TEST_RUNG, UNTRAINED, rung_config
+    from gvcr.m2.runs import UNTRAINED, final_evaluations, rung_config
 
     if keep.get("launch_id") != launch_id or keep.get("plan") != plan:
         raise RuntimeError(f"the kept scores are not those of launch {launch_id} and its plan")
@@ -469,26 +481,29 @@ def _record_launch(cfg: dict, plan: dict, keep: dict, launch_id: str) -> list[di
             f"the configuration here ({on_disk}) is not the one launch {launch_id} scored "
             f"({plan}): record it from the launch's commit"
         )
-    for section in plan:
+    if keep.get("scoring", {}) != _planned_scoring(cfg, plan):
+        raise RuntimeError(
+            f"the configuration here does not score as launch {launch_id} did "
+            f"({keep.get('scoring')}): record it from the launch's commit"
+        )
+    evaluations = final_evaluations(cfg, plan)
+    for section, _, role, _ in evaluations:
         seeds = {"-"} if section in UNTRAINED else {str(s) for s in cfg[section]["seeds"]}
-        if set(keep["sections"][section]["per_seed"]) != seeds:
-            raise RuntimeError(f"{section}: the kept scores are not of the configured seeds")
-    recorded = {e["rung"] for e in read_log(cfg)
+        scored = keep["sections"][section]
+        if set(scored.get("without_term" if role == "without_term" else "per_seed", {})) != seeds:
+            raise RuntimeError(f"{section}: the kept {role} scores are not of the configured seeds")
+    recorded = {(e["rung"], e["role"]) for e in read_log(cfg)
                 if e["kind"] == "test_evaluation" and e.get("launch_id") == launch_id}  # fmt: skip
     results = []
-    for section, valid_key in plan.items():
-        rung, config = TEST_RUNG[section], rung_config(cfg, section)[1]
-        if rung in recorded:
+    for section, rung, role, config in evaluations:
+        if (rung, role) in recorded:
             continue
         scored = keep["sections"][section]
-        extra = {"valid_config_hash": valid_key, "checkpoints": scored["checkpoints"],
+        per_seed = scored["without_term" if role == "without_term" else "per_seed"]
+        extra = {"valid_config_hash": plan[section], "checkpoints": scored["checkpoints"],
                  "launch_id": launch_id}  # fmt: skip
-        key = begin_test(cfg, rung, "final", config, True, extra)
-        results.append(
-            record_test(
-                cfg, rung, "final", config, key, scored["per_seed"], keep["hardware"], extra
-            )
-        )
+        key = begin_test(cfg, rung, role, config, True, extra)
+        results.append(record_test(cfg, rung, role, config, key, per_seed, keep["hardware"], extra))
     log_test_outcome(cfg, launch_id, "done")
     return results
 
@@ -498,10 +513,17 @@ def test_remote(
 ) -> list[dict]:
     """The final test step of a category whose data and checkpoints are on the volume
     (Home_and_Kitchen, docs/design.md 8.3-i and 8.9-a): every rung's frozen configuration, all
-    its seeds, on the test period, once. Every guard runs here first, before the test period is
-    read: the flag; a clean commit; no earlier launch of the category without an outcome;
-    `expect`, each section's validation hash (gvcr.m2.runs.final_test_plan); the protocol and the
-    log for each rung; each listed seed's validation record. The launch is logged, then the call
+    its seeds, on the test period, once. A trained rung whose reported list adds something to
+    its model's scores (the content two-tower's prior; the window's term of SASRec and the
+    decoder, with the decoder's beam width) is evaluated as that list and, as a second logged
+    read, without what is added; on such a category the untrained text-neighbour list is read
+    as a reference line (gvcr.m2.runs.final_evaluations; 8.3-i, 8.11-e, 8.11-f, 8.11-j).
+
+    Every guard runs here first, before the test period is read: the flag; a clean commit; no
+    earlier launch of the category without an outcome; `expect`, each section's validation hash
+    (gvcr.m2.runs.final_test_plan); what each section adds at scoring, held to what its seed 0
+    chose and to every seed's validation records (check_frozen_scoring); the protocol and the
+    log for each evaluation; each listed seed's validation record. The launch is logged, then the call
     that scores it on a Modal GPU (gvcr.m2.modal_app.test_scores, which first checks the plan and
     each checkpoint against its record); the scores come back and each rung's result is written
     and logged here, then the outcome "done". If anything stops this before the outcome, whether
@@ -521,12 +543,10 @@ def test_remote(
         pending_launches,
     )
     from gvcr.m2.runs import (
-        TEST_RUNG,
         UNTRAINED,
-        _no_prior_on_the_test_period,
         _require_expected,
+        final_evaluations,
         final_test_plan,
-        rung_config,
         score_final_tests,
         validated_digests,
     )
@@ -544,17 +564,17 @@ def test_remote(
         )
     plan = final_test_plan(cfg)
     _require_expected(plan, expect)
-    _no_prior_on_the_test_period(cfg)  # before a launch is logged or a container starts
+    scoring = _planned_scoring(cfg, plan, check=True)  # before a launch is logged
     extra = {"valid_config_hash": "", "checkpoints": {}, "launch_id": ""}  # each record's keys
-    for section in plan:
-        begin_test(cfg, TEST_RUNG[section], "final", rung_config(cfg, section)[1], True, extra)
+    for _, rung, role, evaluated in final_evaluations(cfg, plan):
+        begin_test(cfg, rung, role, evaluated, True, extra)
     digests: dict[str, str] = {}
     for section in plan:
         if section not in UNTRAINED:
             digests |= validated_digests(cfg, section)
     category = cfg["data"]["category"]
     launch_id = f"{category}-{dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%S')}"
-    log_test_launch(cfg, plan, launch_id)
+    log_test_launch(cfg, plan, launch_id, scoring)
     print(f"launch {launch_id} logged; if this stops before it is recorded: --resume {launch_id}")
     if smoke:
         ck = Path(cfg["paths"]["data_dir"]) / "checkpoints"
@@ -563,13 +583,13 @@ def test_remote(
         except Exception as e:  # scored here: the failure is known at once
             log_test_outcome(cfg, launch_id, "failed", f"{type(e).__name__}: {e}")
             raise
-        keep = {"launch_id": launch_id, "plan": plan, "git": state, **out}
+        keep = {"launch_id": launch_id, "plan": plan, "scoring": scoring, "git": state, **out}
     else:
         from gvcr.m2.modal_app import app, test_scores
 
         keep = None
         with app.run(detach=True):
-            call = test_scores.spawn(config, {"_git": state}, plan, digests, launch_id)
+            call = test_scores.spawn(config, {"_git": state}, plan, digests, launch_id, scoring)
             log_test_call(cfg, launch_id, call.object_id)
             keep = wait_for(call)
         if keep is None:  # Modal ends the block quietly on an interruption

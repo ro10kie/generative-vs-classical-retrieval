@@ -149,6 +149,16 @@ def test_the_test_table_names_a_configuration_by_its_validation_hash(cfg):
     assert configs["sasrec"] == config_hash("sasrec", {"x": 1})
 
 
+def test_the_test_table_puts_a_rungs_reference_size_before_its_final_configuration(cfg):
+    from gvcr.m2.report import test_ladder
+
+    _run(cfg, role="final", config={"x": 1})  # logged first, shown second
+    _run(cfg, role="reference", config={"x": 2})
+    table = test_ladder(cfg)
+    rows = list(zip(table["rung"].to_list(), table["configuration"].to_list(), strict=True))
+    assert rows[:2] == [("sasrec", "reference size"), ("sasrec", "final")]
+
+
 def test_extra_cannot_overwrite_the_record(cfg):
     with pytest.raises(ValueError, match="may not set"):
         evaluate_test(cfg, "sasrec", "final", {"x": 1}, _flat_fns(cfg), True, extra={"role": "x"})

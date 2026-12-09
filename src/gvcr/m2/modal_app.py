@@ -231,26 +231,34 @@ def window_valid(
 
 
 @app.function(gpu="H100", cpu=8.0, memory=131072, timeout=6 * 3600, volumes={REMOTE: volume})
-def test_scores(config: str, overrides: dict, plan: dict, digests: dict, launch_id: str) -> dict:
+def test_scores(
+    config: str,
+    overrides: dict,
+    plan: dict,
+    digests: dict,
+    launch_id: str,
+    scoring: dict | None = None,
+) -> dict:
     """The scoring part of the final test step on a GPU (gvcr.m2.runs.score_final_tests), for a
     caller that has run every guard, logged the launch, and records and logs the results
-    (gvcr.m2.launch.test_remote). The scores are also kept on the volume with the launch, its
-    plan and its commit (`kept_scores`), so that a caller that stopped can record them."""
+    (gvcr.m2.launch.test_remote). `scoring`: what each section's reported list adds to its
+    model's scores, as the caller checked it against the validation records
+    (gvcr.m2.runs.check_frozen_scoring); the configuration here must say the same. The scores
+    are also kept on the volume with the launch, its plan, its scoring and its commit
+    (`kept_scores`), so that a caller that stopped can record them."""
     import json
     import os
 
     from gvcr.config import load_config
-    from gvcr.m2.runs import final_test_plan, score_final_tests
+    from gvcr.m2.runs import score_launched_tests
 
     os.chdir("/root")
     volume.reload()
     cfg = load_config(config, overrides=remote_overrides(overrides))
-    if final_test_plan(cfg) != plan:  # before any read: the image holds the configuration planned
-        raise RuntimeError(f"the configuration here is not the plan {plan}")
-    out = score_final_tests(
-        cfg, list(plan), digests, Path(REMOTE_M2) / "checkpoints", "cuda", allow_heldout=True
-    )
-    keep = {"launch_id": launch_id, "plan": plan, "git": overrides["_git"], **out}
+    # Before any read: the image holds the configuration planned, and it scores as planned.
+    out = score_launched_tests(cfg, plan, digests, scoring, Path(REMOTE_M2) / "checkpoints", "cuda")
+    keep = {"launch_id": launch_id, "plan": plan, "scoring": scoring or {},
+            "git": overrides["_git"], **out}  # fmt: skip
     path = Path(cfg["paths"]["results_dir"]) / "test_scores" / f"{launch_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(keep, default=str))

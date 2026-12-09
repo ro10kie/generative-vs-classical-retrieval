@@ -12,6 +12,10 @@ through `begin_test` and `record_test` around a logged launch (gvcr.m2.launch.te
   model, only on Video_Games), or "final", the configuration frozen on validation (kind 2). Per
   category, a rung gets at most one standing evaluation per role, and a configuration is
   evaluated once;
+- on the categories of EXTRA_READS, the final step makes two more kinds of reads, each once and
+  logged like the others (8.3-i as added on 2026-12-07; 8.11-e, 8.11-f, 8.11-j): "without_term",
+  a trained rung's frozen models without the term their reported list adds to its scores, and
+  "reference_line", the untrained text-neighbour list, which is no rung;
 - an evaluation stops counting only when `void_result` appends a record that names it and the
   fault that was fixed (8.3-i); the same configuration is then evaluated again only at a
   different commit, since a fix changes the code;
@@ -39,10 +43,15 @@ from gvcr.m2.download import REPO, REVISION
 from gvcr.m2.harness import HeldoutAccessError, ScoreFn, cases, evaluate, load_dataset
 from gvcr.provenance import current_git, provenance, write_result
 
-ROLES = ("reference", "final")
+ROLES = ("reference", "final", "without_term", "reference_line")
 RUNGS = ("popularity", "covisit", "sasrec", "two_tower", "generative")  # the ladder, 8.4
+REFERENCE_LINE = "text_neighbours"  # the untrained list of 8.10: a line under a table, no rung
+WITH_A_TERM = ("sasrec", "two_tower", "generative")  # the rungs whose score may add a term
 # Kind 1 of 8.3-i: the reference-size configurations read against a published number (8.5).
 REFERENCE_ALLOWED = {("Video_Games", "sasrec"), ("Video_Games", "generative")}
+# 8.3-i as added on 2026-12-07: where the final step also reads the lists without their term and
+# the untrained reference line. Video_Games' test period stays closed to both (8.10, 8.11-f).
+EXTRA_READS = {"Home_and_Kitchen"}
 
 
 def log_path(cfg: dict) -> Path:
@@ -78,10 +87,21 @@ def standing_evaluations(cfg: dict) -> list[dict]:
 def check_allowed(cfg: dict, rung: str, role: str, key: str) -> None:
     """Refuse an evaluation the protocol or the log does not allow."""
     category = cfg["data"]["category"]
-    if rung not in RUNGS:
-        raise ValueError(f"rung must be one of {RUNGS}")
+    if rung not in (*RUNGS, REFERENCE_LINE):
+        raise ValueError(f"rung must be one of {RUNGS}, or {REFERENCE_LINE!r} as a reference line")
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
+    if (rung == REFERENCE_LINE) != (role == "reference_line"):
+        raise ValueError(
+            f"{REFERENCE_LINE!r} is evaluated as a reference line, and no rung of the ladder is"
+        )
+    if role == "without_term" and rung not in WITH_A_TERM:
+        raise ValueError(f"only a trained rung has a list without its term: one of {WITH_A_TERM}")
+    if role in ("without_term", "reference_line") and category not in EXTRA_READS:
+        raise HeldoutAccessError(
+            f"no {role} evaluation on {category}: 8.3-i allows these reads of the test period "
+            f"only on {sorted(EXTRA_READS)}"
+        )
     if role == "reference" and (category, rung) not in REFERENCE_ALLOWED:
         raise HeldoutAccessError(
             f"no reference-size evaluation of {rung} on {category}: 8.3-i allows one only to "
@@ -240,12 +260,13 @@ def evaluate_test(
     return record_test(cfg, rung, role, config, key, per_seed, hardware, extra)
 
 
-def log_test_launch(cfg: dict, plan: dict, launch_id: str) -> None:
+def log_test_launch(cfg: dict, plan: dict, launch_id: str, scoring: dict | None = None) -> None:
     """Record that a test step scored elsewhere (on Modal) is about to read the test period, before
     it does: if its scores never come back to be recorded, the log still shows the read. Its
-    outcome is logged by `log_test_outcome`."""
+    outcome is logged by `log_test_outcome`. `scoring`: what each section's reported list adds to
+    its model's scores (gvcr.m2.runs.frozen_scoring), for the sections that add something."""
     entry = {"kind": "test_launch", "launch_id": launch_id, "category": cfg["data"]["category"],
-             "plan": plan}  # fmt: skip
+             "plan": plan, **({"scoring": scoring} if scoring else {})}  # fmt: skip
     _append(cfg, {**entry, **provenance(cfg, seed=None)})
 
 

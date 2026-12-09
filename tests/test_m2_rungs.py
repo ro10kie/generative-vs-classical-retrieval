@@ -914,10 +914,16 @@ def test_text_neighbours_rank_by_cosine_with_the_last_history_item():
     assert out[1, 0] == pytest.approx(out[1, 1])  # the diagonal vector is as near to both axes
 
 
-def test_the_text_neighbour_reference_is_scored_on_validation_and_never_on_the_test_period(data):
-    from gvcr.m2 import runs
+def test_the_text_neighbour_reference_is_scored_on_validation_and_is_no_rung_of_a_test_table(
+    data, monkeypatch
+):
+    """The untrained list is a reference line (8.10, 8.11-f): scored on validation everywhere,
+    and never evaluated on a test period as a rung. As a reference line it is read only where
+    8.3-i allows the extra reads, which Video_Games' closed test period is not."""
+    from gvcr.m2 import heldout, runs
     from gvcr.m2.data import M2Paths
-    from gvcr.m2.heldout import read_log
+    from gvcr.m2.harness import HeldoutAccessError
+    from gvcr.m2.heldout import check_allowed, read_log
     from gvcr.m2.text import embeddings_path
 
     cfg = data["cfg"]
@@ -927,6 +933,30 @@ def test_the_text_neighbour_reference_is_scored_on_validation_and_never_on_the_t
     record = json.loads(runs.run_baseline_valid(cfg, "text_neighbours", slices=True).read_text())
     assert record["rung"] == "text_neighbours" and "slices" in record
     assert record["config"]["encoder"] and "popularity" not in record["config"]
-    with pytest.raises(ValueError, match="rung must be one of"):
+    with pytest.raises(ValueError, match="evaluated as a reference line"):
         runs.run_baseline_test(cfg, "text_neighbours", allow_heldout=True)
+    assert cfg["data"]["category"] == "Video_Games" and "Video_Games" not in heldout.EXTRA_READS
+    every = {**cfg, "popularity": {"days": 0}, "covisit": {}, "sasrec": {}, "content": {},
+             "genret": {}}  # fmt: skip
+    assert "text_neighbours" not in runs.final_test_plan(every)
+    with pytest.raises(HeldoutAccessError, match="no reference_line evaluation on Video_Games"):
+        check_allowed(cfg, "text_neighbours", "reference_line", "0" * 10)
+    with pytest.raises(HeldoutAccessError, match="no without_term evaluation on Video_Games"):
+        check_allowed(cfg, "sasrec", "without_term", "0" * 10)
     assert read_log(cfg) == []
+    # Where the extra reads are allowed: the line is planned, and the roles keep to their kinds.
+    monkeypatch.setattr(heldout, "EXTRA_READS", {"Video_Games"})
+    plan = runs.final_test_plan(every)
+    assert list(plan)[-1] == "text_neighbours"
+    assert plan["text_neighbours"] == record["config_hash"]
+    check_allowed(cfg, "text_neighbours", "reference_line", "0" * 10)
+    check_allowed(cfg, "generative", "without_term", "0" * 10)
+    for rung, role, why in (
+        ("sasrec", "reference_line", "evaluated as a reference line"),
+        ("text_neighbours", "without_term", "evaluated as a reference line"),
+        ("popularity", "without_term", "only a trained rung has a list without its term"),
+        ("covisit", "without_term", "only a trained rung has a list without its term"),
+        ("retriever", "final", "rung must be one of"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            check_allowed(cfg, rung, role, "0" * 10)

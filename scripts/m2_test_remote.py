@@ -1,18 +1,26 @@
 """The final test step of a category whose data and checkpoints are on the Modal volume
 (Home_and_Kitchen; docs/design.md, 8.3-i and 8.9-a): every rung's frozen configuration (popularity,
 co-visitation, SASRec, the content two-tower, the generative retriever), all its seeds, on the test
-period, once, scored on a Modal GPU and recorded and logged here.
+period, once, scored on a Modal GPU and recorded and logged here. A trained rung whose reported
+list adds something to its model's scores is evaluated as that list and, as a second logged read,
+without what is added: the content two-tower with its prior at the frozen β and on content alone
+(8.11-e); SASRec and the decoder with the window's term at the frozen weight and without it, the
+decoder at its frozen beam width both times (8.11-j, 8.11-d). The untrained text-neighbour list is
+read once as a reference line (8.11-f).
 
     uv run python scripts/m2_test_remote.py --config configs/m2_home_and_kitchen.toml   # the plan
     uv run python scripts/m2_test_remote.py --config configs/m2_home_and_kitchen.toml --allow-heldout \
         --expect popularity=HASH --expect covisit=HASH --expect sasrec=HASH \
-        --expect content=HASH --expect genret=HASH
+        --expect content=HASH --expect genret=HASH --expect text_neighbours=HASH
     uv run python scripts/m2_test_remote.py --config configs/m2_home_and_kitchen.toml \
         --resume LAUNCH_ID   # a launch whose caller stopped: records the scores it kept
     uv run python scripts/m2_test_remote.py --config configs/m2_home_and_kitchen.toml \
         --close LAUNCH_ID --reason TEXT   # a launch with no call and no kept scores
 
-Without --allow-heldout it prints the plan, each section's validation hash, and reads nothing.
+Without --allow-heldout it prints the plan and reads nothing: each section's validation hash,
+what each section's reported list adds to its scores as the configuration freezes it (held here
+to what its seed 0 chose and to every seed's validation records), and every evaluation the step
+would log.
 The launch and its call are logged before the scores are computed, its outcome after; while a
 launch has no outcome, no other launch is allowed, and --resume records the scores it kept on
 the volume, with its commit, without reading the test period again.
@@ -25,7 +33,7 @@ import json
 
 from gvcr.config import load_config
 from gvcr.m2.launch import test_remote, test_remote_close, test_remote_resume
-from gvcr.m2.runs import final_test_plan
+from gvcr.m2.runs import check_frozen_scoring, final_evaluations, final_test_plan
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--config", default="configs/m2_home_and_kitchen.toml")
@@ -43,7 +51,17 @@ elif args.resume:
     for result in test_remote_resume(args.config, args.resume):
         print(result["rung"], result["config_hash"], json.dumps(result["metrics"]["all"]))
 elif not args.allow_heldout:
-    print(json.dumps(final_test_plan(load_config(args.config)), indent=1))
+    cfg = load_config(args.config)
+    plan = final_test_plan(cfg)
+    print(json.dumps(plan, indent=1))
+    try:
+        added = {s: scoring for s in plan if (scoring := check_frozen_scoring(cfg, s))}
+    except (ValueError, FileNotFoundError, RuntimeError) as e:  # what the launch would refuse
+        print(f"not ready for the final step: {e}")
+    else:
+        print("added to the scores of a reported list:", json.dumps(added, indent=1))
+        for section, rung, role, _ in final_evaluations(cfg, plan):
+            print(f"evaluation: {rung} {role} ({section})")
 else:
     if not args.expect:
         parser.error("--allow-heldout needs --expect SECTION=HASH for each section")
