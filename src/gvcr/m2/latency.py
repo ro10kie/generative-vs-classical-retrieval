@@ -969,7 +969,8 @@ def run_compare(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, d
     """One step of the optimisation (8.12-e): rung (2) as it now stands against rung (1), at the
     settings of `[latency.profile]`, timed as the campaign times a row (three shuffled repeats,
     the median and its range), with the check of identical lists on the first `check_cases`
-    cases. A change is kept if it gains more than a row's range over its repeats."""
+    cases under the campaign's TF32 products and under float32 products. A change is kept if
+    it gains more than a row's range over its repeats."""
     from gvcr.m2 import genret_train, runs
     from gvcr.m2.harness import load_dataset, training
     from gvcr.provenance import file_digest
@@ -998,13 +999,17 @@ def run_compare(cfg: dict, checkpoint_dir: Path, scoring: dict, digests: dict, d
                                      term if beams == reported else None, device, trie=trie)  # fmt: skip
         return cache[key]
 
-    checks = {}
+    checks: dict = {}
     n = min(int(lat["check_cases"]), len(sample))
-    for beams in (own, reported):
-        ref = _search_outputs(path(1, beams), sample, n, int(lat["check_chunk"]))
-        got = _search_outputs(path(2, beams), sample, n, int(lat["check_chunk"]))
-        checks[str(beams)] = compare_searches(*got, *ref)
-    log(json.dumps(checks, default=float)[:600])
+    precision = str(lat["matmul_precision"])
+    for products in (precision, "highest"):  # the campaign's, and float32 (8.12-e)
+        torch.set_float32_matmul_precision(products)
+        for beams in (own, reported):
+            ref = _search_outputs(path(1, beams), sample, n, int(lat["check_chunk"]))
+            got = _search_outputs(path(2, beams), sample, n, int(lat["check_chunk"]))
+            checks[f"{products} {beams}"] = compare_searches(*got, *ref)
+    torch.set_float32_matmul_precision(precision)
+    log(json.dumps({k: v["cases_differing"] for k, v in checks.items()}))
     rows = [{"path": "decoder", "rung": r, "list": "reported" if b == reported else "own",
              "beams": int(b), "batch": int(batch)}
             for b, batch in lat["profile"]["settings"] for r in (1, 2)]  # fmt: skip
