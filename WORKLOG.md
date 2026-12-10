@@ -2,6 +2,12 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-10 (milestone 2: the LLM arm dropped from the scope)
+
+**Technical decisions.** The LLM arm, a small open LLM fine-tuned with LoRA to generate the same semantic IDs on Video_Games, is dropped (`docs/design.md`, 8.1). It would have run at 25,612 items where the question is asked at 763,636; the direction of its cost follows from the decoder's, which at 12.5M parameters costs $0.21 a million requests against $0.02 for the two-tower's exact scoring on the same container; and, trained on the same rows to generate the same codes, it was not aimed at the unseen targets that no reported list finds (an expectation, not measured). No pretrained LLM is measured as the generator, in quality or in cost. Considered in its place and not taken: a validation-only analysis of lists that keep some places for items near in text.
+
+**Next.** Nothing further is built in milestone 2; `docs/m2-writeup.md` stays a draft.
+
 ## 2026-12-09 (milestone 2, checkpoint 4: the optimised search, the campaign, the ablations)
 
 Validation cases only; no row of the test period is read. Home_and_Kitchen's decoder and content two-tower are seed 0 of the frozen configurations (`ea6c24f00b`, `980021a9d4`); Video_Games' ablations train its frozen decoder configuration (`13a9051f7f`) with seeds 0 to 2. Everything on Modal, PyTorch 2.15.0, CUDA 13.2.

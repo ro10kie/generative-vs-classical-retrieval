@@ -233,7 +233,7 @@ These training records name the GPU, not the CPU; the tokenizers' statistics are
   rung 1 there and 7.2 to 7.5 in the first run, and the CPU rows ranged from 0.54 to 5.3 times. Two runs cannot tell
   the CPU's model from other work on the host.
 - No result on Electronics or any other category; images on Video_Games only.
-- The LLM arm of the original plan (checkpoint 5) is not part of this draft.
+- No LLM as the generator: the arm planned for Video_Games alone was dropped (`docs/design.md`, 8.1, gives the reasons).
 
 ## Reproducing
 

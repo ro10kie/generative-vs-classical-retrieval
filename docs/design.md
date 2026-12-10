@@ -457,7 +457,7 @@ Tests (defaults): the window update, the replay order and the parity check as Py
 
 ## 8. Milestone 2: semantic-ID generative retrieval on Amazon Reviews 2023
 
-*Status: the options of 8.3 and 8.4 were decided on 2026-12-06, every recommendation as it stands below; the other options of each entry are the rejected ones. 8.4-a and the two harness details at the end of 8.3-f were settled the same day, with the harness. One point is left open on purpose: the history cap for Home_and_Kitchen (8.3-b). 8.7 lists the choices that are laid out later, each before the checkpoint that needs it.*
+*Status: the options of 8.3 and 8.4 were decided on 2026-12-06, every recommendation as it stands below; the other options of each entry are the rejected ones. 8.4-a and the two harness details at the end of 8.3-f were settled the same day, with the harness. One point is left open on purpose: the history cap for Home_and_Kitchen (8.3-b). 8.7 lists the choices that are laid out later, each before the checkpoint that needs it. The LLM arm was dropped from the scope on 2026-12-10 (8.1).*
 
 Read for this section on 2026-12-06: the dataset's site (amazon-reviews-2023.github.io) and its Hugging Face repository `McAuley-Lab/Amazon-Reviews-2023` at commit `2b6d039`; `benchmark_scripts/kcore_filtering.py`, `benchmark_scripts/timestamp_split.py` and `seq_rec_results/dataset/process_amazon_2023.py` of hyp1231/AmazonReviews2023 at `b18fdf5` (MIT); the dataset paper (arXiv 2403.03952 v2); SpecGR (arXiv 2410.02939 v2) and `configs/`, `dataset/process_datasets.py`, `dataloader.py`, `evaluator.py`, `models/genrec/TIGER/tokenizer.py` and `SpecGR_Aux/train.py` of Jamesding000/SpecGR at `f0ded88` (no licence: read, not copied); `recbole/properties/` and `recbole/data/dataloader/general_dataloader.py` of RecBole 1.2.1; and the papers named where they are cited.
 
@@ -474,9 +474,16 @@ In scope:
 - The generative retriever: a semantic tokenizer (residual k-means over item text embeddings), a Transformer decoder written in this repository, and trie-constrained beam search with a KV cache.
 - One profiled optimisation of decoding, and a latency and throughput comparison with two-tower + ANN retrieval (8.6).
 - Ablations: an RQ-VAE tokenizer; image embeddings on Video_Games.
-- An LLM arm on Video_Games: a small open LLM fine-tuned with LoRA to generate the same semantic IDs.
 
-Out of scope: re-ranking stages (GBDT or neural) on Amazon; a streaming path or a C++ service for the generative model; tokenizers trained jointly with the recommender; a second retriever added to the generative model for unseen items (dense drafting or re-ranking, as in LIGER and SpecGR); multi-GPU training; images beyond one ablation; the LLM arm beyond Video_Games; review text and ratings as model inputs; categories other than the three of 8.2.
+Out of scope: re-ranking stages (GBDT or neural) on Amazon; a streaming path or a C++ service for the generative model; tokenizers trained jointly with the recommender; a second retriever added to the generative model for unseen items (dense drafting or re-ranking, as in LIGER and SpecGR); multi-GPU training; images beyond one ablation; an LLM as the generator (below); review text and ratings as model inputs; categories other than the three of 8.2.
+
+**Changed 2026-12-10: the LLM arm is dropped.** The scope first held an LLM arm on Video_Games: a small open LLM fine-tuned with LoRA to generate the same semantic IDs, compared with the decoder trained from scratch in quality, on unseen targets and in the cost of decoding. It is not built. The alternative rejected is to build it as planned; the reasons:
+
+- It would have run on Video_Games alone (25,612 items). The question is asked at the scale of Home_and_Kitchen (763,636 items), where the ladder's table and the timing campaign are, and nothing in the plan took the arm there.
+- The direction of its cost is known. The decoder of 12.5M parameters already costs $0.21 a million requests on the H100's container against $0.02 for the two-tower's exact scoring (the README's campaign table; 8.12-i). A backbone many times that size would move the figure further the same way and leave the conclusion where it is. This is reasoning from sizes, not a measurement.
+- As specified, it was not aimed at what the ladder left open, the unseen targets (44.6% of the test cases, of which no reported list finds more than a random list would, 8.11-p). The decoder reaches the whole code of an unseen target in .01% of the unseen cases because it has never been asked to end on such a code (8.11-o); a model trained on the same rows to generate the same codes is in the same position, and the fourth code numbers an item within its group (8.8-b), so it cannot be read from the item's text. This is an expectation, not measured: whether a pretrained model's knowledge of text would help all the same is left open.
+
+What is given up: no pretrained LLM is measured as the generator, in quality or in cost, and the write-up says so. Considered in its place and not taken: a validation-only analysis of lists that keep some of their 50 places for items near in text, for unseen targets; the reference lines of 8.11-p (the untrained text-neighbour list at .00805 in Recall@50 on unseen targets, the content two-tower without its prior at .00463) already bound what it would show. With this, nothing further is built in M2 after 8.12.
 
 ### 8.2 Data
 
@@ -724,7 +731,7 @@ Each before the checkpoint that needs it, with options, trade-offs and a recomme
 - **Checkpoint 2** (laid out in 8.8 on 2026-12-06). The text encoder and the item text it reads, including whether the encoder was itself trained on this dataset or on text from after the cut-offs. The tokenizer's levels and codebook sizes, how colliding items are told apart, and how codes are assigned so that validation never depends on test-period items. What a seed covers. The decoder's architecture and size, and its training examples. The beam size, the trie, and what, if anything, is done for unseen items inside the scope of 8.1 and the rule of 8.3-e. The content tower, with the parts of M1's two-tower (6.1, 6.2) it rests on.
 - **Checkpoint 3.** The history cap on Home_and_Kitchen, with the cut cases counted (8.3-b). SASRec's loss at 763.6K items (full softmax or sampled). How the 3.3M validation and 3.6M test rows are decoded at a cost the checkpoint can bear. How much is tuned again on Home_and_Kitchen.
 - **Checkpoint 4** (laid out in 8.12 on 2026-12-09). The hardware and protocol of 8.6. The profiled optimisation. The RQ-VAE ablation. Where the images of the image ablation come from.
-- **Checkpoint 5.** The LLM, how histories and semantic IDs are written into its input and output, and its LoRA settings.
+- **Checkpoint 5** (dropped on 2026-12-10 with the LLM arm, 8.1; not laid out). The LLM, how histories and semantic IDs are written into its input and output, and its LoRA settings.
 
 ### 8.8 Checkpoint 2: the generative retriever and the content tower (decided 2026-12-06: every recommendation)
 
