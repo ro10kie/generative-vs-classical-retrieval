@@ -1,6 +1,6 @@
 # Design
 
-Status: skeleton. Sections marked *Pending* are filled in as the work reaches them. Every design choice lists its options, their trade-offs and a recommendation; the chosen option and the rejected ones stay in this file.
+Status: both milestones are built. Every design choice lists its options, their trade-offs and a recommendation; the chosen option and the rejected ones stay in this file.
 
 ## 1. Question
 
@@ -157,7 +157,7 @@ Every run is configured by `configs/m1.toml` and recorded by `gvcr.provenance`. 
 - **float64 weight sums** instead of float32, so chunked and in-memory builds agree and ties do not depend on summation order.
 - **Padding.** The notebook intends to fill short lists with the evaluation week's most popular items, but its padding lists are empty (a type comparison bug). Padding is applied as intended; `rules.pad = false` reproduces what the notebook ran. Validation scores: 0.5647 padded, 0.5646 not padded.
 
-- 5.2 Two-tower retriever and ANN index. *Pending.*
+- 5.2 Two-tower retriever and ANN index: described with their design choices in 6.1 to 6.3b.
 - 5.3 C++ online retrieval path.
 - 5.4 Streaming session-feature path (Kafka, Flink, online store).
 
@@ -453,7 +453,7 @@ Tests (defaults): the window update, the replay order and the parity check as Py
 
 ## 7. Rejected alternatives
 
-*Pending. Each rejected option is recorded here with the reason.*
+Each rejected option is recorded with its decision, next to the option that was chosen and with the reason: in sections 4 to 6 for M1 and in section 8 for M2.
 
 ## 8. Milestone 2: semantic-ID generative retrieval on Amazon Reviews 2023
 
