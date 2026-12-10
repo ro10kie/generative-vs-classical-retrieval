@@ -1,5 +1,5 @@
-# Not committed while the project is being built
-CLAUDE.md
+# Local instructions and private notes, never committed
+CLAUDE.local.md
 private/
 .venv/
 __pycache__/
