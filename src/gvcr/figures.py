@@ -1,4 +1,5 @@
-"""Figures for readers, drawn from the same result tables as the README (never from typed numbers).
+"""Figures for readers, drawn from the same result tables as docs/results.md (never from typed
+numbers).
 
 uv run python scripts/make_figures.py
 """
@@ -22,7 +23,7 @@ def stream_latency_vs_delay(latency: list[dict], delay: pl.DataFrame, out: Path)
     two-tower's click Recall@20 against the feature delay of the delay study (mean over seeds),
     on the same time axis, with the measured p99 of each configuration at OTTO's own rate.
 
-    `latency`: the `rows` of a results/m1/stream/latency-<grid>.json; `delay`: the README's
+    `latency`: the `rows` of a results/m1/stream/latency-<grid>.json; `delay`: the
     delay table (gvcr.report.delay_table)."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3.8), constrained_layout=True)
     configs = sorted({r["config"] for r in latency})

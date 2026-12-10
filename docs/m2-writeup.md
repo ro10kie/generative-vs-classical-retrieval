@@ -42,7 +42,7 @@ SASRec trained with cross-entropy over the full catalogue; the content two-tower
 with an item tower over each item's frozen text vector; and the generative retriever, an
 encoder-decoder over semantic IDs (three levels of 256 codes from residual k-means of the text
 vectors, and a fourth code that numbers the items sharing the first three) decoded by beam search
-constrained by a trie of the catalogue. On the test period, means over three seeds (full tables in the README):
+constrained by a trie of the catalogue. On the test period, means over three seeds (full tables in [`results.md`](results.md)):
 
 | Rung | NDCG@10 | Recall@50 | Recall@50, seen targets | Recall@50, unseen targets |
 |---|---|---|---|---|

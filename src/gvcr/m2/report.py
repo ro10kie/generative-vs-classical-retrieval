@@ -264,7 +264,7 @@ def valid_ladder(cfg: dict, strict: bool = False, digits: int = 4) -> pl.DataFra
 
 def _random_row(random_line: dict, unseen_share: float, digits: int = 4) -> dict:
     per = {g: random_line[g] for g in GROUPS}
-    row = _row("random unseen items", "8.3-d", "-", [per], unseen_share, digits)
+    row = _row("random unseen items", "expected value", "-", [per], unseen_share, digits)
     row["seeds"] = 0
     return row
 
@@ -308,7 +308,7 @@ def test_ladder(cfg: dict, digits: int = 4) -> pl.DataFrame:
 
 
 def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
-    """The README's milestone 2 tables, by README block name."""
+    """Milestone 2's tables of Video_Games, by block name in docs/results.md."""
     results = Path(cfg["paths"]["results_dir"])
     category = cfg["data"]["category"]
     record = json.loads((results / "dataset" / f"{category}.json").read_text())
@@ -321,7 +321,7 @@ def m2_tables(cfg: dict) -> dict[str, pl.DataFrame]:
 
 
 def m2_checkpoint4_tables(home: dict) -> dict[str, pl.DataFrame]:
-    """The README's checkpoint 4 tables of Home_and_Kitchen (docs/design.md, 8.12): the
+    """The timing campaign's tables of Home_and_Kitchen (docs/design.md, 8.12): the
     optimisation's steps, the campaign's paths and their cost, the CPU configurations, and the
     checks of identical lists, from the campaign's newest pair of records."""
     results = Path(home["paths"]["results_dir"])
@@ -335,7 +335,7 @@ def m2_checkpoint4_tables(home: dict) -> dict[str, pl.DataFrame]:
 
 
 def m2_home_tables(cfg: dict) -> dict[str, pl.DataFrame]:
-    """The README's Home_and_Kitchen tables (docs/design.md, 8.9), by README block name: the
+    """Home_and_Kitchen's tables (docs/design.md, 8.9), by block name in docs/results.md: the
     counts against the site's table, the ladder on validation, and its test evaluations. The
     ladder must be whole (`strict`), and is shown to five decimals: on a catalogue of 764K items
     the values are of the order of .005 and a spread over seeds of .00003."""

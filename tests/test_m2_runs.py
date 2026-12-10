@@ -1606,7 +1606,7 @@ def test_the_final_step_scores_each_reported_list_and_the_same_models_without_it
         ("two_tower", "final"), ("two_tower", "final, without its term"),
         ("generative", "final"), ("generative", "final, without its term"),
         ("text_neighbours", "reference line"),
-        ("random unseen items", "8.3-d"),
+        ("random unseen items", "expected value"),
     ]  # fmt: skip
     assert table["seeds"].to_list() == [1, 1, 2, 2, 2, 2, 2, 2, 1, 0]
     assert table["config"].to_list()[:9] == [plan[s] for s in (
@@ -1654,7 +1654,7 @@ def test_the_validation_table_shows_each_reported_list_and_the_same_without_its_
         ("two_tower", "tuned"), ("two_tower", "tuned, without its term"),
         ("generative", "tuned"), ("generative", "tuned, without its term"),
         ("text_neighbours", "reference line"),
-        ("random unseen items", "8.3-d"),
+        ("random unseen items", "expected value"),
     ]  # fmt: skip
     assert table["seeds"].to_list() == [1, 1, 2, 2, 2, 2, 2, 2, 1, 0]
     shown = dict(zip(rows, table["ndcg@3"].to_list(), strict=True))

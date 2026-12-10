@@ -8,7 +8,7 @@ million shopping sessions: a ladder of baselines from popularity to a GBDT re-ra
 retriever, a C++ service that answers a session's recommendation from its recent clicks, and a
 Kafka + Flink stream that keeps those clicks current. Every number comes from a script in this
 repository. Most are in result files in `results/m1/` that record their configuration, seed and
-commit, and from which the README's tables are generated; the others (Kaggle scores, pilots,
+commit, and from which the tables of [`results.md`](results.md) are generated; the others (Kaggle scores, pilots,
 one-off checks) are logged with their commit in [`WORKLOG.md`](../WORKLOG.md), the dated log of
 what was tried, including what failed. Design decisions and rejected alternatives are in
 [`design.md`](design.md).
@@ -44,7 +44,7 @@ CPU container):
 | + GBDT re-ranker | 0.5770 | 0.5366 | 0.4222 | 0.6612 |
 | + 20 two-tower candidates per session | 0.5833 | 0.5508 | 0.4304 | 0.6651 |
 
-(README, "Results"; commits 8557950, c96daa1 and c57ed73.)
+([`results.md`](results.md), "The baseline ladder"; commits 8557950, c96daa1 and c57ed73.)
 
 The co-visitation rung reproduces a published Kaggle notebook ("Candidate ReRank Model - [LB
 0.575]") and matches its reported validation score of 0.5647 exactly. Its padding lists turned

@@ -233,11 +233,30 @@ def to_markdown(table: pl.DataFrame) -> str:
 
 
 def update_readme(readme: Path, table: pl.DataFrame, block: str = "m1") -> None:
-    """Replace the block between the README's `<!-- results:<block>:start/end -->` markers."""
+    """Replace the block between a file's `<!-- results:<block>:start/end -->` markers."""
     text = readme.read_text()
     start_marker, end_marker = f"<!-- results:{block}:start -->", f"<!-- results:{block}:end -->"
     start, end = text.index(start_marker) + len(start_marker), text.index(end_marker)
     readme.write_text(text[:start] + "\n" + to_markdown(table) + "\n" + text[end:])
+
+
+def update_blocks(files: list[Path], tables: dict[str, pl.DataFrame]) -> dict[str, list[Path]]:
+    """Write each table into every file of `files` that holds its block (docs/results.md holds
+    every table; README.md the headline ones), and return where each went. A table with no
+    result leaves its blocks as they are. A block that no file holds is an error, so that a
+    renamed or missing block cannot be skipped silently."""
+    texts = {f: f.read_text() for f in files}
+    written = {}
+    for block, table in tables.items():
+        holders = [f for f, t in texts.items() if f"<!-- results:{block}:start -->" in t]
+        if not holders:
+            raise ValueError(f"no file holds the block {block!r}: {[str(f) for f in files]}")
+        if table.is_empty():
+            continue
+        for f in holders:
+            update_readme(f, table, block)
+        written[block] = holders
+    return written
 
 
 def test_week_table(results_dir: Path, include_dirty: bool = False) -> pl.DataFrame:
@@ -337,7 +356,7 @@ def _campaign(results_dir: Path) -> pl.DataFrame | None:
 
 
 def serving_table(results_dir: Path) -> pl.DataFrame:
-    """The README's load-test table: latency in ms as median (min-max) over the rounds."""
+    """The load-test table of docs/results.md: latency in ms as median (min-max) over the rounds."""
     t = _campaign(results_dir)
     if t is None or t.is_empty():
         return pl.DataFrame()
@@ -606,7 +625,7 @@ def stream_read_table(results_dir: Path) -> pl.DataFrame:
 
 
 def m1_tables(cfg: dict, include_dirty: bool = False) -> dict[str, pl.DataFrame]:
-    """All M1 result tables, keyed by their README block."""
+    """All M1 result tables, keyed by their block in docs/results.md."""
     from gvcr.config import config_hash
     from gvcr.paths import Paths
     from gvcr.runs import TOWER_SECTIONS

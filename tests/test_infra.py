@@ -8,7 +8,7 @@ import pytest
 from gvcr.config import SWITCHES, config_hash, load_config
 from gvcr.covisit import SPECS, specs_from_config
 from gvcr.heldout import HeldoutAccessError, read_test_full
-from gvcr.report import results_table, to_markdown, update_readme
+from gvcr.report import results_table, to_markdown, update_blocks, update_readme
 from gvcr.rules import RuleParams
 from gvcr.submission import submit_to_kaggle, write_submission
 
@@ -134,6 +134,21 @@ def test_results_table_skips_dirty_and_smoke_runs(tmp_path):
     update_readme(readme, table)
     text = readme.read_text()
     assert "old" not in text and to_markdown(table) in text and text.endswith("y\n")
+
+
+def test_update_blocks_writes_a_table_into_every_file_that_holds_its_block(tmp_path):
+    table = pl.DataFrame({"rung": ["popularity"], "score": [0.5]})
+    results, readme = tmp_path / "results.md", tmp_path / "README.md"
+    results.write_text("<!-- results:a:start -->\nold\n<!-- results:a:end -->\n"
+                       "<!-- results:b:start -->\nold\n<!-- results:b:end -->\n")  # fmt: skip
+    readme.write_text("<!-- results:a:start -->\nold\n<!-- results:a:end -->\nkept\n")
+    written = update_blocks([results, readme], {"a": table, "b": pl.DataFrame()})
+    assert written == {"a": [results, readme]}  # an empty table writes nothing
+    assert to_markdown(table) in readme.read_text() and "kept" in readme.read_text()
+    assert results.read_text().count(to_markdown(table)) == 1
+    assert "old" in results.read_text()  # block b, left as it was
+    with pytest.raises(ValueError, match="no file holds the block 'c'"):
+        update_blocks([results, readme], {"c": table})
 
 
 def test_click_slices_table_averages_the_seeds_of_a_configuration(tmp_path):
