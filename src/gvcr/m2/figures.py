@@ -36,15 +36,18 @@ def _style(ax) -> None:
     ax.tick_params(colors=TEXT, labelsize=8)
 
 
-def _label_ends(ax, ends: list[tuple[float, float, str]], gap: float = 1.32) -> None:
-    """Each line's name at its last point, moved up or down where two would overlap: the
-    labels keep at least a factor `gap` between them on the log axis."""
+def _label_ends(ax, ends: list[tuple[float, float, str, str]], gap: float = 1.32) -> None:
+    """Each line's name at its last point, moved up where two would overlap (the labels keep at
+    least a factor `gap` between them on the log axis), joined to that point by a short leader
+    in the line's colour, so a moved label still points at its own line."""
     placed: list[float] = []
-    for x, y, text in sorted(ends, key=lambda e: e[1]):
+    for x, y, text, color in sorted(ends, key=lambda e: e[1]):
         at = max([y, *(p * gap for p in placed if p * gap > y)]) if placed else y
         placed.append(at)
-        ax.annotate(text, (x, y), xytext=(x * 1.25, at), textcoords="data", fontsize=7,
-                    color=TEXT, va="center")  # fmt: skip
+        ax.annotate(text, (x, y), xytext=(x * 1.6, at), textcoords="data", fontsize=7,
+                    color=TEXT, va="center",
+                    arrowprops={"arrowstyle": "-", "color": color, "linewidth": 1,
+                                "shrinkA": 2, "shrinkB": 4})  # fmt: skip
 
 
 def throughput_by_batch(grid: dict, out: Path) -> Path:
@@ -65,10 +68,10 @@ def throughput_by_batch(grid: dict, out: Path) -> Path:
             beams = pts[0]["beams"]
             xs, ys = [r["batch"] for r in pts], [r["cases_per_s"] for r in pts]
             ax.plot(xs, ys, marker=marker, markersize=5, linewidth=2, color=PALETTE[i])
-            ends.append((xs[-1], ys[-1], label))
+            ends.append((xs[-1], ys[-1], label, PALETTE[i]))
         xs, ys = [r["batch"] for r in exact], [r["cases_per_s"] for r in exact]
         ax.plot(xs, ys, marker="o", markersize=5, linewidth=2, color=PALETTE[5])
-        ends.append((xs[-1], ys[-1], "two-tower, exact"))
+        ends.append((xs[-1], ys[-1], "two-tower, exact", PALETTE[5]))
         _label_ends(ax, ends)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")

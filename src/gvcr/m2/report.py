@@ -583,12 +583,14 @@ def identity_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.
                     f"{v['cases_differing']} / {w.get('cases_differing', '-')}",
             })  # fmt: skip
         for name in ("own", "reported"):
-            half = tf_rep.get(f"runghalf_{name}")
+            half, half32 = tf_rep.get(f"runghalf_{name}"), f_rep.get(f"runghalf_{name}", {})
             if half:
                 rows.append({"GPU": gpu, "rung against rung 1": "half", "list": name,
                              "cases": str(half["cases"]),
-                             "50 items differ in order, TF32 / float32": f"{half['differ_in_order']} / -",
-                             "as a set, TF32 / float32": f"{half['differ_as_sets']} / -",
+                             "50 items differ in order, TF32 / float32":
+                                 f"{half['differ_in_order']} / {half32.get('differ_in_order', '-')}",
+                             "as a set, TF32 / float32":
+                                 f"{half['differ_as_sets']} / {half32.get('differ_as_sets', '-')}",
                              "every beam differs, TF32 / float32": "-"})  # fmt: skip
             g, h = (
                 tf_rep.get(f"graph_against_direct_{name}"),

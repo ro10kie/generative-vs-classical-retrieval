@@ -603,8 +603,9 @@ generative retriever's tokenizer on Video_Games, validation only. No row of the 
 read.
 
 **The beam search, before and after.** Rung 0 is the search without a cache, rung 1 the search
-as checkpoint 2 left it, rung 2 the search after the profiled changes, each measured alone on an
-H100 at the commit that made it (`scripts/m2_latency.py profile` and `compare`): the first code
+as checkpoint 2 left it, rung 2 the search after the profiled changes, each measured on an H100
+at the commit that made it, with the changes before it in place (`scripts/m2_latency.py profile`
+and `compare`): the first code
 position decoded with one row a case; the self-attention over the cache computed directly
 instead of by a kernel made for long sequences; and the whole search recorded once as a CUDA
 graph and replayed, which removes most of a request's cost of launching kernels. The milliseconds
@@ -730,9 +731,9 @@ replay against the search run directly:
 | NVIDIA H100 80GB HBM3 | 0 | reported | 16384 | 0 / 0 | 0 / 0 | 0 / 0 |
 | NVIDIA H100 80GB HBM3 | 2 | reported | 16384 | 11044 / 73 | 801 / 2 | 16382 / 752 |
 | NVIDIA H100 80GB HBM3 | graph | reported | 16384 | 11044 / 73 | 801 / 2 | 16382 / 752 |
-| NVIDIA H100 80GB HBM3 | half | own | 16384 | 16384 / - | 15362 / - | - |
+| NVIDIA H100 80GB HBM3 | half | own | 16384 | 16384 / 16384 | 15362 / 15370 | - |
 | NVIDIA H100 80GB HBM3 | graph against rung 2 run directly | own | 16384 | - | - | 0 / 0 |
-| NVIDIA H100 80GB HBM3 | half | reported | 16384 | 16384 / - | 14997 / - | - |
+| NVIDIA H100 80GB HBM3 | half | reported | 16384 | 16384 / 16384 | 14997 / 14996 | - |
 | NVIDIA H100 80GB HBM3 | graph against rung 2 run directly | reported | 16384 | - | - | 0 / 0 |
 | NVIDIA L4 | 0 | own | 16384 | 0 / 58 | 0 / 2 | 0 / 58 |
 | NVIDIA L4 | 2 | own | 16384 | 9018 / 60 | 937 / 2 | 9018 / 60 |
@@ -740,9 +741,9 @@ replay against the search run directly:
 | NVIDIA L4 | 0 | reported | 16384 | 0 / 57 | 0 / 4 | 0 / 671 |
 | NVIDIA L4 | 2 | reported | 16384 | 11269 / 74 | 839 / 5 | 16384 / 807 |
 | NVIDIA L4 | graph | reported | 16384 | 11269 / 74 | 839 / 5 | 16384 / 807 |
-| NVIDIA L4 | half | own | 16384 | 16384 / - | 15133 / - | - |
+| NVIDIA L4 | half | own | 16384 | 16384 / 16384 | 15133 / 15137 | - |
 | NVIDIA L4 | graph against rung 2 run directly | own | 16384 | - | - | 0 / 0 |
-| NVIDIA L4 | half | reported | 16384 | 16384 / - | 14753 / - | - |
+| NVIDIA L4 | half | reported | 16384 | 16384 / 16384 | 14753 / 14737 | - |
 | NVIDIA L4 | graph against rung 2 run directly | reported | 16384 | - | - | 0 / 0 |
 <!-- results:m2-identity:end -->
 

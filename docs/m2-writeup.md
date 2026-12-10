@@ -20,11 +20,14 @@ every item. Recall@K and NDCG@K are computed over that full ranking, with no sam
 
 Two categories. Video_Games (25,612 items) is where the pipeline was checked against published
 numbers (SpecGR, arXiv 2410.02939): the test cases match its Table A2; a SASRec of RecBole's
-default sizes reaches a Recall@50 of .0542 and an NDCG@50 of .0174 on the test period, 14% and 7%
+default sizes reaches a Recall@50 of .0542 and an NDCG@50 of .0174 on the test period, 14% and 8%
 above SpecGR's SASRec (.0477 and .0162; the floor was no more than 10% below); and on targets seen
 in training the generative retriever's final configuration reaches a Recall@50 of .1457 against
 its TIGER's .1472 (the floor, again, 10% below). SpecGR's SASRec configuration is not published,
-so a result above its number is not a failure. Home_and_Kitchen (763,636 items,
+so a result above its number is not a failure (test records
+`results/m2/test/Video_Games-sasrec-reference-a9b4095fb8-*.json`, commit 69494fe, and
+`Video_Games-generative-final-07dda125af-*.json`, 2129d82, scored on a laptop CPU from checkpoints
+trained on Modal: SASRec on an L4, the generative retriever on an H100). Home_and_Kitchen (763,636 items,
 21.4 million training rows) is the headline category: 3.19 million validation cases and 3.51
 million test cases, of which 14.9% and 44.6% target an item with no training row ("unseen").
 
@@ -70,7 +73,9 @@ Hugging Face commit `2b6d039`.)
 
 ## Where the rungs lose
 
-On validation (`docs/design.md`, 8.11-o), the order of the rungs is the same at every history
+On validation (`docs/design.md`, 8.11-o; for the generative retriever
+`results/m2/slices/genret-ea6c24f00b-seed*-days365.json`, commit 2af8f5f, on an H100 and two
+H200s), the order of the rungs is the same at every history
 length and whether or not the history holds new items, so no rung's result rests on one slice.
 The generative retriever's misses are decided at the first code: in half of the seen cases the
 beam of 200 holds no item with the target's first code, and there the model ranks that code 31st
@@ -113,8 +118,9 @@ rule's choice (below).*
 - The reported list (200 beams and the window's term) costs almost twelve times what the two-tower's
   exact scoring costs on the same GPU, and a request alone takes almost three times as long.
   At 50 beams the gap is four times. On the L4 container the order is the same.
-- The optimisation divided the search's cost by 2.9 to 3.5 at the largest batches (from the
-  search as checkpoint 2 left it to its CUDA graph) and by four and a half for a request alone. The
+- On the H100 the optimisation divided the search's cost by 2.9 to 3.5 at the largest batches
+  (from the search as checkpoint 2 left it to its CUDA graph) and by four and a half for a request
+  alone; on the L4 by 2.0 to 2.2 and by 8 to 10 (26 to 27 ms against 2.6 to 3.2). The
   design guessed two things (`docs/design.md`, 8.12-e): that nothing would change the order of
   magnitude against the two-tower, which held, and that changes keeping the lists identical
   would gain only 1.2 to 1.5 times at large batches, which did not: the guess counted on the
@@ -129,36 +135,39 @@ rule's choice (below).*
 
 ![The cost of a million requests on each GPU's container; the CPU path also at its cores and memory alone](figures/m2-cost-per-million.png)
 
-Every path is priced at its whole container, GPU included. The two-tower on the CPU uses no GPU,
-so it is also priced at its 8 cores and 64 GiB alone, which is what a CPU-only machine of that
-size would cost on Modal.
+The CPU path's cores-only price is what a CPU-only machine of that size would cost on Modal.
 
-What the optimisation consisted of, each change measured alone against the search as checkpoint
-2 left it (`results/m2/latency/compare-*.json`, `profile-*.json`):
+What the optimisation consisted of, measured on an H100 against the search as checkpoint 2 left
+it, each comparison with the changes before it in place (`results/m2/latency/compare-*.json`,
+`profile-*.json`):
 
 - Where the time went. At the largest batches, 50 of 70 to 76 ms went to the self-attention over
   the cache: one query a row over at most four positions, which PyTorch's fused attention ran with
-  a kernel made for long sequences. A request alone took 11 to 19 ms with the GPU busy 10 to 15%
-  of it (the profiles): the cost of launching a few hundred small kernels one by one, which ties
-  it to the container's host. In the campaign and the step comparisons, the search as checkpoint
-  2 left it took 18 to 19 ms alone in the two H100 containers whose CPU listed AVX2 but not
-  AVX-512, and 10.8 to 12.0 ms in the four that listed AVX-512; its replay from a CUDA graph took
-  2.3 to 2.7 ms in every container that timed it.
+  a kernel made for long sequences. A request alone took 14 to 19 ms in the profiles, with the GPU
+  busy 13 to 15% of it: the cost of launching a few hundred small kernels one by one, which ties
+  it to the container's host. Without the graph a request alone took 10.8 to 12.0 ms in four H100
+  containers of the campaign and the step comparisons and 18 to 19 ms in two others; the two slow
+  ones listed no AVX-512, but a profiling container that did list it also took 17 to 19 ms, so the
+  CPU's flags do not decide it. The replay from a CUDA graph took 2.3 to 2.7 ms in every container
+  that timed it.
 - Three changes: the first position decoded with one row a case instead of one a beam (1.25
-  times faster at the largest batches); the self-attention over the cache computed directly (2.7
-  to 2.9 times at the largest batches, a little slower at small ones); and the search recorded
+  times faster at the largest batches); with it, the self-attention over the cache computed
+  directly (the two together 2.7 to 2.9 times at the largest batches, 0.87 to 0.94 at batches of 1
+  and at 32 with 50 beams); and, with both, the search recorded
   once as a CUDA graph and replayed (a request alone 2.3 to 2.6 ms against 11.0 to 11.4; 3.0 to
   3.3 times at batches of 32). The replay returns the search's own lists, bit for bit.
 - Identical within rounding. Under float32 products, the reported lists of the optimised search
   differ from the original's in order in 60 and 73 of 16,384 cases (50 beams; 200 beams with the
-  term) and as sets in 2 and 2, and Recall@50 and NDCG@10 are the same to five decimals: changing
-  the shapes of the products changes the order of their sums, and near-ties flip.
-- TF32 moves the lists more than any of these changes. Under TF32 products, which every list of
-  the ladder was scored with, the same comparison finds 8,599 and 11,044 cases differing in order
-  and 906 and 801 as sets; Recall@50 at 200 beams with the term is .02728 against .02722 and
+  term) and as sets in 2 and 2 on the H100, 60 and 74 and 2 and 5 on the L4; in a probe outside
+  the repository on the H100, Recall@50 and NDCG@10 were the same to five decimals (the campaign
+  records the counts under float32, not the metrics). Changing the shapes of the products changes
+  the order of their sums, and near-ties flip.
+- Under TF32 products, which every list of the ladder was scored with, the same comparison finds
+  far more: 8,599 and 11,044 cases differing in order and 906 and 801 as sets on the H100; Recall@50 at 200 beams with the term is .02728 against .02722 and
   NDCG@10 the same. Both are well under the .00023 that counts, and come from 16,384 sampled
   validation cases, not all of them.
-- Half precision (bfloat16) from the CUDA graph is another 1.3 to 1.7 times faster, and its
+- Half precision (bfloat16) from the CUDA graph is another 1.3 to 1.7 times faster on the H100
+  (1.3 to 1.9 on the L4), and its
   lists are not those of float32: no case keeps its 50 items in the same order, 96% of the items
   are in common, and Recall@50 is a little lower at 50 beams (.0216 against .0221).
 
@@ -176,7 +185,8 @@ On Video_Games, validation only, the frozen decoder configuration with three see
 
 (`results/m2/valid/genret-{13a9051f7f,b19022eaf1,70a98e207a,1028334d11}-seed{0,1,2}.json`, from
 commits `66f4c57` and `9fb6320` (residual k-means, checkpoint 2), `da35cf6` (RQ-VAE), `3f1e50e`
-(control) and `6bf3426` (images); each run on one NVIDIA H100 on Modal, PyTorch 2.15.0, CUDA 13.2.
+(control) and `6bf3426` (images); each run on one NVIDIA H100 on Modal, PyTorch 2.15.0, CUDA 13.2;
+the image vectors were made on an L4 (`results/m2/images/Video_Games-embed.json`, ee5026b).
 These training records name the GPU, not the CPU; the tokenizers' statistics are in
 `results/m2/codes/`.)
 
@@ -218,10 +228,12 @@ These training records name the GPU, not the CPU; the tokenizers' statistics are
 - One seed of each model is timed; the cost is that of seed 0's checkpoints.
 - The campaign was run twice: the first run's records named no CPU (the containers report
   "unknown") and counted differences in the search's output rather than in the reported lists.
-  The numbers here are the rerun's. Its lists and metrics are the first run's; its times at the
-  largest batches are within 1.5% on the H100 and 7% on the L4, while the times that depend on
-  the host's CPU moved more (a request alone without the graph; the index on the CPU, whose cost
-  row served 7,678 cases a second in the first run). `docs/design.md`, 8.12-i, gives both.
+  The numbers here are the rerun's. The decoder's and the exact scorings' lists and metrics are
+  the first run's; the HNSW indexes were built again in each container, and their shares of the
+  exact lists moved by at most .004. Its times at the largest batches are within 5% on the H100
+  and 7% on the L4, while the times that depend on the host's CPU moved more (a request alone
+  without the graph; the index on the CPU, whose cost row served 7,678 cases a second in the
+  first run). `docs/design.md`, 8.12-i, gives both.
 - No result on Electronics or any other category; images on Video_Games only.
 - The LLM arm of the original plan (checkpoint 5) is not part of this draft.
 
