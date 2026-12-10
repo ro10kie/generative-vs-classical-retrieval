@@ -4,7 +4,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 
 ## 2026-12-10 (the two write-ups checked against the records, revised and renamed)
 
-**Tried.** Every number of `docs/m1-writeup.md` and `docs/m2-writeup.md` was checked against the tables of `docs/results.md` and the records under `results/`. Both were then revised for readers outside the project (a summary of the findings at the top, how each system works, project-internal terms replaced or defined, hardware and commits in a note at the end of each section) and renamed `docs/m1-blog.md` and `docs/m2-blog.md`. Earlier entries and `docs/design.md` name them by their old paths.
+**Tried.** Every number of `docs/m1-writeup.md` and `docs/m2-writeup.md` was checked against the tables of `docs/results.md` and the records under `results/`. Both were then revised for readers outside the project (a summary of the findings at the top, how each system works, project-internal terms replaced or defined, hardware and commits in a note at the end of each section) and renamed `docs/m1-blog.md` and `docs/m2-blog.md`. The paths in earlier entries and in `docs/design.md` were updated to the new names.
 
 **Found.**
 - Milestone 1: no number differed from its record. Two statements were made exact: the reproduced notebook scores 0.5646 run as it ran, without padding, and 0.5647 with padding as intended; and the two-tower configuration frozen on 2026-12-04, never scored on the test week on the click-only protocol, did enter Kaggle late submission 4 (private 0.59417 against 0.59190 with the first configuration's candidates), a reading of the test week through the re-ranker.
@@ -18,7 +18,7 @@ Dated log of what was tried, what happened, what was found, what failed, technic
 
 **Technical decisions.** The LLM arm, a small open LLM fine-tuned with LoRA to generate the same semantic IDs on Video_Games, is dropped (`docs/design.md`, 8.1). It would have run at 25,612 items where the question is asked at 763,636; the direction of its cost follows from the decoder's, which at 12.5M parameters costs $0.21 a million requests against $0.02 for the two-tower's exact scoring on the same container; and, trained on the same rows to generate the same codes, it was not aimed at the unseen targets that no reported list finds (an expectation, not measured). No pretrained LLM is measured as the generator, in quality or in cost. Considered in its place and not taken: a validation-only analysis of lists that keep some places for items near in text.
 
-**Next.** Nothing further is built in milestone 2; `docs/m2-writeup.md` stays a draft.
+**Next.** Nothing further is built in milestone 2; `docs/m2-blog.md` stays a draft.
 
 ## 2026-12-09 (milestone 2, checkpoint 4: the optimised search, the campaign, the ablations)
 

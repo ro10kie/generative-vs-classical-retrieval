@@ -1937,7 +1937,7 @@ Rejected ways to make it cheaper: Electronics as the headline (8.9-e; the larger
 3. The campaign: about an hour of an H100 container and half an hour of an L4, about $7.
 4. The RQ-VAE and its three runs, about $10.
 5. The images: the download, the encoder (minutes of a GPU) and three runs, about $11.
-6. Notebook `m2_07` (the optimisation's steps and the two ablations; the campaign stays a script), the README, and the draft of `docs/m2-writeup.md`.
+6. Notebook `m2_07` (the optimisation's steps and the two ablations; the campaign stays a script), the README, and the draft of `docs/m2-blog.md`.
 
 About $28 in all, before reruns.
 
@@ -1946,7 +1946,7 @@ Where things go:
 - The campaign is a script (`scripts/m2_latency.py`) over a harness in the package (`gvcr.m2.latency`): the sample, a row's timing, the check of identical outputs, the ANN rows, and the functions that draw its figures. A record a container goes to `results/m2/latency/`, with every row, the hardware, the commit, and the prices with the date they were read.
 - The README's tables of the campaign are made from those records by `scripts/make_results_table.py`, and two figures by `scripts/make_figures.py`: cases a second against batch size for the three rungs and the two-tower, and the cost of a million requests for each path on each GPU.
 - The ablations' runs are validation records like every other (`results/m2/valid/`), each under a configuration section of its own, and rows of a table of their own in the README.
-- The draft of `docs/m2-writeup.md`: the question in one sentence; the split and the protocol; the ladder on Home_and_Kitchen over all, seen and unseen targets; the error analysis; the cost of decoding against the two-tower, with a figure; the two ablations; what failed; what is not shown.
+- The draft of `docs/m2-blog.md`: the question in one sentence; the split and the protocol; the ladder on Home_and_Kitchen over all, seen and unseen targets; the error analysis; the cost of decoding against the two-tower, with a figure; the two ablations; what failed; what is not shown.
 
 **8.12-i What was measured, and where it departs from this section (2026-12-09).** Validation cases only. Records: `results/m2/latency/` (the profiles, the comparisons of each step, the campaign's records), `results/m2/valid/` and `results/m2/codes/` (the ablations); the README's tables and figures are made from them.
 
