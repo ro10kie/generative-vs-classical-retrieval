@@ -1,7 +1,7 @@
 # Generative retrieval with semantic IDs against a classical ladder: a lead too small to count, at almost twelve times the decoding cost
 
 *Part 2 of 2. Part 1 builds the classical side, end to end, on another dataset:
-[`m1-writeup.md`](m1-writeup.md).*
+[`m1-blog.md`](m1-blog.md).*
 
 **Question.** On one dataset and one protocol, what does a semantic-ID generative retriever gain
 and cost against a tuned classical ladder: in recall over all targets, in recall on items unseen

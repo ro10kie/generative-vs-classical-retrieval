@@ -2,6 +2,18 @@
 
 Dated log of what was tried, what happened, what was found, what failed, technical decisions, and what is next. Newest entry first. Failed attempts stay in the log.
 
+## 2026-12-10 (the two write-ups checked against the records, revised and renamed)
+
+**Tried.** Every number of `docs/m1-writeup.md` and `docs/m2-writeup.md` was checked against the tables of `docs/results.md` and the records under `results/`. Both were then revised for readers outside the project (a summary of the findings at the top, how each system works, project-internal terms replaced or defined, hardware and commits in a note at the end of each section) and renamed `docs/m1-blog.md` and `docs/m2-blog.md`. Earlier entries and `docs/design.md` name them by their old paths.
+
+**Found.**
+- Milestone 1: no number differed from its record. Two statements were made exact: the reproduced notebook scores 0.5646 run as it ran, without padding, and 0.5647 with padding as intended; and the two-tower configuration frozen on 2026-12-04, never scored on the test week on the click-only protocol, did enter Kaggle late submission 4 (private 0.59417 against 0.59190 with the first configuration's candidates), a reading of the test week through the re-ranker.
+- Milestone 2: five statements did not match the records and were set to them. Three seeds are those of each frozen configuration and each ablation; many configurations tried on the way have one. The order of the rungs by slice has one exception: where every item of the history is new (0.5% of the validation cases) the content two-tower is ahead of the generative retriever (.00204 against .00186 in NDCG@10). A request alone replayed from the CUDA graph took 2.3 to 2.7 ms on the H100 containers, not up to 2.8. The RQ-VAE's items alone with their codes are 36%, not 37% (0.365 rounded twice). In the corrected profile a request alone took 17 to 19 ms with the GPU busy 14 to 15%; the 14 ms came from the earlier profile whose kernel times were counted twice. The self-attention over the cache took 49 of 70 to 76 ms at the largest batches, not 50.
+- Milestone 2: the write-up now says that two Video_Games test results were voided and evaluated again (they are in `results/m2/heldout_log.jsonl`).
+- A new table in the blog post, from `results/m2/slices/genret-ea6c24f00b-seed*-days365.json` (means over the three seeds, equal to the table of `docs/design.md`, 8.11-o): how many of a target's four codes the beam of 200 reaches.
+
+**Failed.** One statement of the milestone 2 write-up, a probe of the search's consistency on 256 cases, has no record in `results/`, this log or the design; it was removed.
+
 ## 2026-12-10 (milestone 2: the LLM arm dropped from the scope)
 
 **Technical decisions.** The LLM arm, a small open LLM fine-tuned with LoRA to generate the same semantic IDs on Video_Games, is dropped (`docs/design.md`, 8.1). It would have run at 25,612 items where the question is asked at 763,636; the direction of its cost follows from the decoder's, which at 12.5M parameters costs $0.21 a million requests against $0.02 for the two-tower's exact scoring on the same container; and, trained on the same rows to generate the same codes, it was not aimed at the unseen targets that no reported list finds (an expectation, not measured). No pretrained LLM is measured as the generator, in quality or in cost. Considered in its place and not taken: a validation-only analysis of lists that keep some places for items near in text.

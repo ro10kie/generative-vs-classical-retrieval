@@ -1,4 +1,4 @@
-"""Draw the figures for the README, docs/results.md and the write-ups from the result files.
+"""Draw the figures for the README, docs/results.md and the blog posts from the result files.
 
     uv run python scripts/make_figures.py [--grid grid-1]     # M1, from results/m1/
     uv run python scripts/make_figures.py --milestone m2      # M2 checkpoint 4, results/m2/

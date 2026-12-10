@@ -1,7 +1,7 @@
 # A classical recommender, end to end: what a tuned multi-stage pipeline gains and costs on OTTO
 
 *Part 1 of 2. Part 2 sets a generative retriever against a classical ladder on another dataset:
-[`m2-writeup.md`](m2-writeup.md).*
+[`m2-blog.md`](m2-blog.md).*
 
 **Question.** At real e-commerce scale, what does semantic-ID generative retrieval gain and cost
 compared with well-tuned classical methods?

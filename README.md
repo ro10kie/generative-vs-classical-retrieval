@@ -18,7 +18,7 @@ The study has two milestones:
 |---|---|
 | [`docs/design.md`](docs/design.md) | the design record: question, scope, data, evaluation protocol, architecture, and every design choice with its options and the rejected ones |
 | [`docs/results.md`](docs/results.md) | every generated results table, with what each column means and how it was measured |
-| [`docs/m1-writeup.md`](docs/m1-writeup.md), [`docs/m2-writeup.md`](docs/m2-writeup.md) | the two write-ups (drafts) |
+| [`docs/m1-blog.md`](docs/m1-blog.md), [`docs/m2-blog.md`](docs/m2-blog.md) | the two blog posts |
 | [`WORKLOG.md`](WORKLOG.md) | what was tried, in order, including what failed |
 
 ## Headline results
@@ -210,7 +210,7 @@ training rows, which never reads the real validation or test period.
 | `serving/` | the C++ online retrieval path ([`serving/README.md`](serving/README.md)) |
 | `streaming/` | the Kafka + Flink session-feature job ([`streaming/README.md`](streaming/README.md)) |
 | `tests/` | tests; `tests/reference/` holds the organizers' scripts, unmodified |
-| `docs/` | design, results, write-ups, figures |
+| `docs/` | design, results, blog posts, figures |
 
 ## Data
 

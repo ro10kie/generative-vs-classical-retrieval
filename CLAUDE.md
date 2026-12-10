@@ -49,7 +49,7 @@ are listed in `README.md` under "Reproducing"; each script's docstring lists its
 
 ## Rules that protect the results
 
-- A number in the README, `docs/` or a write-up comes from a record under `results/` written by a
+- A number in the README, `docs/` or a blog post comes from a record under `results/` written by a
   run function (configuration, its hash, seed, commit, environment). Records from a smoke run or
   from a tree with uncommitted changes in `src/`, `scripts/` or `configs/` are marked and do not
   count: commit before a run whose numbers will be reported.
@@ -127,5 +127,5 @@ are listed in `README.md` under "Reproducing"; each script's docstring lists its
   its section numbers (for example 8.3-d): sections are never renumbered or removed.
 - `docs/results.md`: every generated table. `README.md`: headline results, how they are verified
   and reproduced.
-- `docs/m1-writeup.md`, `docs/m2-writeup.md`: the write-ups.
+- `docs/m1-blog.md`, `docs/m2-blog.md`: the blog posts.
 - `WORKLOG.md`: what was tried, found and failed, by date.
