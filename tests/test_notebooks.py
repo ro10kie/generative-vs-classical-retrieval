@@ -1,4 +1,4 @@
-"""Committed notebooks are thin, clean and free of local details (CLAUDE.md, section 7)."""
+"""Committed notebooks are thin, clean and free of local details."""
 
 import json
 import re

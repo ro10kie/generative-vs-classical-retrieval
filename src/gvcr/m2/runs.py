@@ -1,5 +1,5 @@
 """Run functions of milestone 2's rungs: what scripts/m2_*.py and notebooks/m2_*
-call. Each writes a result file with its configuration, seed and commit (CLAUDE.md, section 7):
+call. Each writes a result file with its configuration, seed and commit:
 validation results to <results_dir>/valid/, test-period results only through gvcr.m2.heldout.
 """
 

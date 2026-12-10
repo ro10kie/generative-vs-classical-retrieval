@@ -18,7 +18,7 @@ item embeddings; weights drawn from N(0, 0.02). It differs in four ways:
   after `patience` epochs without one; RecBole's `early_stopping` (recbole/utils/utils.py) also
   counts an equal value and stops after `stopping_step` + 1 such epochs.
 
-Training checkpoints after every epoch and resumes from the checkpoint (CLAUDE.md, section 8).
+Training checkpoints after every epoch and resumes from the checkpoint.
 The checkpoint records the digest of the training code for each stretch of epochs; an unfinished
 run is not resumed with other training code, and the result lists the stretches.
 Each epoch ends with the validation metrics; training stops after `patience` epochs without a
