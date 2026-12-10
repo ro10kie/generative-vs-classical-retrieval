@@ -655,37 +655,37 @@ of the day named; the CPU row also at the price of its cores and memory alone.
 <!-- results:m2-latency:start -->
 | GPU | path | request alone, ms | p99, ms | best cases/s | at batch | $ per million | $ per million, cores only | not fitting | prices read |
 |---|---|---|---|---|---|---|---|---|---|
-| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 50 beams | 19.50 | 20.19 | 2,366 | 512 | 0.61 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 200 beams + term | 20.25 | 22.60 | 600 | 128 | 2.40 | - | 512 | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 50 beams | 18.23 | 20.41 | 6,731 | 512 | 0.21 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 200 beams + term | 19.12 | 19.68 | 1,879 | 512 | 0.77 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 50 beams | 18.15 | 19.35 | 17,890 | 512 | 0.08 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 200 beams + term | 18.86 | 20.39 | 6,489 | 512 | 0.22 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 50 beams | 2.43 | 2.48 | 19,528 | 512 | 0.07 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 200 beams + term | 2.67 | 2.74 | 6,642 | 512 | 0.22 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 50 beams | 1.82 | 1.92 | 31,418 | 512 | 0.05 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 200 beams + term | 2.01 | 2.09 | 10,401 | 512 | 0.14 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 100 beams (published setting) | - | - | 1,170 | 128 | 1.23 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 100 beams (published setting) | - | - | 3,170 | 128 | 0.45 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 100 beams (published setting) | - | - | 5,839 | 128 | 0.25 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 100 beams (published setting) | - | - | 9,986 | 128 | 0.14 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | two-tower, exact on the GPU | 0.98 | 1.00 | 77,177 | 2048 | 0.02 | - | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 2.34 | 3.68 | 7,678 | 2048 | 0.19 | 0.03 | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 1.94 | 2.06 | 515 | 1 | 2.79 | 0.48 | - | 2026-12-09 |
-| NVIDIA H100 80GB HBM3 | two-tower on the CPU, exact, no index, all cores | 53.19 | 96.22 | 971 | 512 | 1.48 | 0.25 | - | 2026-12-09 |
-| NVIDIA L4 | beam search, no cache (0), 50 beams | 26.76 | 29.99 | 414 | 32 | 1.09 | - | 512 | 2026-12-09 |
-| NVIDIA L4 | beam search, no cache (0), 200 beams + term | 27.80 | 29.81 | 103 | 32 | 4.38 | - | 128, 512 | 2026-12-09 |
-| NVIDIA L4 | beam search, checkpoint 2 (1), 50 beams | 25.47 | 27.39 | 1,278 | 512 | 0.35 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, checkpoint 2 (1), 200 beams + term | 25.38 | 28.60 | 371 | 32 | 1.22 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, changes 1-2 (2), 50 beams | 26.54 | 28.68 | 2,439 | 512 | 0.19 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, changes 1-2 (2), 200 beams + term | 26.97 | 29.09 | 759 | 32 | 0.60 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, CUDA graph (2), 50 beams | 2.61 | 2.70 | 3,004 | 32 | 0.15 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, CUDA graph (2), 200 beams + term | 3.21 | 3.32 | 885 | 32 | 0.51 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, CUDA graph, bfloat16, 50 beams | 2.06 | 2.14 | 5,207 | 32 | 0.09 | - | - | 2026-12-09 |
-| NVIDIA L4 | beam search, CUDA graph, bfloat16, 200 beams + term | 2.34 | 2.43 | 1,574 | 32 | 0.29 | - | - | 2026-12-09 |
-| NVIDIA L4 | two-tower, exact on the GPU | 2.75 | 2.84 | 10,129 | 2048 | 0.04 | - | - | 2026-12-09 |
-| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 2.86 | 3.90 | 8,286 | 2048 | 0.05 | 0.03 | - | 2026-12-09 |
-| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 3.34 | 4.35 | 295 | 1 | 1.54 | 0.84 | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 50 beams | 11.38 | 11.68 | 2,395 | 512 | 0.60 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 200 beams + term | 11.94 | 12.05 | 609 | 128 | 2.36 | - | 512 | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 50 beams | 10.83 | 10.91 | 6,800 | 512 | 0.21 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 200 beams + term | 11.37 | 11.61 | 1,891 | 512 | 0.76 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 50 beams | 11.45 | 12.09 | 18,652 | 512 | 0.08 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 200 beams + term | 11.94 | 12.07 | 6,562 | 512 | 0.22 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 50 beams | 2.31 | 2.36 | 19,777 | 512 | 0.07 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 200 beams + term | 2.54 | 2.59 | 6,696 | 512 | 0.21 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 50 beams | 1.70 | 1.75 | 31,783 | 512 | 0.05 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph, bfloat16, 200 beams + term | 1.90 | 1.94 | 10,485 | 512 | 0.14 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, no cache (0), 100 beams (published setting) | - | - | 1,192 | 128 | 1.21 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, checkpoint 2 (1), 100 beams (published setting) | - | - | 3,350 | 128 | 0.43 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, changes 1-2 (2), 100 beams (published setting) | - | - | 8,141 | 128 | 0.18 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | beam search, CUDA graph (2), 100 beams (published setting) | - | - | 10,137 | 128 | 0.14 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower, exact on the GPU | 0.89 | 0.92 | 77,918 | 2048 | 0.02 | - | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 1.70 | 1.96 | 6,403 | 128 | 0.22 | 0.04 | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 2.22 | 2.43 | 449 | 1 | 3.21 | 0.55 | - | 2026-12-09 |
+| NVIDIA H100 80GB HBM3 | two-tower on the CPU, exact, no index, all cores | 10.51 | 13.67 | 520 | 512 | 2.77 | 0.47 | - | 2026-12-09 |
+| NVIDIA L4 | beam search, no cache (0), 50 beams | 27.16 | 28.78 | 400 | 32 | 1.13 | - | 512 | 2026-12-09 |
+| NVIDIA L4 | beam search, no cache (0), 200 beams + term | 27.60 | 31.41 | 100 | 32 | 4.53 | - | 128, 512 | 2026-12-09 |
+| NVIDIA L4 | beam search, checkpoint 2 (1), 50 beams | 25.95 | 27.71 | 1,236 | 512 | 0.37 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, checkpoint 2 (1), 200 beams + term | 27.14 | 29.20 | 359 | 32 | 1.26 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, changes 1-2 (2), 50 beams | 26.98 | 30.91 | 2,402 | 512 | 0.19 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, changes 1-2 (2), 200 beams + term | 27.13 | 29.82 | 741 | 32 | 0.61 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph (2), 50 beams | 2.61 | 2.74 | 2,891 | 32 | 0.16 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph (2), 200 beams + term | 3.22 | 3.36 | 865 | 32 | 0.52 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph, bfloat16, 50 beams | 2.06 | 2.14 | 4,988 | 32 | 0.09 | - | - | 2026-12-09 |
+| NVIDIA L4 | beam search, CUDA graph, bfloat16, 200 beams + term | 2.33 | 2.40 | 1,528 | 32 | 0.30 | - | - | 2026-12-09 |
+| NVIDIA L4 | two-tower, exact on the GPU | 2.72 | 2.98 | 10,074 | 2048 | 0.04 | - | - | 2026-12-09 |
+| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, all cores | 3.01 | 3.94 | 7,721 | 2048 | 0.06 | 0.03 | - | 2026-12-09 |
+| NVIDIA L4 | two-tower on the CPU, top 20000 by prior + cosine top 100, re-ranked, 1 thread | 3.32 | 4.34 | 291 | 1 | 1.56 | 0.85 | - | 2026-12-09 |
 <!-- results:m2-latency:end -->
 
 ![Cases a second by batch size on the H100](docs/figures/m2-decoding-throughput.png)
@@ -705,16 +705,16 @@ scoring with no index. Share, Recall@50 and NDCG@10 on the first 16,384 cases:
 | GPU | configuration | share of exact | recall@50 | ndcg@10 | best cases/s | request alone, 1 thread, ms | cost row |
 |---|---|---|---|---|---|---|---|
 | NVIDIA H100 80GB HBM3 | exact on the GPU | 1 | 0.0261 | 0.0048 | - | - |  |
-| NVIDIA H100 80GB HBM3 | inner-product index ef 2048 (given up) | 0.454 | 0.0191 | 0.0047 | 2,069 | 4.183 |  |
-| NVIDIA H100 80GB HBM3 | index of one length, ef 512 | 0.801 | 0.0245 | 0.0047 | 4,711 | 2.503 |  |
-| NVIDIA H100 80GB HBM3 | index of one length, ef 1024 | 0.896 | 0.0254 | 0.0047 | 2,649 | 3.439 |  |
-| NVIDIA H100 80GB HBM3 | index of one length, ef 2048 | 0.955 | 0.0258 | 0.0048 | 1,580 | 5.337 |  |
-| NVIDIA H100 80GB HBM3 | index of one length, ef 4096 | 0.983 | 0.0258 | 0.0047 | 770 | 9.292 |  |
-| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 100, re-ranked | 0.891 | 0.0257 | 0.0048 | 10,383 | 1.685 |  |
-| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 500, re-ranked | 0.971 | 0.0261 | 0.0048 | 4,705 | 2.358 |  |
-| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 100, re-ranked | 0.966 | 0.0261 | 0.0048 | 7,678 | 1.935 | yes |
-| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 500, re-ranked | 0.995 | 0.0261 | 0.0048 | 4,181 | 2.722 |  |
-| NVIDIA H100 80GB HBM3 | exact, no index | 0.999 | 0.0261 | 0.0048 | 971 | - |  |
+| NVIDIA H100 80GB HBM3 | inner-product index ef 2048 (given up) | 0.453 | 0.0188 | 0.0046 | 3,213 | 3.714 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 512 | 0.798 | 0.0240 | 0.0047 | 7,795 | 2.148 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 1024 | 0.892 | 0.0256 | 0.0048 | 5,017 | 2.835 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 2048 | 0.953 | 0.0258 | 0.0048 | 2,936 | 4.129 |  |
+| NVIDIA H100 80GB HBM3 | index of one length, ef 4096 | 0.982 | 0.0258 | 0.0047 | 1,577 | 6.286 |  |
+| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 100, re-ranked | 0.891 | 0.0258 | 0.0048 | 12,153 | 1.791 |  |
+| NVIDIA H100 80GB HBM3 | top 5000 by prior + cosine top 500, re-ranked | 0.971 | 0.0260 | 0.0048 | 4,475 | 2.526 |  |
+| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 100, re-ranked | 0.966 | 0.0261 | 0.0048 | 6,403 | 2.224 | yes |
+| NVIDIA H100 80GB HBM3 | top 20000 by prior + cosine top 500, re-ranked | 0.995 | 0.0261 | 0.0048 | 3,894 | 2.889 |  |
+| NVIDIA H100 80GB HBM3 | exact, no index | 0.999 | 0.0261 | 0.0048 | 520 | - |  |
 <!-- results:m2-ann:end -->
 
 **Identical within rounding.** Each rung's reported 50 items against rung 1's on the first 16,384
@@ -724,18 +724,26 @@ replay against the search run directly:
 <!-- results:m2-identity:start -->
 | GPU | rung against rung 1 | list | cases | 50 items differ in order, TF32 / float32 | as a set, TF32 / float32 | every beam differs, TF32 / float32 |
 |---|---|---|---|---|---|---|
-| NVIDIA H100 80GB HBM3 | 0 | own | 16384 | - / - | - / - | 0 / 0 |
-| NVIDIA H100 80GB HBM3 | 2 | own | 16384 | - / - | - / - | 8599 / 60 |
-| NVIDIA H100 80GB HBM3 | graph | own | 16384 | - / - | - / - | 8599 / 60 |
-| NVIDIA H100 80GB HBM3 | 0 | reported | 16384 | - / - | - / - | 0 / 0 |
-| NVIDIA H100 80GB HBM3 | 2 | reported | 16384 | - / - | - / - | 16382 / 752 |
-| NVIDIA H100 80GB HBM3 | graph | reported | 16384 | - / - | - / - | 16382 / 752 |
-| NVIDIA L4 | 0 | own | 16384 | - / - | - / - | 0 / 58 |
-| NVIDIA L4 | 2 | own | 16384 | - / - | - / - | 9018 / 60 |
-| NVIDIA L4 | graph | own | 16384 | - / - | - / - | 9018 / 60 |
-| NVIDIA L4 | 0 | reported | 16384 | - / - | - / - | 0 / 671 |
-| NVIDIA L4 | 2 | reported | 16384 | - / - | - / - | 16384 / 807 |
-| NVIDIA L4 | graph | reported | 16384 | - / - | - / - | 16384 / 807 |
+| NVIDIA H100 80GB HBM3 | 0 | own | 16384 | 0 / 0 | 0 / 0 | 0 / 0 |
+| NVIDIA H100 80GB HBM3 | 2 | own | 16384 | 8599 / 60 | 906 / 2 | 8599 / 60 |
+| NVIDIA H100 80GB HBM3 | graph | own | 16384 | 8599 / 60 | 906 / 2 | 8599 / 60 |
+| NVIDIA H100 80GB HBM3 | 0 | reported | 16384 | 0 / 0 | 0 / 0 | 0 / 0 |
+| NVIDIA H100 80GB HBM3 | 2 | reported | 16384 | 11044 / 73 | 801 / 2 | 16382 / 752 |
+| NVIDIA H100 80GB HBM3 | graph | reported | 16384 | 11044 / 73 | 801 / 2 | 16382 / 752 |
+| NVIDIA H100 80GB HBM3 | half | own | 16384 | 16384 / - | 15362 / - | - |
+| NVIDIA H100 80GB HBM3 | graph against rung 2 run directly | own | 16384 | - | - | 0 / 0 |
+| NVIDIA H100 80GB HBM3 | half | reported | 16384 | 16384 / - | 14997 / - | - |
+| NVIDIA H100 80GB HBM3 | graph against rung 2 run directly | reported | 16384 | - | - | 0 / 0 |
+| NVIDIA L4 | 0 | own | 16384 | 0 / 58 | 0 / 2 | 0 / 58 |
+| NVIDIA L4 | 2 | own | 16384 | 9018 / 60 | 937 / 2 | 9018 / 60 |
+| NVIDIA L4 | graph | own | 16384 | 9018 / 60 | 937 / 2 | 9018 / 60 |
+| NVIDIA L4 | 0 | reported | 16384 | 0 / 57 | 0 / 4 | 0 / 671 |
+| NVIDIA L4 | 2 | reported | 16384 | 11269 / 74 | 839 / 5 | 16384 / 807 |
+| NVIDIA L4 | graph | reported | 16384 | 11269 / 74 | 839 / 5 | 16384 / 807 |
+| NVIDIA L4 | half | own | 16384 | 16384 / - | 15133 / - | - |
+| NVIDIA L4 | graph against rung 2 run directly | own | 16384 | - | - | 0 / 0 |
+| NVIDIA L4 | half | reported | 16384 | 16384 / - | 14753 / - | - |
+| NVIDIA L4 | graph against rung 2 run directly | reported | 16384 | - | - | 0 / 0 |
 <!-- results:m2-identity:end -->
 
 **Two ablations of the tokenizer, Video_Games, validation.** The frozen generative configuration

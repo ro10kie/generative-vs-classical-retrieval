@@ -5,8 +5,7 @@ and cost against a tuned classical ladder: in recall over all targets, in recall
 in training, and in the cost of decoding against a two-tower model with nearest-neighbour search?
 
 *Draft of checkpoint 4. Every number here comes from a record in `results/m2/` made by a script of
-this repository, with its commit, configuration and seed; the campaign's numbers are checked
-against its rerun's records before this draft is final. Design decisions and the
+this repository, with its commit, configuration and seed. Design decisions and the
 alternatives rejected are in [`design.md`](design.md), section 8; what was tried and what failed,
 day by day, is in [`WORKLOG.md`](../WORKLOG.md).*
 
@@ -92,26 +91,30 @@ two-tower (seed 0). One container with an H100, 8 cores and 64 GiB times the ful
 an L4 the headline rows. Batches run one after another; there is no queue, network or arrival
 process. Each row is the median of three shuffled repeats.
 
-*[Numbers below: first campaign; to be checked against the rerun's records.]*
-
 | On the H100 | A request alone | Cases a second, best batch | $ a million requests |
 |---|---|---|---|
-| Beam search as checkpoint 2 left it, 200 beams + term | 19.1 ms | 1,879 | 0.77 |
-| Optimised, from its CUDA graph, 200 beams + term | 2.7 ms | 6,642 | 0.22 |
-| Optimised, from its CUDA graph, 50 beams | 2.4 ms | 19,528 | 0.07 |
-| Content two-tower, exact on the GPU | 0.98 ms | 77,177 | 0.02 |
-| Content two-tower, index on the CPU (8 threads) | 1.9 ms (1 thread) | 7,678 | 0.19 (0.03 for its cores alone) |
+| Beam search as checkpoint 2 left it, 200 beams + term | 11.4 ms | 1,891 | 0.76 |
+| Optimised, from its CUDA graph, 200 beams + term | 2.5 ms | 6,696 | 0.21 |
+| Optimised, from its CUDA graph, 50 beams | 2.3 ms | 19,777 | 0.07 |
+| Content two-tower, exact on the GPU | 0.89 ms | 77,918 | 0.02 |
+| Content two-tower, index on the CPU (8 threads) | 1.7 ms (2.2 on 1 thread) | 6,403 | 0.22 (0.04 for its cores alone) |
 
-*[Records, commit and hardware: to be filled from the rerun's records: the GPU, the CPU's vendor
-and family and model numbers, PyTorch and CUDA versions, and the date the prices were read.]*
+*Records `results/m2/latency/Home_and_Kitchen-H100-grid-20261209T221144-c7e8d1.json` (commit
+d4ffa97) and `Home_and_Kitchen-L4-headline-20261209T231827-33e178.json` (5f86c91, the same timing
+code), made by `scripts/m2_latency.py run` on Modal: an NVIDIA H100 80GB HBM3 with a GenuineIntel
+CPU of family 6, model 143 (Sapphire Rapids; AVX-512); an NVIDIA L4 with a GenuineIntel CPU of
+family 6, model 85 (AVX-512 with VNNI); 8 cores and 64 GiB each; PyTorch 2.15.0, CUDA 13.2, TF32
+products; prices read from modal.com/pricing on 2026-12-09 (H100 container $5.18 an hour, L4
+container $1.63). The best batch is the one with the most cases a second; the CPU row is the
+rule's choice (below).*
 
 ![Cases a second by batch size on the H100](figures/m2-decoding-throughput.png)
 
-- The reported list (200 beams and the window's term) costs eleven times what the two-tower's
+- The reported list (200 beams and the window's term) costs almost twelve times what the two-tower's
   exact scoring costs on the same GPU, and a request alone takes almost three times as long.
   At 50 beams the gap is four times. On the L4 container the order is the same.
 - The optimisation divided the search's cost by 2.9 to 3.5 at the largest batches (from the
-  search as checkpoint 2 left it to its CUDA graph) and by about seven for a request alone. The
+  search as checkpoint 2 left it to its CUDA graph) and by four and a half for a request alone. The
   design guessed two things (`docs/design.md`, 8.12-e): that nothing would change the order of
   magnitude against the two-tower, which held, and that changes keeping the lists identical
   would gain only 1.2 to 1.5 times at large batches, which did not: the guess counted on the
@@ -120,9 +123,9 @@ and family and model numbers, PyTorch and CUDA versions, and the date the prices
   suggests, because the score adds a popularity prior to a cosine: an index over the vectors
   with the prior as one more coordinate returned less than half of the exact lists' items. Two
   ways do better: the vectors made of one length by one more coordinate (Bachrach et al., 2014)
-  in a Euclidean index (.955 of the exact lists at ef 2,048), and the 20,000 items of the highest
+  in a Euclidean index (.953 of the exact lists at ef 2,048), and the 20,000 items of the highest
   prior with a cosine index's first 100, re-ranked exactly (.966, and the fastest of those above
-  95%). On 8 CPU threads this serves 7,678 cases a second.
+  95%). On 8 CPU threads this serves 6,403 cases a second.
 
 ![The cost of a million requests on each GPU's container; the CPU path also at its cores and memory alone](figures/m2-cost-per-million.png)
 
@@ -135,8 +138,12 @@ What the optimisation consisted of, each change measured alone against the searc
 
 - Where the time went. At the largest batches, 50 of 70 to 76 ms went to the self-attention over
   the cache: one query a row over at most four positions, which PyTorch's fused attention ran with
-  a kernel made for long sequences. A request alone took 11 to 19 ms with the GPU busy 14% of it:
-  the cost of launching a few hundred small kernels one by one.
+  a kernel made for long sequences. A request alone took 11 to 19 ms with the GPU busy 10 to 15%
+  of it (the profiles): the cost of launching a few hundred small kernels one by one, which ties
+  it to the container's host. In the campaign and the step comparisons, the search as checkpoint
+  2 left it took 18 to 19 ms alone in the two H100 containers whose CPU listed AVX2 but not
+  AVX-512, and 10.8 to 12.0 ms in the four that listed AVX-512; its replay from a CUDA graph took
+  2.3 to 2.7 ms in every container that timed it.
 - Three changes: the first position decoded with one row a case instead of one a beam (1.25
   times faster at the largest batches); the self-attention over the cache computed directly (2.7
   to 2.9 times at the largest batches, a little slower at small ones); and the search recorded
@@ -146,12 +153,12 @@ What the optimisation consisted of, each change measured alone against the searc
   differ from the original's in order in 60 and 73 of 16,384 cases (50 beams; 200 beams with the
   term) and as sets in 2 and 2, and Recall@50 and NDCG@10 are the same to five decimals: changing
   the shapes of the products changes the order of their sums, and near-ties flip.
-- TF32 matters more than any of these changes. The same search under TF32 and under float32
-  products returns lists that differ in order in 12,136 and 14,039 of the 16,384 cases, and as
-  sets in 1,756 and 1,530; Recall@50 moves by .00007 and NDCG@10 by .00002. Every list of the
-  ladder was scored under TF32; these differences are well under the .00023 that counts, and come
-  from 16,384 sampled validation cases, not all of them.
-- Half precision (bfloat16) from the CUDA graph is another 1.3 to 1.6 times faster, and its
+- TF32 moves the lists more than any of these changes. Under TF32 products, which every list of
+  the ladder was scored with, the same comparison finds 8,599 and 11,044 cases differing in order
+  and 906 and 801 as sets; Recall@50 at 200 beams with the term is .02728 against .02722 and
+  NDCG@10 the same. Both are well under the .00023 that counts, and come from 16,384 sampled
+  validation cases, not all of them.
+- Half precision (bfloat16) from the CUDA graph is another 1.3 to 1.7 times faster, and its
   lists are not those of float32: no case keeps its 50 items in the same order, 96% of the items
   are in common, and Recall@50 is a little lower at 50 beams (.0216 against .0221).
 
@@ -211,6 +218,10 @@ These training records name the GPU, not the CPU; the tokenizers' statistics are
 - One seed of each model is timed; the cost is that of seed 0's checkpoints.
 - The campaign was run twice: the first run's records named no CPU (the containers report
   "unknown") and counted differences in the search's output rather than in the reported lists.
+  The numbers here are the rerun's. Its lists and metrics are the first run's; its times at the
+  largest batches are within 1.5% on the H100 and 7% on the L4, while the times that depend on
+  the host's CPU moved more (a request alone without the graph; the index on the CPU, whose cost
+  row served 7,678 cases a second in the first run). `docs/design.md`, 8.12-i, gives both.
 - No result on Electronics or any other category; images on Video_Games only.
 - The LLM arm of the original plan (checkpoint 5) is not part of this draft.
 
