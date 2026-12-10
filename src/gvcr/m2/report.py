@@ -485,6 +485,206 @@ def campaign_records(results_dir: Path, category: str = "Home_and_Kitchen") -> l
     return [grid, *heads[-1:]]
 
 
+def campaign_runs(results_dir: Path, category: str = "Home_and_Kitchen") -> list[list[dict]]:
+    """Every run of the campaign, oldest first: a full grid and the headline records written
+    after it and before the next grid. A grid launched again starts a run of its own."""
+    from gvcr.m2.latency import records
+
+    runs: list[list[dict]] = []
+    for r in records(results_dir, category):
+        if not r["headline"]:
+            runs.append([r])
+        elif runs:
+            runs[-1].append(r)
+    return runs
+
+
+def _row_key(row: dict) -> tuple:
+    keys = ("path", "rung", "list", "beams", "method", "ef", "static", "kprime", "threads")
+    return tuple(str(row.get(k)) for k in keys)
+
+
+def _cpu_text(machine: dict) -> str:
+    cpu = machine.get("cpu")
+    if cpu:
+        return (f"{cpu['vendor']} family {cpu['family']} model {cpu['model_number']}, "
+                f"flags {' '.join(cpu['flags'])}")  # fmt: skip
+    return f"model {machine.get('cpu_model')}, flags {' '.join(machine.get('cpu_flags', []))}"
+
+
+def _leaves(obj, prefix: str = "") -> dict[str, float]:
+    """The numbers of a nested record, by path, skipping the examples it shows."""
+    out: dict[str, float] = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k != "shown":
+                out |= _leaves(v, f"{prefix}/{k}")
+    elif isinstance(obj, int | float) and not isinstance(obj, bool):
+        out[prefix] = float(obj)
+    return out
+
+
+def _batch_order(n) -> tuple:
+    # "largest" (the headline's largest batch that fits) sorts after every number
+    return (isinstance(n, str), n if isinstance(n, int) else 0)
+
+
+def compare_runs(first: dict, rerun: dict, band: float = 0.015) -> dict:
+    """Two records of the campaign on the same GPU, side by side: each path's cases a second at
+    its largest batch and at its best, a request alone, the CPU rows, the cost row, the index
+    configurations' shares of the exact lists, and which of the checks both recorded are equal.
+    A ratio is the rerun's cases a second over the first run's; `band` names the rows that
+    moved by more than that share at their largest batch. Rows are paired by path and batch
+    asked; a headline row asked for "largest" is paired only where both resolved it to the same
+    size."""
+
+    def by_key(rec):
+        out: dict[tuple, dict] = {}
+        for r in rec["rows"]:
+            if r["fits"]:
+                out.setdefault(_row_key(r), {})[r["batch_asked"]] = r
+        return out
+
+    a, b = by_key(first), by_key(rerun)
+    largest, alone, cpu_rows, gpu_rows = [], [], [], []
+    for key in sorted(set(a) & set(b)):
+        ra, rb = a[key], b[key]
+        row = next(iter(ra.values()))
+        label = _path_label(row)
+        common = sorted((n for n in set(ra) & set(rb) if ra[n]["batch"] == rb[n]["batch"]),
+                        key=_batch_order)  # fmt: skip
+        if not common:
+            continue
+        ratios = [(rb[n]["batch"], rb[n]["cases_per_s"] / ra[n]["cases_per_s"]) for n in common]
+        if row["path"] == "ann":
+            cpu_rows += [{"label": label, "batch": n, "ratio": q} for n, q in ratios]
+        else:
+            fa = max(ra.values(), key=lambda r: r["cases_per_s"])
+            fb = max(rb.values(), key=lambda r: r["cases_per_s"])
+            largest.append({"label": label, "batch": ratios[-1][0], "ratio": ratios[-1][1],
+                            "best_ratio": fb["cases_per_s"] / fa["cases_per_s"],
+                            "best": (fa["cases_per_s"], fa["batch"], fb["cases_per_s"],
+                                     fb["batch"])})  # fmt: skip
+            gpu_rows += [q for _, q in ratios]
+        if 1 in ra and 1 in rb:
+            alone.append({"label": label, "rung": row.get("rung"), "path": row["path"],
+                          "ms": (ra[1]["median_ms"], rb[1]["median_ms"])})  # fmt: skip
+    ca, cb = first["checks"].get("ann", {}), rerun["checks"].get("ann", {})
+    shares = {k: (ca["configs"][k]["share_of_exact"], cb["configs"][k]["share_of_exact"],
+                  ca["configs"][k]["all"]["recall@50"], cb["configs"][k]["all"]["recall@50"])
+              for k in ca.get("configs", {}) if k in cb.get("configs", {})}  # fmt: skip
+
+    def cost_row(rec, checks):
+        chosen = checks.get("chosen")
+        if not chosen:
+            return None
+        rows = [r for r in rec["rows"] if r["fits"] and r["path"] == "ann"
+                and r["threads"] == "all" and ann_key_of(r) == chosen["key"]]  # fmt: skip
+        top = max(rows, key=lambda r: r["cases_per_s"]) if rows else None
+        return (chosen["key"], chosen["cases_per_s"], top and top["batch"])
+
+    def checked(rec):  # the decoder's checks and exact scoring's metrics, not the indexes'
+        c = {k: v for k, v in rec["checks"].items() if k != "ann"}
+        return _leaves(c | {"exact": rec["checks"].get("ann", {}).get("exact", {})})
+
+    la, lb = checked(first), checked(rerun)
+    both = sorted(set(la) & set(lb))
+    return {
+        "gpu": rerun["machine"].get("gpu"),
+        "launches": (first["launch_id"], rerun["launch_id"]),
+        "commits": (first["commit"], rerun["commit"]),
+        "minutes": (first["seconds"] / 60, rerun["seconds"] / 60),
+        "cpu": (_cpu_text(first["machine"]), _cpu_text(rerun["machine"])),
+        "largest": largest, "alone": alone, "cpu_rows": cpu_rows, "gpu_rows": gpu_rows,
+        "outside_band": [e for e in largest if abs(e["ratio"] - 1) > band], "band": band,
+        "cost_row": (cost_row(first, ca), cost_row(rerun, cb)),
+        "shares": shares,
+        "checks_compared": len(both),
+        "checks_differing": [k for k in both if la[k] != lb[k] and not (la[k] != la[k] and lb[k] != lb[k])],  # NaN in both is equal
+        "checks_only": (sorted(set(la) - set(lb)), sorted(set(lb) - set(la))),
+    }  # fmt: skip
+
+
+def ann_key_of(row: dict) -> str:
+    from gvcr.m2.latency import ann_key
+
+    return ann_key(row)
+
+
+def _range(xs: list[float]) -> str:
+    return f"{min(xs):.3f} to {max(xs):.3f}" if xs else "-"
+
+
+def _comparison_lines(c: dict) -> list[str]:
+    out = [(f"== {c['gpu']}: launch {c['launches'][0]} ({c['commits'][0]}, "
+            f"{c['minutes'][0]:.0f} min) against {c['launches'][1]} ({c['commits'][1]}, "
+            f"{c['minutes'][1]:.0f} min)"),
+           f"CPU, first run: {c['cpu'][0]}", f"CPU, rerun:     {c['cpu'][1]}",
+           (f"GPU rows (decoder, exact), rerun over first run, cases a second at the largest "
+            f"batch both ran: {_range([e['ratio'] for e in c['largest']])}; at each row's best "
+            f"batch: {_range([e['best_ratio'] for e in c['largest']])}; at every batch both "
+            f"ran: {_range(c['gpu_rows'])}"),
+           f"  outside {c['band']:.1%} at the largest batch:"]  # fmt: skip
+    out += [f"    {e['label']}, batch {e['batch']}: {e['ratio']:.3f}"
+            for e in c["outside_band"]] or ["    none"]  # fmt: skip
+    out.append("  each GPU row at its best batch, cases a second, first run -> rerun:")
+    out += [f"    {e['label']}: {e['best'][0]:,.0f} (batch {e['best'][1]}) -> "
+            f"{e['best'][2]:,.0f} (batch {e['best'][3]})" for e in c["largest"]]  # fmt: skip
+    out.append("A request alone (batch 1), median ms, first run -> rerun:")
+    out += [f"    {e['label']}: {e['ms'][0]:.2f} -> {e['ms'][1]:.2f}" for e in c["alone"]]
+    ms = {(str(e["rung"]), e["label"].rsplit(", ", 1)[-1]): e["ms"]
+          for e in c["alone"] if e["path"] == "decoder"}  # fmt: skip
+    for what in ("50 beams", "200 beams + term"):
+        r1, g = ms.get(("1", what)), ms.get(("graph", what))
+        if r1 and g:
+            out.append(f"  rung 1 over rung 2's CUDA graph, a request alone, {what}: first run "
+                       f"{r1[0] / g[0]:.1f} times, rerun {r1[1] / g[1]:.1f}")  # fmt: skip
+    cpu = c["cpu_rows"]
+    faster = [e["ratio"] for e in cpu if e["ratio"] >= 1]
+    slower = [e for e in cpu if e["ratio"] < 1]
+    out.append(f"CPU rows (every batch): {len(cpu)}; faster {len(faster)} ({_range(faster)}), "
+               f"slower {len(slower)} ({_range([e['ratio'] for e in slower])}):")  # fmt: skip
+    out += [f"    {e['label']}, batch {e['batch']}: {e['ratio']:.3f}" for e in slower]
+    for run, row in zip(("first run", "rerun"), c["cost_row"], strict=True):
+        if row:
+            out.append(f"Cost row, {run}: {row[0]}, {row[1]:,.0f} cases a second at batch {row[2]}")
+    diffs = [abs(v[1] - v[0]) for v in c["shares"].values()]
+    out.append(f"Index configurations, share of the exact lists and Recall@50, first run -> "
+               f"rerun (largest change of share {max(diffs) if diffs else 0:.4f}):")  # fmt: skip
+    out += [f"    {k}: share {v[0]:.6f} -> {v[1]:.6f}, Recall@50 {v[2]:.5f} -> {v[3]:.5f}"
+            for k, v in c["shares"].items()]  # fmt: skip
+    differ, (oa, ob) = c["checks_differing"], c["checks_only"]
+    out.append(f"Checks of the decoder and of exact scoring (metrics and counts) recorded by both "
+               f"runs: {c['checks_compared']} numbers, {len(differ)} differ"
+               + (": " + ", ".join(differ[:10]) if differ else ""))  # fmt: skip
+    out.append(f"  recorded by one run only: first run {len(oa)}, rerun {len(ob)}")
+    return out
+
+
+def run_comparison_text(results_dir: Path, category: str = "Home_and_Kitchen") -> str:
+    """The last two runs of the campaign side by side, GPU by GPU, as
+    `scripts/m2_latency.py runs` prints them (docs/design.md, 8.12-i). A run's last record of
+    each GPU and kind is compared, as the tables keep the last; a record without a counterpart
+    in the other run is named, not compared."""
+    runs = campaign_runs(results_dir, category)
+    if len(runs) < 2:
+        return "fewer than two runs of the campaign"
+
+    def last(run):
+        return {(r["machine"].get("gpu"), r["headline"]): r for r in run}
+
+    first, rerun = last(runs[-2]), last(runs[-1])
+    out = []
+    for key in sorted(set(first) | set(rerun), key=lambda k: (k[1], str(k[0]))):
+        if key in first and key in rerun:
+            out += _comparison_lines(compare_runs(first[key], rerun[key]))
+        else:
+            which, rec = ("first run", first[key]) if key in first else ("rerun", rerun[key])
+            out.append(f"== {key[0]}: launch {rec['launch_id']} of the {which} has no record on "
+                       f"the same GPU in the other run; not compared")  # fmt: skip
+    return "\n".join(out)
+
+
 def latency_table(results_dir: Path, category: str = "Home_and_Kitchen") -> pl.DataFrame:
     """Each path of each campaign record (8.12-c): a request alone (batch 1: the median and the
     99th percentile, or the slowest batch where a row has fewer than 100 batches), the cases a

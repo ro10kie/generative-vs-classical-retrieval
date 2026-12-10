@@ -37,13 +37,12 @@ read once a configuration, after it was frozen, and every read is logged
 
 ## The ladder on Home_and_Kitchen
 
-Five rungs, from simple to elaborate: popularity in a window of 365 days; co-visitation;
+Five rungs: popularity in a window of 365 days; co-visitation;
 SASRec trained with cross-entropy over the full catalogue; the content two-tower, M1's two-tower
 with an item tower over each item's frozen text vector; and the generative retriever, an
 encoder-decoder over semantic IDs (three levels of 256 codes from residual k-means of the text
 vectors, and a fourth code that numbers the items sharing the first three) decoded by beam search
-constrained by a trie of the catalogue. The README holds the full tables; in NDCG@10 on the test
-period, means over three seeds:
+constrained by a trie of the catalogue. On the test period, means over three seeds (full tables in the README):
 
 | Rung | NDCG@10 | Recall@50 | Recall@50, seen targets | Recall@50, unseen targets |
 |---|---|---|---|---|
@@ -135,8 +134,6 @@ rule's choice (below).*
 
 ![The cost of a million requests on each GPU's container; the CPU path also at its cores and memory alone](figures/m2-cost-per-million.png)
 
-The CPU path's cores-only price is what a CPU-only machine of that size would cost on Modal.
-
 What the optimisation consisted of, measured on an H100 against the search as checkpoint 2 left
 it, each comparison with the changes before it in place (`results/m2/latency/compare-*.json`,
 `profile-*.json`):
@@ -145,11 +142,11 @@ it, each comparison with the changes before it in place (`results/m2/latency/com
   the cache: one query a row over at most four positions, which PyTorch's fused attention ran with
   a kernel made for long sequences. A request alone took 14 to 19 ms in the profiles, with the GPU
   busy 13 to 15% of it: the cost of launching a few hundred small kernels one by one, which ties
-  it to the container's host. Without the graph a request alone took 10.8 to 12.0 ms in four H100
-  containers of the campaign and the step comparisons and 18 to 19 ms in two others; the two slow
-  ones listed no AVX-512, but a profiling container that did list it also took 17 to 19 ms, so the
-  CPU's flags do not decide it. The replay from a CUDA graph took 2.3 to 2.7 ms in every container
-  that timed it.
+  it to the container's host. Without the graph a request alone took 10.5 to 12.9 ms in four H100
+  containers of the campaign and the step comparisons and 18.2 to 20.3 ms in two others; the two
+  slow ones listed no AVX-512, but a profiling container that listed it took 17.0 to 21.2 ms, so
+  the CPU's flags do not decide it. The replay from a CUDA graph took 2.3 to 2.8 ms in every H100
+  container that timed it, 2.6 and 3.2 ms in both L4 containers.
 - Three changes: the first position decoded with one row a case instead of one a beam (1.25
   times faster at the largest batches); with it, the self-attention over the cache computed
   directly (the two together 2.7 to 2.9 times at the largest batches, 0.87 to 0.94 at batches of 1
@@ -226,14 +223,15 @@ These training records name the GPU, not the CPU; the tokenizers' statistics are
 - No second retriever for unseen items, which no reported list finds; the project's scope leaves
   it out and names it as the next question.
 - One seed of each model is timed; the cost is that of seed 0's checkpoints.
-- The campaign was run twice: the first run's records named no CPU (the containers report
-  "unknown") and counted differences in the search's output rather than in the reported lists.
-  The numbers here are the rerun's. The decoder's and the exact scorings' lists and metrics are
-  the first run's; the HNSW indexes were built again in each container, and their shares of the
-  exact lists moved by at most .004. Its times at the largest batches are within 5% on the H100
-  and 7% on the L4, while the times that depend on the host's CPU moved more (a request alone
-  without the graph; the index on the CPU, whose cost row served 7,678 cases a second in the
-  first run). `docs/design.md`, 8.12-i, gives both.
+- The campaign was run twice, because the first run's records named no CPU and counted the
+  search's output rather than the reported lists; the numbers here are the rerun's
+  (`scripts/m2_latency.py runs` sets the two side by side). Every metric and count both runs
+  recorded for the decoder and exact scoring is equal (the records hold no full lists); the HNSW indexes, rebuilt, moved their
+  shares by at most .004. On the H100 the GPU's largest batches moved by at most 4.3% (outside the
+  published setting), but what waits on the host moved more: a request alone run directly (rungs 0
+  to 2) took 10.8 to 11.9 ms against 18.2 to 20.3, and the graph gained 4.5 to 4.7 times over
+  rung 1 there and 7.2 to 7.5 in the first run, and the CPU rows ranged from 0.54 to 5.3 times. Two runs cannot tell
+  the CPU's model from other work on the host.
 - No result on Electronics or any other category; images on Video_Games only.
 - The LLM arm of the original plan (checkpoint 5) is not part of this draft.
 

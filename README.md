@@ -651,7 +651,14 @@ identical lists. The two-tower's list is its reported one (cosine plus the popul
 scored exactly on the GPU, or on the CPU by the configuration chosen by a rule fixed beforehand:
 of those whose lists hold 95% of the exact lists' items, the fastest on all threads. Costs are
 the container's price an hour over the cases an hour at a path's best batch size, at the prices
-of the day named; the CPU row also at the price of its cores and memory alone.
+of the day named; the CPU row also at the price of its cores and memory alone. The campaign was run
+twice, and the tables are the rerun's; `uv run python scripts/m2_latency.py runs` sets the two
+side by side. Every metric and count both recorded for the decoder and exact scoring is equal;
+the indexes, built again on 8 threads, moved their shares of the exact lists by at most .004; on
+the H100 the GPU's largest batches moved by at most 4.3% outside the published setting, and what
+waits on the host more: a request alone run directly (rungs 0 to 2, without the CUDA graph) took
+10.8 to 11.9 ms against 18.2 to 20.3, and the CPU rows ranged from 0.54 to 5.3 times the first
+run's (`docs/design.md`, 8.12-i).
 
 <!-- results:m2-latency:start -->
 | GPU | path | request alone, ms | p99, ms | best cases/s | at batch | $ per million | $ per million, cores only | not fitting | prices read |
