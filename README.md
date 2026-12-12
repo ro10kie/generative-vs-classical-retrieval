@@ -198,6 +198,59 @@ The same runs can be made from `notebooks/m2_*.ipynb` (configuration `configs/m2
 `uv run python scripts/smoke_notebooks.py --milestone m2` runs them on a stand-in built from
 training rows, which never reads the real validation or test period.
 
+Milestone 2 (Home_and_Kitchen). The catalogue is too large for a laptop: the data, the training
+and the scoring run on Modal (billed) and stay on its volume; the same scripts take the
+category's configuration:
+
+```bash
+HK=configs/m2_home_and_kitchen.toml
+uv run python scripts/m2_prepare.py --config $HK --modal   # download, conversion, checks, counts
+uv run python scripts/m2_embed.py --config $HK --modal     # item text vectors (Modal GPU)
+uv run python scripts/m2_baselines.py valid popularity --config $HK --grid --modal
+uv run python scripts/m2_baselines.py valid covisit --config $HK --grid home --modal   # then home2, home3
+uv run python scripts/m2_baselines.py valid popularity --config $HK --slices --modal   # frozen; also covisit
+uv run python scripts/m2_baselines.py valid text_neighbours --config $HK --slices --modal
+uv run python scripts/m2_genret.py codes --config $HK --modal --seeds 0 1 2   # semantic IDs, on the volume
+uv run python scripts/m2_sasrec.py valid --config $HK --round a    # the search, seed 0; then --round b
+uv run python scripts/m2_genret.py valid --config $HK --round a    # then b, b_width
+uv run python scripts/m2_content.py valid --config $HK --round a   # then b
+uv run python scripts/m2_content.py prior --config $HK --modal     # the popularity prior at each weight
+uv run python scripts/m2_sasrec.py valid --config $HK    # the frozen configuration, 3 seeds, H100s
+uv run python scripts/m2_genret.py valid --config $HK
+uv run python scripts/m2_content.py valid --config $HK
+uv run python scripts/m2_sasrec.py window --config $HK   # the popularity term's weight; then --seed 1, 2
+uv run python scripts/m2_genret.py window --config $HK --beam-widths 50 100 200   # and the beam width
+uv run python scripts/m2_sasrec.py slices --config $HK --modal --window   # error analysis; also m2_genret.py
+uv run python scripts/m2_content.py slices --config $HK --modal --seed 0
+uv run python scripts/m2_test_remote.py --config $HK     # prints the plan; reads nothing
+uv run python scripts/m2_test_remote.py --config $HK --allow-heldout \
+    --expect popularity=5e1ff14918 --expect covisit=39345ae13c --expect sasrec=42645f98a3 \
+    --expect content=980021a9d4 --expect genret=ea6c24f00b --expect text_neighbours=8595390267 \
+    --scoring '<the JSON the plan prints>'               # the test period, once
+uv run python scripts/make_results_table.py --milestone m2
+```
+
+The cost of decoding (Home_and_Kitchen's frozen models, on Modal) and the two tokenizer
+ablations (Video_Games, validation only):
+
+```bash
+uv run python scripts/m2_latency.py profile --rungs 1   # where the search spends a batch
+uv run python scripts/m2_latency.py compare             # the optimised search against the original
+uv run python scripts/m2_latency.py run                 # the full grid, one H100 container (about an hour)
+uv run python scripts/m2_latency.py run --headline      # the headline rows on an L4, after the full grid
+uv run python scripts/m2_latency.py runs                # the last two runs side by side
+uv run python scripts/m2_genret.py valid --ablation rqvae           # 3 seeds; also rqvae_restart
+uv run python scripts/m2_genret.py codes --reconstruction --seeds 0 1 2
+uv run python scripts/m2_images.py probe                # then download, embed: the image vectors
+uv run python scripts/m2_genret.py valid --ablation image
+uv run python scripts/make_results_table.py --milestone m2
+uv run python scripts/make_figures.py --milestone m2
+```
+
+Each script's docstring describes its modes; the order in which the rounds were run and what
+each decided is in [`docs/design.md`](docs/design.md), 8.11 and 8.12. Notebooks
+`m2_06_home_and_kitchen.ipynb` and `m2_07_decoding_cost_and_ablations.ipynb` make the same calls.
+
 ## Layout
 
 | Path | What |
