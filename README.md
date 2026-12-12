@@ -279,4 +279,4 @@ each decided is in [`docs/design.md`](docs/design.md), 8.11 and 8.12. Notebooks
 
 ## License
 
-MIT.
+[MIT](LICENSE).
